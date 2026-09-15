@@ -99,6 +99,10 @@ class _AppShellState extends State<AppShell> {
           .pushNamedAndRemoveUntil('/dashboard', (_) => false);
       return;
     }
+    if (id == 'transactions') {
+      Navigator.of(context).pushNamed('/transactions');
+      return;
+    }
     final dest = appDestinations.where((d) => d.id == id).firstOrNull;
     Navigator.of(context).push(
       MaterialPageRoute(

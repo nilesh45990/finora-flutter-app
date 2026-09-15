@@ -286,6 +286,10 @@ class _DashboardPageState extends State<DashboardPage> {
           : 'Keep recording transactions so ${Branding.productName} can identify meaningful changes.';
 
   void _goPlaceholder(String id, String label) {
+    if (id == 'transactions') {
+      Navigator.of(context).pushNamed('/transactions');
+      return;
+    }
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => ShellPlaceholder(title: label, selectedId: id),

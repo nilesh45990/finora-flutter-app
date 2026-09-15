@@ -294,12 +294,18 @@ class TxnItem {
         : type == 'expense'
             ? 'Expense'
             : 'Transfer';
+    final rawDate = json['date'];
+    String dateStr = rawDate?.toString() ?? '';
+    if (dateStr.isNotEmpty) {
+      final ts = int.tryParse(dateStr);
+      if (ts != null) dateStr = DateTime.fromMillisecondsSinceEpoch(ts).toIso8601String();
+    }
     return TxnItem(
       id: '${json['id'] ?? ''}',
       type: type,
       amount: _num(json['amount']),
       title: note.isNotEmpty ? note : (category.isNotEmpty ? category : label),
-      date: json['date']?.toString() ?? '',
+      date: dateStr,
     );
   }
 }
@@ -411,10 +417,26 @@ class HealthScore {
 Future<({List<TxnItem> items, int total})> fetchRecentTransactions({
   required PeriodSelection period,
 }) async {
+  return _fetchTransactions(period, limit: 5, offset: 0);
+}
+
+Future<({List<TxnItem> items, int total})> fetchTransactions({
+  required PeriodSelection period,
+  required int limit,
+  required int offset,
+}) async {
+  return _fetchTransactions(period, limit: limit, offset: offset);
+}
+
+Future<({List<TxnItem> items, int total})> _fetchTransactions(
+  PeriodSelection period, {
+  required int limit,
+  required int offset,
+}) async {
   final body = await apiGet(
-    '${ApiConfig.apiBase}/api/v1/transactions?${_pq(period)}&offset=0&limit=5',
+    '${ApiConfig.apiBase}/api/v1/transactions?${_pq(period)}&offset=$offset&limit=$limit',
   );
-  final items = _asList(_unwrap(body)).take(5).toList();
+  final items = _asList(_unwrap(body));
   int total = items.length;
   if (body is Map<String, dynamic>) {
     final meta = body['meta'] ?? body['pagination'];
@@ -430,10 +452,7 @@ Future<({List<TxnItem> items, int total})> fetchRecentTransactions({
     }
   }
   return (
-    items: items
-        .whereType<Map<String, dynamic>>()
-        .map(TxnItem.fromJson)
-        .toList(),
+    items: items.whereType<Map<String, dynamic>>().map(TxnItem.fromJson).toList(),
     total: total,
   );
 }

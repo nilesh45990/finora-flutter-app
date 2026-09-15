@@ -5,6 +5,7 @@ import 'pages/dashboard_page.dart';
 import 'pages/forgot_password_page.dart';
 import 'pages/login_page.dart';
 import 'pages/signup_page.dart';
+import 'pages/transactions_page.dart';
 import 'pages/verify_email_page.dart';
 import 'services/auth_api.dart';
 import 'state/period.dart';
@@ -38,6 +39,7 @@ class FinoraApp extends StatelessWidget {
           return VerifyEmailPage(email: email);
         },
         '/dashboard': (_) => const DashboardPage(),
+        '/transactions': (_) => const TransactionsPage(),
       },
     );
   }
