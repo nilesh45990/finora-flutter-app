@@ -1,0 +1,1788 @@
+import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
+
+import '../constants/branding.dart';
+import '../services/auth_api.dart';
+import '../services/notifications_api.dart';
+import '../state/period.dart';
+import '../theme/app_colors.dart';
+
+/// App shell port of finora-web `Layout` + `Sidebar` + `Header`.
+///
+/// - ≥880px: fixed 240px sidebar (220px ≤1024px), like `.sidebar`.
+/// - <880px: slide-in drawer (280px) + hamburger, like the web
+///   `@media (max-width: 880px)` rules.
+/// - Topbar mirrors `.topbar`: title + sub, search, bell, avatar menu.
+/// - Floating chat-agent launcher mirrors `.chat-agent-launcher`.
+class NavDestination {
+  final String id;
+  final String label;
+  final IconData icon;
+
+  const NavDestination({
+    required this.id,
+    required this.label,
+    required this.icon,
+  });
+}
+
+// Mirrors `navigation` in finora-web/src/constants/navigation.tsx.
+const List<NavDestination> appDestinations = [
+  NavDestination(id: 'dashboard', label: 'Dashboard', icon: Icons.dashboard_outlined),
+  NavDestination(id: 'transactions', label: 'Transactions', icon: Icons.receipt_long_outlined),
+  NavDestination(id: 'accounts', label: 'Accounts', icon: Icons.account_balance_wallet_outlined),
+  NavDestination(id: 'liabilities', label: 'Liabilities', icon: Icons.credit_card_outlined),
+  NavDestination(id: 'categories', label: 'Categories', icon: Icons.local_offer_outlined),
+  NavDestination(id: 'chat-transactions', label: 'Chat Agent', icon: Icons.chat_bubble_outline),
+  NavDestination(id: 'budget', label: 'Budget', icon: Icons.savings_outlined),
+  NavDestination(id: 'goals', label: 'Goals', icon: Icons.emoji_events_outlined),
+  NavDestination(id: 'investments', label: 'Investments', icon: Icons.trending_up),
+  NavDestination(id: 'bills', label: 'Bills & Subscriptions', icon: Icons.description_outlined),
+  NavDestination(id: 'insights', label: 'Insights', icon: Icons.lightbulb_outline),
+  NavDestination(id: 'reports', label: 'Reports', icon: Icons.assessment_outlined),
+  NavDestination(id: 'settings', label: 'Settings', icon: Icons.settings_outlined),
+];
+
+class AppShell extends StatefulWidget {
+  final String title;
+  final String sub;
+  final String selectedId;
+  final Widget body;
+  final Future<void> Function(String id)? onNavigate;
+
+  const AppShell({
+    super.key,
+    required this.title,
+    required this.sub,
+    required this.selectedId,
+    required this.body,
+    this.onNavigate,
+  });
+
+  @override
+  State<AppShell> createState() => _AppShellState();
+}
+
+class _AppShellState extends State<AppShell> {
+  UserProfile? _user;
+  int _unreadCount = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    getCurrentUserProfile().then((profile) {
+      if (mounted) setState(() => _user = profile);
+    });
+    _refreshUnread();
+  }
+
+  Future<void> _refreshUnread() async {
+    try {
+      final count = await fetchUnreadCount();
+      if (mounted) setState(() => _unreadCount = count);
+    } catch (_) {
+      // Bell simply shows no dot when the count can't load.
+    }
+  }
+
+  Future<void> _go(String id) async {
+    if (id == widget.selectedId) return;
+    if (widget.onNavigate != null) {
+      await widget.onNavigate!(id);
+      return;
+    }
+    if (!mounted) return;
+    // Dashboard is a real page: reset the stack to it instead of pushing
+    // a placeholder (pushNamed avoids an app_shell ↔ dashboard import cycle).
+    if (id == 'dashboard') {
+      Navigator.of(context)
+          .pushNamedAndRemoveUntil('/dashboard', (_) => false);
+      return;
+    }
+    final dest = appDestinations.where((d) => d.id == id).firstOrNull;
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => ShellPlaceholder(
+          title: dest?.label ?? id,
+          selectedId: id,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _signOut() async {
+    await clearAuth();
+    if (!mounted) return;
+    Navigator.of(context).pushNamedAndRemoveUntil('/login', (_) => false);
+  }
+
+  void _showNotifications() {
+    showDialog(
+      context: context,
+      builder: (context) => Dialog(
+        alignment: Alignment.topRight,
+        insetPadding: const EdgeInsets.only(top: 70, right: 16),
+        shape:
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 340),
+          child: _NotificationsPanel(onNavigate: _go),
+        ),
+      ),
+    ).then((_) => _refreshUnread());
+  }
+
+  void _showAvatarMenu() {
+    final user = _user;
+    showDialog(
+      context: context,
+      builder: (context) => Dialog(
+        alignment: Alignment.topRight,
+        insetPadding: const EdgeInsets.only(top: 70, right: 16),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        child: SizedBox(
+          width: 280,
+          child: Padding(
+            padding: const EdgeInsets.all(6),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 12, 10, 16),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 44,
+                        height: 44,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(14),
+                          gradient: const LinearGradient(
+                            colors: [
+                              AppColors.avatarGradientStart,
+                              AppColors.avatarGradientEnd,
+                            ],
+                          ),
+                        ),
+                        child: Text(
+                          user?.initials ?? 'U',
+                          style: GoogleFonts.inter(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              user?.name ?? 'User',
+                              style: GoogleFonts.inter(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.ink,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              (user?.email.isNotEmpty == true)
+                                  ? user!.email
+                                  : 'No email found',
+                              style: GoogleFonts.inter(
+                                fontSize: 12,
+                                color: AppColors.muted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1, color: AppColors.line),
+                const SizedBox(height: 6),
+                _menuItem(
+                  icon: Icons.settings_outlined,
+                  label: 'Profile & Settings',
+                  onTap: () {
+                    Navigator.of(context).pop();
+                    _go('settings');
+                  },
+                ),
+                const Divider(height: 1, color: AppColors.line),
+                _menuItem(
+                  icon: Icons.logout,
+                  label: 'Sign out',
+                  danger: true,
+                  onTap: () {
+                    Navigator.of(context).pop();
+                    _signOut();
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _menuItem({
+    required IconData icon,
+    required String label,
+    required VoidCallback onTap,
+    bool danger = false,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.all(10),
+        child: Row(
+          children: [
+            Icon(icon,
+                size: 18,
+                color: danger ? AppColors.danger : AppColors.ink),
+            const SizedBox(width: 12),
+            Text(
+              label,
+              style: GoogleFonts.inter(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: danger ? AppColors.danger : AppColors.ink,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isDesktop = constraints.maxWidth > 880;
+        final sidebarWidth = constraints.maxWidth > 1024 ? 240.0 : 220.0;
+        final pagePadding = constraints.maxWidth > 1024
+            ? const EdgeInsets.symmetric(horizontal: 28, vertical: 24)
+            : constraints.maxWidth > 880
+                ? const EdgeInsets.all(20)
+                : constraints.maxWidth > 640
+                    ? const EdgeInsets.symmetric(horizontal: 16, vertical: 18)
+                    : const EdgeInsets.symmetric(horizontal: 14, vertical: 16);
+
+        final content = Padding(
+          padding: pagePadding,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _TopBar(
+                title: widget.title,
+                sub: widget.sub,
+                showMenuButton: !isDesktop,
+                user: _user,
+                unreadCount: _unreadCount,
+                onBell: _showNotifications,
+                onAvatar: _showAvatarMenu,
+              ),
+              Expanded(child: widget.body),
+            ],
+          ),
+        );
+
+        if (isDesktop) {
+          return Scaffold(
+            backgroundColor: AppColors.shellBackground,
+            body: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: sidebarWidth,
+                  child: _Sidebar(
+                    selectedId: widget.selectedId,
+                    user: _user,
+                    onSelect: _go,
+                  ),
+                ),
+                Expanded(child: content),
+              ],
+            ),
+            floatingActionButtonLocation:
+                FloatingActionButtonLocation.endFloat,
+            floatingActionButton: _chatLauncher(constraints.maxWidth),
+          );
+        }
+
+        return Scaffold(
+          backgroundColor: AppColors.shellBackground,
+          drawer: Drawer(
+            width: 280,
+            shape: const RoundedRectangleBorder(),
+            child: _Sidebar(
+              selectedId: widget.selectedId,
+              user: _user,
+              showClose: true,
+              onSelect: (id) async {
+                Navigator.of(context).pop();
+                await _go(id);
+              },
+            ),
+          ),
+          body: SafeArea(child: content),
+          bottomNavigationBar: constraints.maxWidth <= 640
+              ? Builder(
+                  builder: (navContext) => _MobileBottomBar(
+                    selectedId: widget.selectedId,
+                    onSelect: _go,
+                    onMore: () => Scaffold.of(navContext).openDrawer(),
+                  ),
+                )
+              : null,
+          floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
+          floatingActionButton:
+              constraints.maxWidth > 640 ? _chatLauncher(constraints.maxWidth) : null,
+        );
+      },
+    );
+  }
+
+  Widget _chatLauncher(double maxWidth) {
+    final compact = maxWidth <= 640;
+    // NOTE: Do NOT set `alignment` on the Container here.
+    // A Container with alignment + null width expands to maxWidth,
+    // which is why the launcher was stretching into a full-width bar
+    // on desktop instead of floating as a pill.
+    return Material(
+      elevation: 8,
+      borderRadius: BorderRadius.circular(999),
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () => _go('chat-transactions'),
+        borderRadius: BorderRadius.circular(999),
+        child: Container(
+          height: 48,
+          padding: EdgeInsets.symmetric(horizontal: compact ? 0 : 17),
+          width: compact ? 48 : null,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.32)),
+            gradient: const LinearGradient(
+              colors: [AppColors.primary, Color(0xFF806CF0)],
+            ),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x474D3EBE),
+                blurRadius: 30,
+                offset: Offset(0, 12),
+              ),
+            ],
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              if (compact)
+                const Icon(Icons.chat_bubble_outline,
+                    size: 21, color: Colors.white)
+              else ...[
+                const SizedBox(width: 4),
+                const Icon(Icons.chat_bubble_outline,
+                    size: 21, color: Colors.white),
+                const SizedBox(width: 9),
+                Text(
+                  'Chat Agent',
+                  style: GoogleFonts.inter(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
+                  ),
+                ),
+                const SizedBox(width: 4),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Sidebar extends StatelessWidget {
+  final String selectedId;
+  final UserProfile? user;
+  final bool showClose;
+  final Future<void> Function(String id) onSelect;
+
+  const _Sidebar({
+    required this.selectedId,
+    required this.user,
+    required this.onSelect,
+    this.showClose = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      color: Colors.white,
+      child: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 20, 8, 18),
+              child: Row(
+                children: [
+                  Container(
+                    width: 30,
+                    height: 30,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(8),
+                      gradient: const LinearGradient(
+                        colors: [
+                          AppColors.primary,
+                          AppColors.logoGradientEnd
+                        ],
+                      ),
+                    ),
+                    child: Text(
+                      'F',
+                      style: GoogleFonts.inter(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      Branding.productName,
+                      style: GoogleFonts.inter(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.ink,
+                      ),
+                    ),
+                  ),
+                  if (showClose)
+                    IconButton(
+                      onPressed: () => Navigator.of(context).pop(),
+                      icon: const Icon(Icons.close,
+                          color: AppColors.muted),
+                      tooltip: 'Close menu',
+                    ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                children: [
+                  for (final dest in appDestinations)
+                    _NavTile(
+                      dest: dest,
+                      active: dest.id == selectedId,
+                      onTap: () => onSelect(dest.id),
+                    ),
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: AppColors.upgradeCardBackground,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                          color: AppColors.upgradeCardBorder),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '⭐ Upgrade to Premium',
+                          style: GoogleFonts.inter(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.ink,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          'Unlock AI insights, forecasts and reports.',
+                          style: GoogleFonts.inter(
+                            fontSize: 11,
+                            color: AppColors.bodyText,
+                            height: 1.5,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        SizedBox(
+                          width: double.infinity,
+                          child: ElevatedButton(
+                            onPressed: () => onSelect('settings'),
+                            style: ElevatedButton.styleFrom(
+                              minimumSize: const Size.fromHeight(36),
+                              padding:
+                                  const EdgeInsets.symmetric(vertical: 9),
+                              textStyle: GoogleFonts.inter(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(9),
+                              ),
+                            ),
+                            child: const Text('Upgrade Now'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 10, 8, 10),
+              child: Row(
+                children: [
+                  Container(
+                    width: 32,
+                    height: 32,
+                    alignment: Alignment.center,
+                    decoration: const BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: LinearGradient(
+                        colors: [
+                          AppColors.avatarGradientStart,
+                          AppColors.avatarGradientEnd,
+                        ],
+                      ),
+                    ),
+                    child: Text(
+                      user?.initials ?? 'U',
+                      style: GoogleFonts.inter(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          user?.name ?? 'User',
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.inter(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.ink,
+                          ),
+                        ),
+                        Text(
+                          (user?.email.isNotEmpty == true)
+                              ? user!.email
+                              : 'No email found',
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.inter(
+                            fontSize: 11,
+                            color: AppColors.muted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _NavTile extends StatelessWidget {
+  final NavDestination dest;
+  final bool active;
+  final VoidCallback onTap;
+
+  const _NavTile({
+    required this.dest,
+    required this.active,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Material(
+        color: active ? AppColors.primarySoft : Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(10),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+                horizontal: 12, vertical: 10),
+            child: Row(
+              children: [
+                Icon(
+                  dest.icon,
+                  size: 18,
+                  color: active ? AppColors.primary : AppColors.muted,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    dest.label,
+                    style: GoogleFonts.inter(
+                      fontSize: 13.5,
+                      fontWeight:
+                          active ? FontWeight.w600 : FontWeight.w500,
+                      color:
+                          active ? AppColors.primary : AppColors.muted,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TopBar extends StatelessWidget {
+  final String title;
+  final String sub;
+  final bool showMenuButton;
+  final UserProfile? user;
+  final int unreadCount;
+  final VoidCallback onBell;
+  final VoidCallback onAvatar;
+
+  const _TopBar({
+    required this.title,
+    required this.sub,
+    required this.showMenuButton,
+    required this.user,
+    required this.unreadCount,
+    required this.onBell,
+    required this.onAvatar,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final narrow = constraints.maxWidth <= 640;
+        if (narrow) {
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 18),
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 42,
+                      height: 42,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(14),
+                        gradient: const LinearGradient(
+                          colors: [AppColors.primary, AppColors.logoGradientEnd],
+                        ),
+                      ),
+                      child: Text(
+                        'F',
+                        style: GoogleFonts.inter(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w900,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            sub.isEmpty ? title : sub,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.inter(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.ink,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Your money at a glance',
+                            style: GoogleFonts.inter(
+                              fontSize: 11,
+                              color: AppColors.muted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    _BellButton(unreadCount: unreadCount, onTap: onBell),
+                    const SizedBox(width: 9),
+                    _AvatarButton(initials: user?.initials ?? 'U', onTap: onAvatar),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                const Row(children: [Expanded(child: _PeriodPill())]),
+              ],
+            ),
+          );
+        }
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  if (showMenuButton) ...[
+                    _ToolButton(
+                      icon: Icons.menu,
+                      tooltip: 'Open menu',
+                      onTap: () =>
+                          Scaffold.of(context).openDrawer(),
+                    ),
+                    const SizedBox(width: 12),
+                  ],
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          style: GoogleFonts.inter(
+                          fontSize: 22,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.ink,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          sub,
+                          style: GoogleFonts.inter(
+                            fontSize: 13,
+                            color: AppColors.muted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (!narrow) const _PeriodPill(),
+                  if (!narrow) const SizedBox(width: 12),
+                  if (!narrow) _searchBox(220),
+                  if (!narrow) const SizedBox(width: 12),
+                  _BellButton(
+                    unreadCount: unreadCount,
+                    onTap: onBell,
+                  ),
+                  const SizedBox(width: 12),
+                  _AvatarButton(
+                    initials: user?.initials ?? 'U',
+                    onTap: onAvatar,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _searchBox(double width) {
+    return Container(
+      width: width,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.line),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.search,
+              size: 14, color: AppColors.muted),
+          const SizedBox(width: 8),
+          Expanded(
+            child: TextField(
+              decoration: InputDecoration.collapsed(
+                hintText: 'Search anything...',
+                hintStyle: GoogleFonts.inter(
+                  fontSize: 13,
+                  color: AppColors.muted,
+                ),
+              ),
+              style: GoogleFonts.inter(
+                fontSize: 13,
+                color: AppColors.ink,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MobileBottomBar extends StatelessWidget {
+  final String selectedId;
+  final Future<void> Function(String id) onSelect;
+  final VoidCallback onMore;
+
+  const _MobileBottomBar({
+    required this.selectedId,
+    required this.onSelect,
+    required this.onMore,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.white,
+      elevation: 14,
+      shadowColor: const Color(0x221A1D29),
+      child: SafeArea(
+        top: false,
+        child: Container(
+          height: 70,
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+          decoration: const BoxDecoration(
+            border: Border(top: BorderSide(color: AppColors.line)),
+          ),
+          child: Row(
+            children: [
+              _item(Icons.home_rounded, 'Home', 'dashboard'),
+              _item(Icons.receipt_long_outlined, 'Activity', 'transactions'),
+              _item(Icons.auto_awesome_rounded, 'Coach', 'chat-transactions', prominent: true),
+              _item(Icons.savings_outlined, 'Budget', 'budget'),
+              _item(Icons.grid_view_rounded, 'More', 'more'),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _item(IconData icon, String label, String id, {bool prominent = false}) {
+    final active = selectedId == id;
+    return Expanded(
+      child: InkWell(
+        onTap: id == 'more' ? onMore : () => onSelect(id),
+        borderRadius: BorderRadius.circular(14),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              width: prominent ? 38 : 30,
+              height: prominent ? 32 : 26,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: prominent
+                    ? AppColors.primary
+                    : active
+                        ? AppColors.primarySoft
+                        : Colors.transparent,
+                borderRadius: BorderRadius.circular(11),
+              ),
+              child: Icon(
+                icon,
+                size: prominent ? 18 : 19,
+                color: prominent
+                    ? Colors.white
+                    : active
+                        ? AppColors.primary
+                        : AppColors.muted,
+              ),
+            ),
+            const SizedBox(height: 3),
+            Text(
+              label,
+              style: GoogleFonts.inter(
+                fontSize: 9.5,
+                fontWeight: active || prominent ? FontWeight.w700 : FontWeight.w500,
+                color: active || prominent ? AppColors.primary : AppColors.muted,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ToolButton extends StatelessWidget {
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  const _ToolButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(10),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: Container(
+          width: 38,
+          height: 38,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: AppColors.line),
+          ),
+          child: Icon(icon, size: 18, color: AppColors.ink),
+        ),
+      ),
+    );
+  }
+}
+
+class _AvatarButton extends StatelessWidget {
+  final String initials;
+  final VoidCallback onTap;
+
+  const _AvatarButton({required this.initials, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        width: 38,
+        height: 38,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(10),
+          gradient: const LinearGradient(
+            colors: [
+              AppColors.avatarGradientStart,
+              AppColors.avatarGradientEnd,
+            ],
+          ),
+        ),
+        child: Text(
+          initials,
+          style: GoogleFonts.inter(
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+            color: Colors.white,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Simple stand-in for routes that don't have a Flutter page yet.
+class ShellPlaceholder extends StatelessWidget {
+  final String title;
+  final String selectedId;
+
+  const ShellPlaceholder({
+    super.key,
+    required this.title,
+    required this.selectedId,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return AppShell(
+      title: title,
+      sub: '',
+      selectedId: selectedId,
+      body: Center(
+        child: Text(
+          '$title — coming soon',
+          style: GoogleFonts.inter(color: AppColors.muted),
+        ),
+      ),
+    );
+  }
+}
+
+/// Bell with an unread dot (mirrors `.icon-btn .dot`).
+class _BellButton extends StatelessWidget {
+  final int unreadCount;
+  final VoidCallback onTap;
+
+  const _BellButton({required this.unreadCount, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(10),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: Container(
+          width: 38,
+          height: 38,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: AppColors.line),
+          ),
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              const Icon(Icons.notifications_outlined,
+                  size: 18, color: AppColors.ink),
+              if (unreadCount > 0)
+                Positioned(
+                  top: -1,
+                  right: -1,
+                  child: Container(
+                    width: 7,
+                    height: 7,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: AppColors.danger,
+                      border: Border.all(color: Colors.white, width: 2),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Period pill (mirrors `.pill-calendar` + PeriodPicker in web).
+class _PeriodPill extends StatelessWidget {
+  const _PeriodPill();
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<PeriodSelection>(
+      valueListenable: periodStore,
+      builder: (context, period, _) => InkWell(
+        onTap: () => showDialog(
+          context: context,
+          builder: (_) => Dialog(
+            shape: const RoundedRectangleBorder(
+              borderRadius: BorderRadius.all(Radius.circular(14)),
+            ),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 360),
+              child: const _PeriodPickerDialog(),
+            ),
+          ),
+        ),
+        borderRadius: BorderRadius.circular(10),
+        child: Container(
+          padding:
+              const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: AppColors.line),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.calendar_today_outlined,
+                  size: 14, color: Color(0xFF3D4154)),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  period.label,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.inter(
+                    fontSize: 13,
+                    color: const Color(0xFF3D4154),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              const Icon(Icons.keyboard_arrow_down,
+                  size: 14, color: Color(0xFF3D4154)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PeriodPickerDialog extends StatefulWidget {
+  const _PeriodPickerDialog();
+
+  @override
+  State<_PeriodPickerDialog> createState() => _PeriodPickerDialogState();
+}
+
+class _PeriodPickerDialogState extends State<_PeriodPickerDialog> {
+  late PeriodSelection _draft;
+  bool _isMonthTab = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _draft = periodStore.value;
+    _isMonthTab = _draft.mode == PeriodMode.month;
+  }
+
+  List<String> _recentMonths() {
+    final now = DateTime.now();
+    return List.generate(
+      12,
+      (i) => formatDateOnly(DateTime(now.year, now.month - i, 1))
+          .substring(0, 7),
+    );
+  }
+
+  String _monthLabel(String month) {
+    final date = DateTime.tryParse('$month-01T00:00:00');
+    if (date == null) return month;
+    return '${_monthName(date.month)} ${date.year}';
+  }
+
+  String _monthName(int month) => const [
+        '',
+        'January',
+        'February',
+        'March',
+        'April',
+        'May',
+        'June',
+        'July',
+        'August',
+        'September',
+        'October',
+        'November',
+        'December'
+      ][month.clamp(1, 12)];
+
+  Future<void> _pickDate(bool isStart) async {
+    final current = _draft.mode == PeriodMode.range
+        ? DateTime.tryParse(
+            '${isStart ? _draft.fromDate : _draft.toDate}T00:00:00')
+        : DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: current ?? DateTime.now(),
+      firstDate: DateTime(2000),
+      lastDate: DateTime.now().add(const Duration(days: 365)),
+    );
+    if (picked == null) return;
+    final value = formatDateOnly(picked);
+    setState(() {
+      if (_draft.mode != PeriodMode.range) {
+        _draft = PeriodSelection.range(value, value);
+      } else if (isStart) {
+        _draft = PeriodSelection.range(value, _draft.toDate);
+      } else {
+        _draft = PeriodSelection.range(_draft.fromDate, value);
+      }
+    });
+  }
+
+  void _selectMonth(DateTime date) {
+    setState(() {
+      _draft = PeriodSelection.month(
+          formatDateOnly(date).substring(0, 7));
+      _isMonthTab = true;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final draftValid = _draft.isValid;
+    final rangeError = _draft.mode == PeriodMode.range &&
+        _draft.fromDate.isNotEmpty &&
+        _draft.toDate.isNotEmpty &&
+        _draft.fromDate.compareTo(_draft.toDate) > 0;
+    return Padding(
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              _preset('This month', () => _selectMonth(DateTime.now())),
+              _preset('Last month', () {
+                final now = DateTime.now();
+                _selectMonth(DateTime(now.year, now.month - 1, 1));
+              }),
+              _preset('Last 30 days', () {
+                final end = DateTime.now();
+                final start =
+                    end.subtract(const Duration(days: 29));
+                setState(() {
+                  _draft = PeriodSelection.range(
+                    formatDateOnly(start),
+                    formatDateOnly(end),
+                  );
+                  _isMonthTab = false;
+                });
+              }),
+              _preset('Year to date', () {
+                final today = DateTime.now();
+                setState(() {
+                  _draft = PeriodSelection.range(
+                    '${today.year}-01-01',
+                    formatDateOnly(today),
+                  );
+                  _isMonthTab = false;
+                });
+              }),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(
+              color: AppColors.shellBackground,
+              borderRadius: BorderRadius.circular(9),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: _tab('Month', _isMonthTab, () {
+                    setState(() {
+                      _isMonthTab = true;
+                      final month = _draft.mode == PeriodMode.month
+                          ? _draft.month
+                          : _draft.fromDate.length >= 7
+                              ? _draft.fromDate.substring(0, 7)
+                              : formatDateOnly(DateTime.now())
+                                  .substring(0, 7);
+                      _draft = PeriodSelection.month(month);
+                    });
+                  }),
+                ),
+                Expanded(
+                  child: _tab('Custom range', !_isMonthTab, () {
+                    setState(() {
+                      _isMonthTab = false;
+                      if (_draft.mode != PeriodMode.range) {
+                        final parts =
+                            _draft.month.split('-').map(int.tryParse).toList();
+                        final year = parts.isNotEmpty ? parts[0] ?? DateTime.now().year : DateTime.now().year;
+                        final month = parts.length > 1 ? parts[1] ?? DateTime.now().month : DateTime.now().month;
+                        final lastDay =
+                            DateTime(year, month + 1, 0).day;
+                        final mm = month.toString().padLeft(2, '0');
+                        _draft = PeriodSelection.range(
+                          '$year-$mm-01',
+                          '$year-$mm-${lastDay.toString().padLeft(2, '0')}',
+                        );
+                      }
+                    });
+                  }),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          if (_isMonthTab)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              decoration: BoxDecoration(
+                border: Border.all(color: AppColors.line),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: DropdownButtonHideUnderline(
+                child: DropdownButton<String>(
+                  value: _recentMonths().contains(_draft.mode ==
+                              PeriodMode.month
+                          ? _draft.month
+                          : '')
+                      ? _draft.month
+                      : null,
+                  hint: Text(
+                    _draft.mode == PeriodMode.month
+                        ? _monthLabel(_draft.month)
+                        : 'Select month',
+                    style: GoogleFonts.inter(
+                        fontSize: 13, color: AppColors.ink),
+                  ),
+                  isExpanded: true,
+                  items: [
+                    for (final m in _recentMonths())
+                      DropdownMenuItem(
+                        value: m,
+                        child: Text(
+                          _monthLabel(m),
+                          style: GoogleFonts.inter(
+                              fontSize: 13, color: AppColors.ink),
+                        ),
+                      ),
+                  ],
+                  onChanged: (m) {
+                    if (m == null) return;
+                    setState(
+                        () => _draft = PeriodSelection.month(m));
+                  },
+                ),
+              ),
+            )
+          else
+            Row(
+              children: [
+                Expanded(
+                  child: _dateField(
+                    'Start date',
+                    _draft.mode == PeriodMode.range
+                        ? _draft.fromDate
+                        : '',
+                    () => _pickDate(true),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _dateField(
+                    'End date',
+                    _draft.mode == PeriodMode.range
+                        ? _draft.toDate
+                        : '',
+                    () => _pickDate(false),
+                  ),
+                ),
+              ],
+            ),
+          if (rangeError)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                'End date must be on or after start date.',
+                style: GoogleFonts.inter(
+                    fontSize: 12, color: AppColors.danger),
+              ),
+            ),
+          const SizedBox(height: 16),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: Text(
+                  'Cancel',
+                  style: GoogleFonts.inter(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.primary,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              ElevatedButton(
+                onPressed: draftValid
+                    ? () {
+                        periodStore.setPeriod(_draft);
+                        Navigator.of(context).pop();
+                      }
+                    : null,
+                style: ElevatedButton.styleFrom(
+                  minimumSize: const Size(0, 36),
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  textStyle: GoogleFonts.inter(
+                      fontWeight: FontWeight.w700),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+                child: const Text('Apply'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _preset(String label, VoidCallback onTap) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(6),
+      child: Container(
+        padding:
+            const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        decoration: BoxDecoration(
+          border: Border.all(color: AppColors.line),
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: Text(
+          label,
+          style:
+              GoogleFonts.inter(fontSize: 12, color: AppColors.ink),
+        ),
+      ),
+    );
+  }
+
+  Widget _tab(String label, bool pressed, VoidCallback onTap) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(7),
+      child: Container(
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(
+          color: pressed ? Colors.white : Colors.transparent,
+          borderRadius: BorderRadius.circular(7),
+          boxShadow: pressed
+              ? [
+                  const BoxShadow(
+                    color: Color(0x1A141729),
+                    blurRadius: 3,
+                    offset: Offset(0, 1),
+                  ),
+                ]
+              : null,
+        ),
+        alignment: Alignment.center,
+        child: Text(
+          label,
+          style: GoogleFonts.inter(
+            fontSize: 13,
+            fontWeight: pressed ? FontWeight.w700 : FontWeight.w400,
+            color: pressed ? AppColors.ink : AppColors.muted,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _dateField(String label, String value, VoidCallback onTap) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: GoogleFonts.inter(fontSize: 12, color: AppColors.muted)),
+        const SizedBox(height: 6),
+        InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(8),
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(9),
+            decoration: BoxDecoration(
+              border: Border.all(color: AppColors.line),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Text(
+              value.isEmpty ? 'Select date' : value,
+              style: GoogleFonts.inter(
+                fontSize: 13,
+                color: value.isEmpty ? AppColors.muted : AppColors.ink,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Notifications popover (mirrors the Header notification popover).
+class _NotificationsPanel extends StatefulWidget {
+  final Future<void> Function(String id) onNavigate;
+
+  const _NotificationsPanel({required this.onNavigate});
+
+  @override
+  State<_NotificationsPanel> createState() => _NotificationsPanelState();
+}
+
+class _NotificationsPanelState extends State<_NotificationsPanel> {
+  List<NotificationItem> _items = const [];
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _refresh();
+  }
+
+  Future<void> _refresh() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final results = await Future.wait([
+        fetchNotifications(limit: 8),
+        fetchUnreadCount(),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _items = results[0] as List<NotificationItem>;
+        _loading = false;
+      });
+    } on ApiException catch (err) {
+      if (!mounted) return;
+      setState(() {
+        _error = err.message;
+        _loading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _error = 'Could not load notifications';
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _markAllRead() async {
+    try {
+      await markAllNotificationsRead();
+      if (!mounted) return;
+      setState(() {
+        _items = [
+          for (final n in _items)
+            NotificationItem(
+              id: n.id,
+              title: n.title,
+              message: n.message,
+              severity: n.severity,
+              source: n.source,
+              entityType: n.entityType,
+              entityId: n.entityId,
+              isRead: true,
+              createdAt: n.createdAt,
+            ),
+        ];
+      });
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not mark notifications read')),
+      );
+    }
+  }
+
+  Future<void> _open(NotificationItem n) async {
+    if (!n.isRead) {
+      try {
+        await markNotificationRead(n.id);
+      } catch (_) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not update notification')),
+        );
+        return;
+      }
+    }
+    final dest = n.destinationId;
+    if (!mounted) return;
+    Navigator.of(context).pop();
+    if (dest != null) await widget.onNavigate(dest);
+  }
+
+  Future<void> _dismiss(NotificationItem n) async {
+    try {
+      await dismissNotification(n.id);
+      if (!mounted) return;
+      setState(() => _items = _items.where((e) => e.id != n.id).toList());
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not dismiss notification')),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final unread = _items.where((n) => !n.isRead).length;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(
+            children: [
+              Text(
+                'Notifications',
+                style: GoogleFonts.inter(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.ink,
+                ),
+              ),
+              const Spacer(),
+              TextButton(
+                onPressed: unread == 0 ? null : _markAllRead,
+                style: TextButton.styleFrom(
+                  padding: EdgeInsets.zero,
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: Text(
+                  'Mark all read',
+                  style: GoogleFonts.inter(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.primary
+                        .withValues(alpha: unread == 0 ? 0.5 : 1),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const Divider(height: 1, color: AppColors.line),
+        Flexible(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 320),
+            child: _loading
+                ? Padding(
+                    padding: const EdgeInsets.all(28),
+                    child: Center(
+                      child: Text(
+                        'Loading notifications…',
+                        style: GoogleFonts.inter(
+                            fontSize: 12, color: AppColors.muted),
+                      ),
+                    ),
+                  )
+                : _error != null
+                    ? Padding(
+                        padding: const EdgeInsets.all(28),
+                        child: Center(
+                          child: Text(
+                            _error!,
+                            style: GoogleFonts.inter(
+                                fontSize: 12,
+                                color: AppColors.danger),
+                          ),
+                        ),
+                      )
+                    : _items.isEmpty
+                        ? Padding(
+                            padding: const EdgeInsets.all(28),
+                            child: Center(
+                              child: Text(
+                                "You're all caught up.",
+                                style: GoogleFonts.inter(
+                                    fontSize: 12,
+                                    color: AppColors.muted),
+                              ),
+                            ),
+                          )
+                        : ListView.separated(
+                            shrinkWrap: true,
+                            itemCount: _items.length,
+                            separatorBuilder: (_, _) => const Divider(
+                                height: 1, color: AppColors.line),
+                            itemBuilder: (context, i) {
+                              final n = _items[i];
+                              final tone = n.tone == 'red'
+                                  ? AppColors.danger
+                                  : n.tone == 'blue'
+                                      ? AppColors.info
+                                      : AppColors.success;
+                              return Container(
+                                color: n.isRead
+                                    ? Colors.white
+                                    : AppColors.primarySoft
+                                        .withValues(alpha: 0.45),
+                                child: Row(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.start,
+                                  children: [
+                                    Expanded(
+                                      child: InkWell(
+                                        onTap: () => _open(n),
+                                        child: Padding(
+                                          padding:
+                                              const EdgeInsets.fromLTRB(
+                                                  14, 12, 4, 12),
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Row(
+                                                children: [
+                                                  Expanded(
+                                                    child: Text(
+                                                      n.title,
+                                                      style:
+                                                          GoogleFonts.inter(
+                                                        fontSize: 13,
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                        color: tone,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  Text(
+                                                    relativeTime(
+                                                        n.createdAt),
+                                                    style:
+                                                        GoogleFonts.inter(
+                                                      fontSize: 11,
+                                                      color:
+                                                          AppColors.muted,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                              const SizedBox(height: 4),
+                                              Text(
+                                                n.message,
+                                                style: GoogleFonts.inter(
+                                                  fontSize: 12,
+                                                  height: 1.4,
+                                                  color:
+                                                      AppColors.bodyText,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    IconButton(
+                                      onPressed: () => _dismiss(n),
+                                      icon: const Icon(Icons.close,
+                                          size: 16,
+                                          color: AppColors.muted),
+                                      tooltip: 'Dismiss ${n.title}',
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+          ),
+        ),
+      ],
+    );
+  }
+}
