@@ -90,10 +90,8 @@ class _LoginPageState extends State<LoginPage> {
             : _trimmedEmail;
         await setPendingVerificationEmail(pendingEmail);
         if (!mounted) return;
-        Navigator.of(context).pushNamed(
-          '/verify-email',
-          arguments: {'email': pendingEmail},
-        );
+        Navigator.of(context)
+            .pushNamed('/verify-email', arguments: {'email': pendingEmail});
         setState(() => _isLoading = false);
         return;
       }
@@ -150,9 +148,9 @@ class _LoginPageState extends State<LoginPage> {
     try {
       final launched = await launchUrlString(uri);
       if (!launched && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('No mail app found for $email')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('No mail app found for $email')));
       }
     } catch (_) {
       if (!mounted) return;
@@ -200,14 +198,8 @@ class _LoginPageState extends State<LoginPage> {
                       ? Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Expanded(
-                              flex: 86,
-                              child: _buildFormColumn(isWide),
-                            ),
-                            Expanded(
-                              flex: 114,
-                              child: _buildShowcase(),
-                            ),
+                            Expanded(flex: 86, child: _buildFormColumn(isWide)),
+                            Expanded(flex: 114, child: _buildShowcase()),
                           ],
                         )
                       : Column(
@@ -268,9 +260,7 @@ class _LoginPageState extends State<LoginPage> {
               _clearError();
               setState(() {});
             },
-            decoration: const InputDecoration(
-              hintText: 'you@company.com',
-            ),
+            decoration: const InputDecoration(hintText: 'you@company.com'),
           ),
           const SizedBox(height: 20),
           Row(
@@ -310,9 +300,8 @@ class _LoginPageState extends State<LoginPage> {
             decoration: InputDecoration(
               hintText: 'Enter your password',
               suffixIcon: IconButton(
-                onPressed: () => setState(
-                  () => _obscurePassword = !_obscurePassword,
-                ),
+                onPressed: () =>
+                    setState(() => _obscurePassword = !_obscurePassword),
                 icon: Icon(
                   _obscurePassword
                       ? Icons.visibility_outlined
@@ -320,8 +309,7 @@ class _LoginPageState extends State<LoginPage> {
                   color: const Color(0xFF8C8798),
                   size: 20,
                 ),
-                tooltip:
-                    _obscurePassword ? 'Show password' : 'Hide password',
+                tooltip: _obscurePassword ? 'Show password' : 'Hide password',
               ),
             ),
           ),
@@ -329,10 +317,7 @@ class _LoginPageState extends State<LoginPage> {
             const SizedBox(height: 14),
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.symmetric(
-                horizontal: 14,
-                vertical: 12,
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               decoration: BoxDecoration(
                 color: AppColors.errorBackground,
                 borderRadius: BorderRadius.circular(11),
@@ -566,9 +551,7 @@ class _LoginPageState extends State<LoginPage> {
               height: 410,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                border: Border.all(
-                  color: const Color(0x33AEA2FF),
-                ),
+                border: Border.all(color: const Color(0x33AEA2FF)),
               ),
             ),
           ),
@@ -580,9 +563,7 @@ class _LoginPageState extends State<LoginPage> {
               height: 300,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                border: Border.all(
-                  color: const Color(0x33AEA2FF),
-                ),
+                border: Border.all(color: const Color(0x33AEA2FF)),
               ),
             ),
           ),
@@ -716,8 +697,7 @@ class _LoginPageState extends State<LoginPage> {
                                 borderRadius: BorderRadius.circular(12),
                               ),
                               child: Column(
-                                crossAxisAlignment:
-                                    CrossAxisAlignment.start,
+                                crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
                                     'Income',
@@ -747,8 +727,7 @@ class _LoginPageState extends State<LoginPage> {
                                 borderRadius: BorderRadius.circular(12),
                               ),
                               child: Column(
-                                crossAxisAlignment:
-                                    CrossAxisAlignment.start,
+                                crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
                                     'Spent',

@@ -8,6 +8,7 @@ import '../state/period.dart';
 import '../theme/app_colors.dart';
 import '../widgets/app_shell.dart';
 import '../widgets/dashboard_widgets.dart';
+import '../widgets/home_dashboard.dart';
 
 /// Port of finora-web/src/pages/Dashboard.tsx (+ Dashboard.css).
 ///
@@ -134,8 +135,8 @@ class _DashboardPageState extends State<DashboardPage> {
 
       String messageOf(Object err) =>
           err is ApiException && err.message.isNotEmpty
-              ? err.message
-              : 'Request failed';
+          ? err.message
+          : 'Request failed';
 
       final results = await Future.wait([
         capture(fetchSummary(period: period)),
@@ -282,10 +283,18 @@ class _DashboardPageState extends State<DashboardPage> {
 
   String get _proTip =>
       _insights.isNotEmpty && (_insights.first.action?.isNotEmpty == true)
-          ? _insights.first.action!
-          : 'Keep recording transactions so ${Branding.productName} can identify meaningful changes.';
+      ? _insights.first.action!
+      : 'Keep recording transactions so ${Branding.productName} can identify meaningful changes.';
 
-  void _goPlaceholder(String id, String label) {
+  Future<void> _goPlaceholder(String id, String label) async {
+    if (id == 'transactions/add' || id == 'transactions/transfer') {
+      final saved = await Navigator.of(context).pushNamed(
+        '/transaction-add',
+        arguments: id == 'transactions/transfer' ? 'transfer' : 'expense',
+      );
+      if (saved == true && mounted) await _load();
+      return;
+    }
     if (id == 'transactions') {
       Navigator.of(context).pushNamed('/transactions');
       return;
@@ -299,25 +308,41 @@ class _DashboardPageState extends State<DashboardPage> {
 
   void _showHealthDetails() {
     final components = [
-      ('Savings rate', 'How much of your income remains after expenses.',
-          _health?.savingsRate, 30),
-      ('Budget discipline',
-          'How consistently your spending stays within active budgets.',
-          _health?.budgetDiscipline, 25),
-      ('Goal progress', 'How regularly you contribute toward active goals.',
-          _health?.goalProgress, 20),
-      ('Spending stability',
-          'How steady your spending is throughout the selected period.',
-          _health?.spendingStability, 15),
-      ('Financial habits', 'How consistently you record financial activity.',
-          _health?.financialHabits, 10),
+      (
+        'Savings rate',
+        'How much of your income remains after expenses.',
+        _health?.savingsRate,
+        30,
+      ),
+      (
+        'Budget discipline',
+        'How consistently your spending stays within active budgets.',
+        _health?.budgetDiscipline,
+        25,
+      ),
+      (
+        'Goal progress',
+        'How regularly you contribute toward active goals.',
+        _health?.goalProgress,
+        20,
+      ),
+      (
+        'Spending stability',
+        'How steady your spending is throughout the selected period.',
+        _health?.spendingStability,
+        15,
+      ),
+      (
+        'Financial habits',
+        'How consistently you record financial activity.',
+        _health?.financialHabits,
+        10,
+      ),
     ];
     showDialog(
       context: context,
       builder: (context) => Dialog(
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         child: Container(
           constraints: const BoxConstraints(maxWidth: 560),
           padding: const EdgeInsets.all(22),
@@ -364,8 +389,11 @@ class _DashboardPageState extends State<DashboardPage> {
                           borderRadius: BorderRadius.circular(10),
                           border: Border.all(color: AppColors.line),
                         ),
-                        child: const Icon(Icons.close,
-                            size: 20, color: AppColors.muted),
+                        child: const Icon(
+                          Icons.close,
+                          size: 20,
+                          color: AppColors.muted,
+                        ),
                       ),
                     ),
                   ],
@@ -382,7 +410,9 @@ class _DashboardPageState extends State<DashboardPage> {
                 const SizedBox(height: 14),
                 Container(
                   padding: const EdgeInsets.symmetric(
-                      horizontal: 15, vertical: 13),
+                    horizontal: 15,
+                    vertical: 13,
+                  ),
                   decoration: BoxDecoration(
                     color: AppColors.primarySoft,
                     borderRadius: BorderRadius.circular(13),
@@ -395,9 +425,7 @@ class _DashboardPageState extends State<DashboardPage> {
                     textBaseline: TextBaseline.alphabetic,
                     children: [
                       Text(
-                        _healthValue == null
-                            ? '—'
-                            : '${_healthValue!.round()}',
+                        _healthValue == null ? '—' : '${_healthValue!.round()}',
                         style: GoogleFonts.inter(
                           fontSize: 28,
                           color: AppColors.ink,
@@ -428,11 +456,13 @@ class _DashboardPageState extends State<DashboardPage> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(c.$1,
-                                style: GoogleFonts.inter(
-                                  fontSize: 12,
-                                  color: AppColors.ink,
-                                )),
+                            Text(
+                              c.$1,
+                              style: GoogleFonts.inter(
+                                fontSize: 12,
+                                color: AppColors.ink,
+                              ),
+                            ),
                             const SizedBox(height: 2),
                             Text(c.$2, style: muted(10)),
                           ],
@@ -497,18 +527,11 @@ class _DashboardPageState extends State<DashboardPage> {
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<UserProfile>(
-      future: getCurrentUserProfile(),
-      builder: (context, snapshot) {
-        final name = snapshot.data?.name ?? 'there';
-        final firstName = name.trim().split(RegExp(r'\s+')).firstOrNull ?? 'there';
-        return AppShell(
-          title: 'Dashboard',
-          sub: 'Welcome back, $firstName 👋',
-          selectedId: 'dashboard',
-          body: _buildBody(),
-        );
-      },
+    return AppShell(
+      title: 'Dashboard',
+      sub: 'Your money at a glance',
+      selectedId: 'dashboard',
+      body: _buildBody(),
     );
   }
 
@@ -535,8 +558,7 @@ class _DashboardPageState extends State<DashboardPage> {
         child: DashboardEmpty(
           icon: Icons.bar_chart_outlined,
           title: 'Not enough data to build your dashboard yet',
-          description:
-              'There are no transactions in the selected period. Add income or expenses first, and your dashboard analytics and insights will appear here.',
+          description: 'There are no transactions in the selected period. Add income or expenses first, and your dashboard analytics and insights will appear here.',
           actionLabel: 'Add transaction',
           onAction: () => _goPlaceholder('transactions/add', 'Add Transaction'),
         ),
@@ -549,8 +571,9 @@ class _DashboardPageState extends State<DashboardPage> {
         child: DashboardEmpty(
           icon: Icons.show_chart,
           title: "We couldn't prepare your dashboard",
-          description: _gateError ??
-              'Transaction activity could not be checked. Please try again in a moment.',
+          description: _gateError ?? 'Transaction activity could not be checked. Please try again in a moment.',
+          actionLabel: 'Try again',
+          onAction: _load,
         ),
       );
     }
@@ -581,8 +604,7 @@ class _DashboardPageState extends State<DashboardPage> {
               ),
               child: Text(
                 'Dashboard summary unavailable: $_summaryError',
-                style: GoogleFonts.inter(
-                    fontSize: 13, color: AppColors.danger),
+                style: GoogleFonts.inter(fontSize: 13, color: AppColors.danger),
               ),
             ),
           _kpiGrid(),
@@ -598,11 +620,7 @@ class _DashboardPageState extends State<DashboardPage> {
           const SizedBox(height: 16),
           ResponsiveGrid(
             minItemWidth: 320,
-            children: [
-              _categoryCard(),
-              _goalsCard(),
-              _budgetsCard(),
-            ],
+            children: [_categoryCard(), _goalsCard(), _budgetsCard()],
           ),
           const SizedBox(height: 16),
           ResponsiveGrid(
@@ -622,403 +640,24 @@ class _DashboardPageState extends State<DashboardPage> {
     );
   }
 
-  Widget _mobileDashboard() {
-    final balance = _summary?.totalBalance.value;
-    final savingsRate = _summary?.savingsRate.value ?? 0;
-    final categoryRows = (_categories?.items ?? const <CategoryItem>[])
-        .take(3)
-        .toList();
-    final recentRows = _recentTxns.take(4).toList();
-
-    return RefreshIndicator(
-      color: AppColors.primary,
-      onRefresh: _load,
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.only(bottom: 112),
-        children: [
-          if (_summaryError != null)
-            Container(
-              margin: const EdgeInsets.only(bottom: 14),
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: AppColors.dangerSoft,
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Text(
-                'Some totals are unavailable right now.',
-                style: ink(12, weight: FontWeight.w600),
-              ),
-            ),
-          Container(
-            padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(28),
-              gradient: const LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [Color(0xFF7968EE), Color(0xFF4E3CC5)],
-              ),
-              boxShadow: const [
-                BoxShadow(
-                  color: Color(0x386C5CE7),
-                  blurRadius: 30,
-                  offset: Offset(0, 16),
-                ),
-              ],
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Text(
-                      'TOTAL BALANCE',
-                      style: GoogleFonts.inter(
-                        fontSize: 10,
-                        letterSpacing: 1.2,
-                        fontWeight: FontWeight.w800,
-                        color: Colors.white.withValues(alpha: .7),
-                      ),
-                    ),
-                    const Spacer(),
-                    InkWell(
-                      onTap: () => setState(() => _showBalance = !_showBalance),
-                      borderRadius: BorderRadius.circular(99),
-                      child: Padding(
-                        padding: const EdgeInsets.all(5),
-                        child: Icon(
-                          _showBalance
-                              ? Icons.visibility_outlined
-                              : Icons.visibility_off_outlined,
-                          size: 19,
-                          color: Colors.white.withValues(alpha: .82),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  _showBalance
-                      ? (_summary == null ? '—' : formatCurrency(balance))
-                      : '••••••',
-                  style: GoogleFonts.inter(
-                    fontSize: 32,
-                    height: 1.1,
-                    letterSpacing: -1.2,
-                    fontWeight: FontWeight.w800,
-                    color: Colors.white,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 9,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: .14),
-                        borderRadius: BorderRadius.circular(99),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(Icons.trending_up,
-                              size: 14, color: Color(0xFFBFF5D2)),
-                          const SizedBox(width: 5),
-                          Text(
-                            '${formatPercent(savingsRate)} saved',
-                            style: GoogleFonts.inter(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const Spacer(),
-                    Text(
-                      'This period',
-                      style: GoogleFonts.inter(
-                        fontSize: 11,
-                        color: Colors.white.withValues(alpha: .68),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              Expanded(
-                child: _mobileStatTile(
-                  icon: Icons.south_west_rounded,
-                  label: 'Income',
-                  value: formatCurrency(_totalIncome),
-                  color: AppColors.success,
-                  soft: AppColors.successSoft,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _mobileStatTile(
-                  icon: Icons.north_east_rounded,
-                  label: 'Spent',
-                  value: formatCurrency(_totalExpenses),
-                  color: AppColors.danger,
-                  soft: AppColors.dangerSoft,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 22),
-          _mobileSectionTitle('Quick actions'),
-          const SizedBox(height: 12),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              _mobileAction(Icons.add_rounded, 'Add', 'transactions/add'),
-              _mobileAction(Icons.swap_horiz_rounded, 'Transfer', 'transactions'),
-              _mobileAction(Icons.savings_outlined, 'Budget', 'budget'),
-              _mobileAction(Icons.chat_bubble_outline_rounded, 'Ask AI', 'chat-transactions'),
-            ],
-          ),
-          const SizedBox(height: 24),
-          FinCard(
-            padding: const EdgeInsets.all(18),
-            child: InkWell(
-              onTap: _showHealthDetails,
-              borderRadius: BorderRadius.circular(16),
-              child: Row(
-                children: [
-                  HealthRing(score: _healthValue),
-                  const SizedBox(width: 15),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('Financial health',
-                            style: ink(14, weight: FontWeight.w800)),
-                        const SizedBox(height: 4),
-                        Text(_healthLoading ? 'Calculating your score…' : _healthLabel,
-                            style: muted(11)),
-                      ],
-                    ),
-                  ),
-                  const Icon(Icons.chevron_right_rounded,
-                      color: AppColors.muted),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 22),
-          _mobileSectionTitle(
-            'Top spending',
-            action: categoryRows.isEmpty ? null : 'See all',
-            onAction: () => _goPlaceholder('transactions', 'Transactions'),
-          ),
-          const SizedBox(height: 12),
-          FinCard(
-            padding: const EdgeInsets.all(18),
-            child: categoryRows.isEmpty
-                ? const DashboardEmpty(
-                    compact: true,
-                    icon: Icons.donut_small_outlined,
-                    title: 'No spending yet',
-                    description: 'Categorised expenses will appear here.',
-                  )
-                : Column(
-                    children: [
-                      for (var i = 0; i < categoryRows.length; i++)
-                        _mobileCategoryRow(categoryRows[i], i),
-                    ],
-                  ),
-          ),
-          const SizedBox(height: 22),
-          _mobileSectionTitle('Coach insight'),
-          const SizedBox(height: 12),
-          _mobileCoachCard(),
-          const SizedBox(height: 22),
-          _mobileSectionTitle(
-            'Recent activity',
-            action: recentRows.isEmpty ? null : 'See all',
-            onAction: () => _goPlaceholder('transactions', 'Transactions'),
-          ),
-          const SizedBox(height: 12),
-          FinCard(
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
-            child: recentRows.isEmpty
-                ? const DashboardEmpty(
-                    compact: true,
-                    icon: Icons.receipt_long_outlined,
-                    title: 'No recent activity',
-                    description: 'Your latest money moves will appear here.',
-                  )
-                : Column(
-                    children: [
-                      for (var i = 0; i < recentRows.length; i++)
-                        _activityRow(recentRows[i], i),
-                    ],
-                  ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _mobileStatTile({
-    required IconData icon,
-    required String label,
-    required String value,
-    required Color color,
-    required Color soft,
-  }) {
-    return FinCard(
-      padding: const EdgeInsets.all(14),
-      child: Row(
-        children: [
-          Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(color: soft, borderRadius: BorderRadius.circular(12)),
-            child: Icon(icon, size: 18, color: color),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(label, style: muted(10)),
-                const SizedBox(height: 3),
-                Text(value, overflow: TextOverflow.ellipsis,
-                    style: ink(13, weight: FontWeight.w800)),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _mobileSectionTitle(String title, {String? action, VoidCallback? onAction}) {
-    return Row(
-      children: [
-        Expanded(child: Text(title, style: ink(17, weight: FontWeight.w800))),
-        if (action != null)
-          TextButton(
-            onPressed: onAction,
-            style: TextButton.styleFrom(
-              padding: const EdgeInsets.symmetric(horizontal: 6),
-              minimumSize: Size.zero,
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            ),
-            child: Text(action,
-                style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700)),
-          ),
-      ],
-    );
-  }
-
-  Widget _mobileAction(IconData icon, String label, String route) {
-    return InkWell(
-      onTap: () => _goPlaceholder(route, label),
-      borderRadius: BorderRadius.circular(18),
-      child: SizedBox(
-        width: 70,
-        child: Column(
-          children: [
-            Container(
-              width: 52,
-              height: 52,
-              decoration: BoxDecoration(
-                color: AppColors.primarySoft,
-                borderRadius: BorderRadius.circular(18),
-              ),
-              child: Icon(icon, color: AppColors.primary, size: 23),
-            ),
-            const SizedBox(height: 8),
-            Text(label, style: ink(11, weight: FontWeight.w600)),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _mobileCategoryRow(CategoryItem item, int index) {
-    final color = Color(item.colorValue);
-    return Padding(
-      padding: EdgeInsets.only(bottom: index == 2 ? 0 : 16),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              Container(width: 9, height: 9,
-                  decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
-              const SizedBox(width: 9),
-              Expanded(child: Text(item.name, style: ink(12, weight: FontWeight.w600))),
-              Text(formatCurrency(item.amount), style: ink(12, weight: FontWeight.w700)),
-              const SizedBox(width: 8),
-              Text(formatPercent(item.percentage), style: muted(10)),
-            ],
-          ),
-          const SizedBox(height: 8),
-          ProgressTrack(fraction: item.percentage / 100, fill: color, height: 6),
-        ],
-      ),
-    );
-  }
-
-  Widget _mobileCoachCard() {
-    final insight = _insights.firstOrNull;
-    final title = insight?.title ?? 'Build a stronger money habit';
-    final message = insight?.message ?? _proTip;
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: const Color(0xFF211C3B),
-        borderRadius: BorderRadius.circular(22),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 42,
-            height: 42,
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: .1),
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: const Icon(Icons.auto_awesome_rounded,
-                size: 21, color: Color(0xFFC9C1FF)),
-          ),
-          const SizedBox(width: 13),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title,
-                    style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w800,
-                        color: Colors.white)),
-                const SizedBox(height: 5),
-                Text(message,
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.inter(fontSize: 11, height: 1.5,
-                        color: Colors.white.withValues(alpha: .65))),
-              ],
-            ),
-          ),
-          const Icon(Icons.arrow_forward_rounded, size: 18, color: Color(0xFFC9C1FF)),
-        ],
-      ),
-    );
-  }
+  Widget _mobileDashboard() => HomeDashboard(
+    summary: _summary,
+    categories: _categories,
+    insights: _insights,
+    transactions: _recentTxns,
+    healthScore: _healthValue,
+    healthLoading: _healthLoading,
+    insightsLoading: _loadedPeriodKey == null,
+    showBalance: _showBalance,
+    previousLabel: _previousLabel,
+    summaryError: _summaryError,
+    categoriesError: _categoriesError,
+    insightsError: _insightsError,
+    onRefresh: _load,
+    onToggleBalance: () => setState(() => _showBalance = !_showBalance),
+    onHealth: _showHealthDetails,
+    onNavigate: _goPlaceholder,
+  );
 
   // -- KPI row ---------------------------------------------------------------
 
@@ -1029,9 +668,11 @@ class _DashboardPageState extends State<DashboardPage> {
   }
 
   Widget _kpiGrid() {
-    final hasIncome = (_summary?.totalIncome.value ?? 0) != 0 ||
+    final hasIncome =
+        (_summary?.totalIncome.value ?? 0) != 0 ||
         (_summary?.totalIncome.previousValue ?? 0) != 0;
-    final hasExpenses = (_summary?.totalExpenses.value ?? 0) != 0 ||
+    final hasExpenses =
+        (_summary?.totalExpenses.value ?? 0) != 0 ||
         (_summary?.totalExpenses.previousValue ?? 0) != 0;
     final hasCashFlow = hasIncome || hasExpenses;
     final savingsRate = _summary?.savingsRate.value;
@@ -1051,14 +692,16 @@ class _DashboardPageState extends State<DashboardPage> {
             delta: _summary == null
                 ? 'Loading summary…'
                 : formatChangeLabel(
-                    _summary?.totalIncome.changePercent, 'vs $_previousLabel'),
+                    _summary?.totalIncome.changePercent,
+                    'vs $_previousLabel',
+                  ),
             deltaColor: _deltaColor(_summary?.totalIncome.changePercent),
             spark: Sparkline(
               values: _summary == null
                   ? const []
                   : [
                       _summary!.totalIncome.previousValue,
-                      _summary!.totalIncome.value
+                      _summary!.totalIncome.value,
                     ],
               tone: 'green',
             ),
@@ -1075,8 +718,10 @@ class _DashboardPageState extends State<DashboardPage> {
             value: _summary == null ? '—' : formatCurrency(_totalExpenses),
             delta: _summary == null
                 ? 'Loading summary…'
-                : formatChangeLabel(_summary?.totalExpenses.changePercent,
-                    'vs $_previousLabel'),
+                : formatChangeLabel(
+                    _summary?.totalExpenses.changePercent,
+                    'vs $_previousLabel',
+                  ),
             deltaColor: _deltaColor(
               (_summary?.totalExpenses.changePercent ?? 0) > 0 ? -1 : 1,
             ),
@@ -1085,7 +730,7 @@ class _DashboardPageState extends State<DashboardPage> {
                   ? const []
                   : [
                       _summary!.totalExpenses.previousValue,
-                      _summary!.totalExpenses.value
+                      _summary!.totalExpenses.value,
                     ],
               tone: 'red',
             ),
@@ -1102,15 +747,17 @@ class _DashboardPageState extends State<DashboardPage> {
             value: _summary == null ? '—' : formatCurrency(_netSavings),
             delta: _summary == null
                 ? 'Loading summary…'
-                : formatChangeLabel(_summary?.totalSavings.changePercent,
-                    'vs $_previousLabel'),
+                : formatChangeLabel(
+                    _summary?.totalSavings.changePercent,
+                    'vs $_previousLabel',
+                  ),
             deltaColor: _deltaColor(_summary?.totalSavings.changePercent),
             spark: Sparkline(
               values: _summary == null
                   ? const []
                   : [
                       _summary!.totalSavings.previousValue,
-                      _summary!.totalSavings.value
+                      _summary!.totalSavings.value,
                     ],
               tone: 'blue',
             ),
@@ -1132,9 +779,7 @@ class _DashboardPageState extends State<DashboardPage> {
                     Text('Savings Rate', style: muted(12)),
                     const SizedBox(height: 8),
                     Text(
-                      _summary == null
-                          ? '—'
-                          : formatPercent(savingsRate),
+                      _summary == null ? '—' : formatPercent(savingsRate),
                       style: ink(24, weight: FontWeight.w800),
                     ),
                     const SizedBox(height: 2),
@@ -1142,8 +787,8 @@ class _DashboardPageState extends State<DashboardPage> {
                       _summary == null
                           ? 'Loading summary…'
                           : (savingsRate ?? 0) >= 0
-                              ? 'Healthy cash buffer'
-                              : 'Spending exceeded income',
+                          ? 'Healthy cash buffer'
+                          : 'Spending exceeded income',
                       style: GoogleFonts.inter(
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
@@ -1177,8 +822,8 @@ class _DashboardPageState extends State<DashboardPage> {
                           _healthLoading
                               ? '—'
                               : _healthValue != null
-                                  ? '${_healthValue!.round()}/100'
-                                  : '—',
+                              ? '${_healthValue!.round()}/100'
+                              : '—',
                           style: ink(24, weight: FontWeight.w800),
                         ),
                         const SizedBox(height: 2),
@@ -1296,16 +941,19 @@ class _DashboardPageState extends State<DashboardPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Income vs Expenses',
-                        style: ink(15, weight: FontWeight.w600)),
+                    Text(
+                      'Income vs Expenses',
+                      style: ink(15, weight: FontWeight.w600),
+                    ),
                     if (_overview != null &&
-                        formatChartRange(_overview!.start, _overview!.end)
-                            .isNotEmpty)
+                        formatChartRange(
+                          _overview!.start,
+                          _overview!.end,
+                        ).isNotEmpty)
                       Padding(
                         padding: const EdgeInsets.only(top: 4),
                         child: Text(
-                          formatChartRange(
-                              _overview!.start, _overview!.end),
+                          formatChartRange(_overview!.start, _overview!.end),
                           style: muted(11),
                         ),
                       ),
@@ -1317,7 +965,9 @@ class _DashboardPageState extends State<DashboardPage> {
               if (_isRange)
                 Container(
                   padding: const EdgeInsets.symmetric(
-                      horizontal: 10, vertical: 8),
+                    horizontal: 10,
+                    vertical: 8,
+                  ),
                   decoration: BoxDecoration(
                     color: const Color(0xFFF7F8FC),
                     borderRadius: BorderRadius.circular(8),
@@ -1326,14 +976,14 @@ class _DashboardPageState extends State<DashboardPage> {
                   child: Text(
                     'Selected date range',
                     style: GoogleFonts.inter(
-                        fontSize: 12,
-                        color: const Color(0xFF4B4F62)),
+                      fontSize: 12,
+                      color: const Color(0xFF4B4F62),
+                    ),
                   ),
                 )
               else
                 Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10),
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
                   decoration: BoxDecoration(
                     color: const Color(0xFFF7F8FC),
                     borderRadius: BorderRadius.circular(8),
@@ -1344,13 +994,15 @@ class _DashboardPageState extends State<DashboardPage> {
                       value: _overviewPeriod,
                       isDense: true,
                       style: GoogleFonts.inter(
-                          fontSize: 12,
-                          color: const Color(0xFF4B4F62)),
+                        fontSize: 12,
+                        color: const Color(0xFF4B4F62),
+                      ),
                       items: [
                         for (final p in _overviewPeriods)
                           DropdownMenuItem(
-                              value: p.value,
-                              child: Text(p.label)),
+                            value: p.value,
+                            child: Text(p.label),
+                          ),
                       ],
                       onChanged: (v) {
                         if (v == null || v == _overviewPeriod) return;
@@ -1387,24 +1039,38 @@ class _DashboardPageState extends State<DashboardPage> {
             Row(
               children: [
                 Expanded(
-                    child: _chartTotalBox('Income', chartIncome, 'green',
-                        'Positive cash flow')),
+                  child: _chartTotalBox(
+                    'Income',
+                    chartIncome,
+                    'green',
+                    'Positive cash flow',
+                  ),
+                ),
                 const SizedBox(width: 10),
                 Expanded(
-                    child: _chartTotalBox('Expenses', chartExpenses, 'red',
-                        'Higher = more pressure')),
+                  child: _chartTotalBox(
+                    'Expenses',
+                    chartExpenses,
+                    'red',
+                    'Higher = more pressure',
+                  ),
+                ),
                 const SizedBox(width: 10),
                 Expanded(
-                    child: _chartTotalBox('Net Savings', chartSavings,
-                        'blue', 'Current balance')),
+                  child: _chartTotalBox(
+                    'Net Savings',
+                    chartSavings,
+                    'blue',
+                    'Current balance',
+                  ),
+                ),
               ],
             ),
           ] else if (_overview != null)
             DashboardEmpty(
               icon: Icons.bar_chart_outlined,
               title: 'No cash flow to chart',
-              description:
-                  'Add income or expenses for this period to see how they compare.',
+              description: 'Add income or expenses for this period to see how they compare.',
               actionLabel: 'Add transaction',
               onAction: () =>
                   _goPlaceholder('transactions/add', 'Add Transaction'),
@@ -1435,7 +1101,11 @@ class _DashboardPageState extends State<DashboardPage> {
   }
 
   Widget _chartTotalBox(
-      String label, double value, String tone, String caption) {
+    String label,
+    double value,
+    String tone,
+    String caption,
+  ) {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
@@ -1448,8 +1118,7 @@ class _DashboardPageState extends State<DashboardPage> {
         children: [
           Text(label, style: muted(11)),
           const SizedBox(height: 4),
-          Text(formatCurrency(value),
-              style: ink(15, weight: FontWeight.w800)),
+          Text(formatCurrency(value), style: ink(15, weight: FontWeight.w800)),
           const SizedBox(height: 2),
           Text(
             caption,
@@ -1509,11 +1178,10 @@ class _DashboardPageState extends State<DashboardPage> {
     final icon = insight.tone == 'red'
         ? Icons.warning_amber_outlined
         : insight.tone == 'green'
-            ? Icons.trending_up
-            : Icons.lightbulb_outline;
+        ? Icons.trending_up
+        : Icons.lightbulb_outline;
     return Container(
-      margin: EdgeInsets.only(
-          bottom: index == _insights.length - 1 ? 0 : 10),
+      margin: EdgeInsets.only(bottom: index == _insights.length - 1 ? 0 : 10),
       padding: const EdgeInsets.all(13),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(14),
@@ -1538,20 +1206,20 @@ class _DashboardPageState extends State<DashboardPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(insight.title,
-                    style: ink(13, weight: FontWeight.w700)),
+                Text(insight.title, style: ink(13, weight: FontWeight.w700)),
                 const SizedBox(height: 4),
-                Text(insight.message,
-                    style: GoogleFonts.inter(
-                      fontSize: 12,
-                      height: 1.5,
-                      color: AppColors.bodyText,
-                    )),
+                Text(
+                  insight.message,
+                  style: GoogleFonts.inter(
+                    fontSize: 12,
+                    height: 1.5,
+                    color: AppColors.bodyText,
+                  ),
+                ),
                 if (insight.action?.isNotEmpty == true) ...[
                   const SizedBox(height: 6),
                   GestureDetector(
-                    onTap: () =>
-                        _goPlaceholder('insights', 'Insights'),
+                    onTap: () => _goPlaceholder('insights', 'Insights'),
                     child: Text(
                       '${insight.action} →',
                       style: GoogleFonts.inter(
@@ -1581,15 +1249,13 @@ class _DashboardPageState extends State<DashboardPage> {
             title: 'Recent Activity',
             subtitle: 'Your latest money moves',
             linkLabel: _recentTxns.isNotEmpty ? 'View all →' : null,
-            onLink: () =>
-                _goPlaceholder('transactions', 'Transactions'),
+            onLink: () => _goPlaceholder('transactions', 'Transactions'),
           ),
           if (_recentTxns.isEmpty)
             DashboardEmpty(
               icon: Icons.show_chart,
               title: 'No recent activity',
-              description:
-                  'Your latest income, expenses, and transfers will show up here.',
+              description: 'Your latest income, expenses, and transfers will show up here.',
               actionLabel: 'Add transaction',
               onAction: () =>
                   _goPlaceholder('transactions/add', 'Add Transaction'),
@@ -1610,25 +1276,25 @@ class _DashboardPageState extends State<DashboardPage> {
     final tone = txn.type == 'income'
         ? 'green'
         : txn.type == 'expense'
-            ? 'red'
-            : 'blue';
+        ? 'red'
+        : 'blue';
     final prefix = txn.type == 'income'
         ? '+'
         : txn.type == 'expense'
-            ? '-'
-            : '';
+        ? '-'
+        : '';
     final typeLabel = txn.type == 'income'
         ? 'Income'
         : txn.type == 'expense'
-            ? 'Expense'
-            : 'Transfer';
+        ? 'Expense'
+        : 'Transfer';
     final icon = txn.type == 'transfer'
         ? Icons.swap_horiz
         : txn.type == 'income'
-            ? Icons.south_west
-            : Icons.north_east;
+        ? Icons.south_west
+        : Icons.north_east;
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 15),
+      padding: const EdgeInsets.symmetric(vertical: 16),
       decoration: BoxDecoration(
         border: index == 0
             ? null
@@ -1637,16 +1303,16 @@ class _DashboardPageState extends State<DashboardPage> {
       child: Row(
         children: [
           Container(
-            width: 40,
-            height: 40,
+            width: 44,
+            height: 44,
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: toneSoft(tone),
-              borderRadius: BorderRadius.circular(13),
+              borderRadius: BorderRadius.circular(14),
             ),
             child: Icon(icon, size: 20, color: toneColor(tone)),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 14),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1655,10 +1321,12 @@ class _DashboardPageState extends State<DashboardPage> {
                   txn.title,
                   overflow: TextOverflow.ellipsis,
                   style: GoogleFonts.inter(
-                      fontSize: 13, fontWeight: FontWeight.w700),
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
-                const SizedBox(height: 4),
-                Text(formatDateTime(txn.date), style: muted(11)),
+                const SizedBox(height: 3),
+                Text(formatDateTime(txn.date), style: muted(12)),
               ],
             ),
           ),
@@ -1668,12 +1336,13 @@ class _DashboardPageState extends State<DashboardPage> {
               Text(
                 '$prefix${formatCurrency(txn.amount)}',
                 style: GoogleFonts.inter(
+                  fontSize: 14,
                   fontWeight: FontWeight.w700,
                   color: toneColor(tone),
                 ),
               ),
-              const SizedBox(height: 4),
-              Text(typeLabel, style: muted(11)),
+              const SizedBox(height: 3),
+              Text(typeLabel, style: muted(12)),
             ],
           ),
         ],
@@ -1692,25 +1361,21 @@ class _DashboardPageState extends State<DashboardPage> {
           CardTitleRow(
             title: 'Spending by category',
             subtitle: 'Your biggest expense areas',
-            linkLabel:
-                rows.isNotEmpty ? 'View transactions' : null,
-            onLink: () =>
-                _goPlaceholder('transactions', 'Transactions'),
+            linkLabel: rows.isNotEmpty ? 'View transactions' : null,
+            onLink: () => _goPlaceholder('transactions', 'Transactions'),
           ),
           if (_categories != null && rows.isEmpty)
             DashboardEmpty(
               icon: Icons.bar_chart_outlined,
               title: 'No category spending yet',
-              description:
-                  'Add and categorize expenses to understand where your money goes.',
+              description: 'Add and categorize expenses to understand where your money goes.',
               actionLabel: 'Add expense',
               onAction: () =>
                   _goPlaceholder('transactions/add', 'Add Transaction'),
             )
           else if (_categories != null) ...[
             Center(
-              child: CategoryDonut(
-                  items: rows, total: _categories!.total),
+              child: CategoryDonut(items: rows, total: _categories!.total),
             ),
             const SizedBox(height: 12),
             if (_categoriesError != null)
@@ -1720,21 +1385,17 @@ class _DashboardPageState extends State<DashboardPage> {
                 children: [
                   for (final item in rows)
                     Padding(
-                      padding:
-                          const EdgeInsets.symmetric(vertical: 7),
+                      padding: const EdgeInsets.symmetric(vertical: 7),
                       child: Column(
                         children: [
-                          Row(
-                            children: [
-                              Container(
-                                width: 7,
-                                height: 7,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: Color(item.colorValue),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
+Row(
+                             children: [
+                               Icon(
+                                 categoryIcon(item.icon),
+                                 size: 16,
+                                 color: Color(item.colorValue),
+                               ),
+                               const SizedBox(width: 8),
                               Expanded(
                                 child: Text(
                                   item.name,
@@ -1785,9 +1446,7 @@ class _DashboardPageState extends State<DashboardPage> {
         children: [
           CardTitleRow(
             title: 'Goals Overview',
-            linkLabel: !_goalsLoading && _goals.isNotEmpty
-                ? 'View all'
-                : null,
+            linkLabel: !_goalsLoading && _goals.isNotEmpty ? 'View all' : null,
             onLink: () => _goPlaceholder('goals', 'Goals'),
           ),
           if (_goalsLoading)
@@ -1798,17 +1457,14 @@ class _DashboardPageState extends State<DashboardPage> {
             DashboardEmpty(
               icon: Icons.emoji_events_outlined,
               title: 'No goals yet',
-              description:
-                  'Create a goal and turn your next milestone into a simple plan.',
+              description: 'Create a goal and turn your next milestone into a simple plan.',
               actionLabel: 'Create goal',
-              onAction: () =>
-                  _goPlaceholder('goals/add', 'Add Goal'),
+              onAction: () => _goPlaceholder('goals/add', 'Add Goal'),
             )
           else
             Column(
               children: [
-                for (var i = 0; i < _goals.length; i++)
-                  _goalRow(_goals[i], i),
+                for (var i = 0; i < _goals.length; i++) _goalRow(_goals[i], i),
               ],
             ),
         ],
@@ -1821,16 +1477,15 @@ class _DashboardPageState extends State<DashboardPage> {
     final priorityBg = goal.priority == 'HIGH'
         ? AppColors.dangerSoft
         : goal.priority == 'LOW'
-            ? AppColors.infoSoft
-            : AppColors.warningSoft;
+        ? AppColors.infoSoft
+        : AppColors.warningSoft;
     final priorityFg = goal.priority == 'HIGH'
         ? AppColors.danger
         : goal.priority == 'LOW'
-            ? AppColors.info
-            : AppColors.warning;
+        ? AppColors.info
+        : AppColors.warning;
     return Container(
-      margin: EdgeInsets.only(
-          bottom: index == _goals.length - 1 ? 0 : 12),
+      margin: EdgeInsets.only(bottom: index == _goals.length - 1 ? 0 : 12),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(16),
@@ -1876,7 +1531,9 @@ class _DashboardPageState extends State<DashboardPage> {
                 children: [
                   Container(
                     padding: const EdgeInsets.symmetric(
-                        horizontal: 7, vertical: 3),
+                      horizontal: 7,
+                      vertical: 3,
+                    ),
                     decoration: BoxDecoration(
                       color: priorityBg,
                       borderRadius: BorderRadius.circular(6),
@@ -1893,10 +1550,7 @@ class _DashboardPageState extends State<DashboardPage> {
                     ),
                   ),
                   const SizedBox(height: 4),
-                  Text(
-                    goal.status.toLowerCase(),
-                    style: muted(11),
-                  ),
+                  Text(goal.status.toLowerCase(), style: muted(11)),
                 ],
               ),
             ],
@@ -1907,10 +1561,14 @@ class _DashboardPageState extends State<DashboardPage> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text('${formatCurrency(goal.contributed)} contributed',
-                  style: muted(11)),
-              Text('${formatPercent(goal.progress)} complete',
-                  style: muted(11)),
+              Text(
+                '${formatCurrency(goal.contributed)} contributed',
+                style: muted(11),
+              ),
+              Text(
+                '${formatPercent(goal.progress)} complete',
+                style: muted(11),
+              ),
             ],
           ),
         ],
@@ -1925,8 +1583,9 @@ class _DashboardPageState extends State<DashboardPage> {
         children: [
           CardTitleRow(
             title: 'Budget Overview',
-            linkLabel:
-                !_budgetsLoading && _budgets.isNotEmpty ? 'View all' : null,
+            linkLabel: !_budgetsLoading && _budgets.isNotEmpty
+                ? 'View all'
+                : null,
             onLink: () => _goPlaceholder('budget', 'Budget'),
           ),
           // Mirrors the web range-mode note under the budgets title.
@@ -1951,8 +1610,7 @@ class _DashboardPageState extends State<DashboardPage> {
             DashboardEmpty(
               icon: Icons.account_balance_wallet_outlined,
               title: 'No budget set',
-              description:
-                  'Create a monthly budget to track spending before it gets off course.',
+              description: 'Create a monthly budget to track spending before it gets off course.',
               actionLabel: 'Set a budget',
               onAction: () => _goPlaceholder('budget', 'Budget'),
             ),
@@ -1965,8 +1623,7 @@ class _DashboardPageState extends State<DashboardPage> {
     final color = toneColor(row.tone);
     final over = row.progress >= 90;
     return Container(
-      margin: EdgeInsets.only(
-          bottom: index == _budgets.length - 1 ? 0 : 12),
+      margin: EdgeInsets.only(bottom: index == _budgets.length - 1 ? 0 : 12),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(16),
@@ -2020,8 +1677,10 @@ class _DashboardPageState extends State<DashboardPage> {
                       color: over ? AppColors.danger : AppColors.ink,
                     ),
                   ),
-                  Text('${formatCurrency(row.remaining)} left',
-                      style: muted(12)),
+                  Text(
+                    '${formatCurrency(row.remaining)} left',
+                    style: muted(12),
+                  ),
                 ],
               ),
             ],
@@ -2040,23 +1699,21 @@ class _DashboardPageState extends State<DashboardPage> {
 
   Widget _netWorthCard() {
     final balance = _summary?.totalBalance.value;
-    final hasData = (balance ?? 0) != 0 ||
-        (_summary?.totalBalance.previousValue ?? 0) != 0;
+    final hasData =
+        (balance ?? 0) != 0 || (_summary?.totalBalance.previousValue ?? 0) != 0;
     return FinCard(
       padding: const EdgeInsets.all(20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Net Worth Trend',
-              style: ink(14, weight: FontWeight.w600)),
+          Text('Net Worth Trend', style: ink(14, weight: FontWeight.w600)),
           const SizedBox(height: 16),
           if (_summary != null && !hasData)
             DashboardEmpty(
               compact: true,
               icon: Icons.account_balance_wallet_outlined,
               title: 'No balance history yet',
-              description:
-                  'Account activity will build your net worth trend.',
+              description: 'Account activity will build your net worth trend.',
               actionLabel: 'Add transaction',
               onAction: () =>
                   _goPlaceholder('transactions/add', 'Add Transaction'),
@@ -2072,12 +1729,12 @@ class _DashboardPageState extends State<DashboardPage> {
                   ? 'Loading summary…'
                   : formatChangeLabel(
                       _summary?.totalBalance.changePercent,
-                      'vs $_previousLabel'),
+                      'vs $_previousLabel',
+                    ),
               style: GoogleFonts.inter(
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
-                color: _deltaColor(
-                    _summary?.totalBalance.changePercent),
+                color: _deltaColor(_summary?.totalBalance.changePercent),
               ),
             ),
             const SizedBox(height: 8),
@@ -2086,7 +1743,7 @@ class _DashboardPageState extends State<DashboardPage> {
                   ? const []
                   : [
                       _summary!.totalBalance.previousValue,
-                      _summary!.totalBalance.value
+                      _summary!.totalBalance.value,
                     ],
               tone: 'blue',
             ),
@@ -2103,23 +1760,23 @@ class _DashboardPageState extends State<DashboardPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text("This Month's Focus",
-              style: ink(14, weight: FontWeight.w600)),
+          Text("This Month's Focus", style: ink(14, weight: FontWeight.w600)),
           const SizedBox(height: 16),
           if (top != null)
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(top.title,
-                      style: ink(16, weight: FontWeight.w700)),
+                  Text(top.title, style: ink(16, weight: FontWeight.w700)),
                   const SizedBox(height: 8),
-                  Text(top.message,
-                      style: GoogleFonts.inter(
-                        fontSize: 12,
-                        height: 1.6,
-                        color: AppColors.muted,
-                      )),
+                  Text(
+                    top.message,
+                    style: GoogleFonts.inter(
+                      fontSize: 12,
+                      height: 1.6,
+                      color: AppColors.muted,
+                    ),
+                  ),
                   const Spacer(),
                   if (top.action?.isNotEmpty == true)
                     Container(
@@ -2130,8 +1787,7 @@ class _DashboardPageState extends State<DashboardPage> {
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: Column(
-                        crossAxisAlignment:
-                            CrossAxisAlignment.start,
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
                             'Suggested next step',
@@ -2142,8 +1798,7 @@ class _DashboardPageState extends State<DashboardPage> {
                             ),
                           ),
                           const SizedBox(height: 4),
-                          Text(top.action!,
-                              style: ink(12)),
+                          Text(top.action!, style: ink(12)),
                         ],
                       ),
                     ),
@@ -2175,9 +1830,10 @@ class _DashboardPageState extends State<DashboardPage> {
             onLink: () => _goPlaceholder('bills', 'Bills'),
           ),
           if (_billsError != null)
-            Text(_billsError!,
-                style: GoogleFonts.inter(
-                    fontSize: 13, color: AppColors.danger))
+            Text(
+              _billsError!,
+              style: GoogleFonts.inter(fontSize: 13, color: AppColors.danger),
+            )
           else if (_bills == null)
             Text('Loading upcoming bills…', style: muted(13))
           else if (_bills!.isEmpty)
@@ -2195,24 +1851,23 @@ class _DashboardPageState extends State<DashboardPage> {
               children: [
                 for (final bill in _bills!)
                   Padding(
-                    padding:
-                        const EdgeInsets.symmetric(vertical: 10),
+                    padding: const EdgeInsets.symmetric(vertical: 10),
                     child: Row(
                       children: [
-                        Icon(_billIcon(bill.categoryIcon),
-                            size: 20,
-                            color: AppColors.primary),
+                        Icon(
+                          _billIcon(bill.categoryIcon),
+                          size: 20,
+                          color: AppColors.primary,
+                        ),
                         const SizedBox(width: 12),
                         Expanded(
                           child: Column(
-                            crossAxisAlignment:
-                                CrossAxisAlignment.start,
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
                                 bill.name,
                                 overflow: TextOverflow.ellipsis,
-                                style: ink(13,
-                                    weight: FontWeight.w800),
+                                style: ink(13, weight: FontWeight.w800),
                               ),
                               const SizedBox(height: 2),
                               Text(
@@ -2265,22 +1920,45 @@ class _DashboardPageState extends State<DashboardPage> {
   Widget _quickActionsCard() {
     // Glyphs mirror the web quick actions exactly (＋/🎯/⌁/↔).
     final actions = [
-      ('＋', 'Add Transaction', 'transactions/add', 'Add Transaction',
-          AppColors.successSoft, AppColors.success),
-      ('🎯', 'Add Goal', 'goals/add', 'Add Goal',
-          AppColors.primarySoft, AppColors.primary),
-      ('⌁', 'Add Budget', 'budget', 'Budget',
-          AppColors.warningSoft, AppColors.warning),
-      ('↔', 'Transfer Money', 'transactions/add',
-          'Add Transaction', AppColors.infoSoft, AppColors.info),
+      (
+        '＋',
+        'Add Transaction',
+        'transactions/add',
+        'Add Transaction',
+        AppColors.successSoft,
+        AppColors.success,
+      ),
+      (
+        '🎯',
+        'Add Goal',
+        'goals/add',
+        'Add Goal',
+        AppColors.primarySoft,
+        AppColors.primary,
+      ),
+      (
+        '⌁',
+        'Add Budget',
+        'budget',
+        'Budget',
+        AppColors.warningSoft,
+        AppColors.warning,
+      ),
+      (
+        '↔',
+        'Transfer Money',
+        'transactions/add',
+        'Add Transaction',
+        AppColors.infoSoft,
+        AppColors.info,
+      ),
     ];
     return FinCard(
       padding: const EdgeInsets.all(20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('Quick Actions',
-              style: ink(14, weight: FontWeight.w600)),
+          Text('Quick Actions', style: ink(14, weight: FontWeight.w600)),
           const SizedBox(height: 16),
           Expanded(
             child: GridView.count(
@@ -2302,10 +1980,8 @@ class _DashboardPageState extends State<DashboardPage> {
                         border: Border.all(color: AppColors.line),
                       ),
                       child: Column(
-                        crossAxisAlignment:
-                            CrossAxisAlignment.start,
-                        mainAxisAlignment:
-                            MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           Container(
                             width: 32,
@@ -2313,8 +1989,7 @@ class _DashboardPageState extends State<DashboardPage> {
                             alignment: Alignment.center,
                             decoration: BoxDecoration(
                               color: a.$5,
-                              borderRadius:
-                                  BorderRadius.circular(10),
+                              borderRadius: BorderRadius.circular(10),
                             ),
                             child: Text(
                               a.$1,
@@ -2366,8 +2041,7 @@ class _DashboardPageState extends State<DashboardPage> {
               children: [
                 Text('Pro Tip', style: muted(12)),
                 const SizedBox(height: 4),
-                Text(_proTip,
-                    style: ink(13, weight: FontWeight.w700)),
+                Text(_proTip, style: ink(13, weight: FontWeight.w700)),
               ],
             ),
           ),
@@ -2375,8 +2049,7 @@ class _DashboardPageState extends State<DashboardPage> {
           GestureDetector(
             onTap: () => _goPlaceholder('insights', 'Insights'),
             child: Container(
-              padding: const EdgeInsets.symmetric(
-                  horizontal: 10, vertical: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               decoration: BoxDecoration(
                 color: const Color(0xFFF7F8FC),
                 borderRadius: BorderRadius.circular(8),

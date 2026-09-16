@@ -40,16 +40,49 @@ TextStyle ink(double size, {FontWeight weight = FontWeight.w400}) =>
     GoogleFonts.inter(fontSize: size, fontWeight: weight, color: AppColors.ink);
 
 TextStyle muted(double size, {FontWeight weight = FontWeight.w400}) =>
-    GoogleFonts.inter(fontSize: size, fontWeight: weight, color: AppColors.muted);
+    GoogleFonts.inter(
+      fontSize: size,
+      fontWeight: weight,
+      color: AppColors.muted,
+    );
+
+IconData categoryIcon(String? name) {
+  if (name == null || name.isEmpty) return Icons.category_outlined;
+  return _iconMap[name] ?? Icons.category_outlined;
+}
+
+Map<String, IconData> _iconMap = {
+  'utensils-crossed': Icons.restaurant,
+  'shopping-bag': Icons.shopping_bag,
+  'car': Icons.directions_car,
+  'receipt': Icons.receipt_long,
+  'badge-indian-rupee': Icons.attach_money,
+  'film': Icons.movie,
+  'heart-pulse': Icons.favorite,
+  'graduation-cap': Icons.school,
+  'home': Icons.home,
+  'credit-card': Icons.credit_card,
+  'trending-up': Icons.trending_up,
+  'shield': Icons.shield,
+  'gift': Icons.card_giftcard,
+  'plane': Icons.flight,
+  'help-circle': Icons.help_outline,
+  'banknote': Icons.money,
+  'briefcase': Icons.business,
+  'coins': Icons.attach_money,
+  'hand-holding-heart': Icons.handshake,
+};
 
 class FinCard extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;
+  final bool showShadow;
 
   const FinCard({
     super.key,
     required this.child,
     this.padding = const EdgeInsets.all(18),
+    this.showShadow = false,
   });
 
   @override
@@ -58,8 +91,17 @@ class FinCard extends StatelessWidget {
       padding: padding,
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(color: AppColors.line),
+        boxShadow: showShadow
+            ? const [
+                BoxShadow(
+                  color: Color(0x0A1A1D29),
+                  blurRadius: 12,
+                  offset: Offset(0, 4),
+                ),
+              ]
+            : null,
       ),
       child: child,
     );
@@ -91,12 +133,14 @@ class CardTitleRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title,
-                    style: GoogleFonts.inter(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.ink,
-                    )),
+                Text(
+                  title,
+                  style: GoogleFonts.inter(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.ink,
+                  ),
+                ),
                 if (subtitle != null) ...[
                   const SizedBox(height: 4),
                   Text(subtitle!, style: muted(12)),
@@ -163,21 +207,23 @@ class DashboardEmpty extends StatelessWidget {
                 ),
               ],
       ),
-      child: Icon(icon,
-          size: compact ? 18 : 22, color: AppColors.primary),
+      child: Icon(icon, size: compact ? 18 : 22, color: AppColors.primary),
     );
 
     final copy = Column(
-      crossAxisAlignment:
-          compact ? CrossAxisAlignment.start : CrossAxisAlignment.center,
+      crossAxisAlignment: compact
+          ? CrossAxisAlignment.start
+          : CrossAxisAlignment.center,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(title,
-            style: GoogleFonts.inter(
-              fontSize: 13,
-              fontWeight: FontWeight.w700,
-              color: AppColors.ink,
-            )),
+        Text(
+          title,
+          style: GoogleFonts.inter(
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+            color: AppColors.ink,
+          ),
+        ),
         const SizedBox(height: 4),
         Text(
           description,
@@ -267,7 +313,7 @@ class ProgressTrack extends StatelessWidget {
       borderRadius: BorderRadius.circular(999),
       child: Container(
         height: height,
-        color: AppColors.line,
+        color: const Color(0xFFF0F1F5),
         alignment: Alignment.centerLeft,
         child: FractionallySizedBox(
           widthFactor: fraction.clamp(0, 1).toDouble(),
@@ -303,8 +349,8 @@ class ResponsiveGrid extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        var columns =
-            ((constraints.maxWidth + gap) / (minItemWidth + gap)).floor();
+        var columns = ((constraints.maxWidth + gap) / (minItemWidth + gap))
+            .floor();
         columns = columns.clamp(1, maxColumns);
         if (children.length < columns) columns = children.length;
         final rows = <Widget>[];
@@ -313,20 +359,22 @@ class ResponsiveGrid extends StatelessWidget {
             i,
             (i + columns).clamp(0, children.length),
           );
-          rows.add(Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              for (var j = 0; j < slice.length; j++) ...[
-                Expanded(child: slice[j]),
-                if (j != slice.length - 1) SizedBox(width: gap),
+          rows.add(
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (var j = 0; j < slice.length; j++) ...[
+                  Expanded(child: slice[j]),
+                  if (j != slice.length - 1) SizedBox(width: gap),
+                ],
+                // Pad short final rows so widths stay aligned.
+                for (var j = slice.length; j < columns; j++) ...[
+                  SizedBox(width: gap),
+                  const Expanded(child: SizedBox.shrink()),
+                ],
               ],
-              // Pad short final rows so widths stay aligned.
-              for (var j = slice.length; j < columns; j++) ...[
-                SizedBox(width: gap),
-                const Expanded(child: SizedBox.shrink()),
-              ],
-            ],
-          ));
+            ),
+          );
           if (i + columns < children.length) rows.add(SizedBox(height: gap));
         }
         return Column(
@@ -449,10 +497,11 @@ class _ExpenseChartState extends State<ExpenseChart> {
       if (widget.points.length <= 1) {
         idx = 0;
       } else {
-        idx = (((dx - geom.xStart) / (geom.xEnd - geom.xStart)) *
-                (widget.points.length - 1))
-            .round()
-            .clamp(0, widget.points.length - 1);
+        idx =
+            (((dx - geom.xStart) / (geom.xEnd - geom.xStart)) *
+                    (widget.points.length - 1))
+                .round()
+                .clamp(0, widget.points.length - 1);
       }
     }
     if (idx != _activeIdx) setState(() => _activeIdx = idx);
@@ -477,10 +526,7 @@ class _ExpenseChartState extends State<ExpenseChart> {
               if (_activeIdx != null) setState(() => _activeIdx = null);
             },
             child: CustomPaint(
-              painter: _ExpenseChartPainter(
-                widget.points,
-                _activeIdx,
-              ),
+              painter: _ExpenseChartPainter(widget.points, _activeIdx),
             ),
           ),
         ),
@@ -528,14 +574,21 @@ _ChartGeometry _chartGeometry(double width, int count) {
 
 double _niceMax(double max) {
   if (max <= 0 || !max.isFinite) return 100;
-  final magnitude = math.pow(10, (math.log(max) / math.ln10).floor()).toDouble();
+  final magnitude = math
+      .pow(10, (math.log(max) / math.ln10).floor())
+      .toDouble();
   final n = max / magnitude;
-  final step = n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10;
+  final step = n <= 1
+      ? 1
+      : n <= 2
+      ? 2
+      : n <= 5
+      ? 5
+      : 10;
   return (step * magnitude).toDouble();
 }
 
-void _drawDashedLine(
-    Canvas canvas, Offset from, Offset to, Paint paint) {
+void _drawDashedLine(Canvas canvas, Offset from, Offset to, Paint paint) {
   const dash = 3.0;
   const gap = 3.0;
   final total = (to - from).distance;
@@ -561,7 +614,10 @@ void _paintLabel(
     text: TextSpan(
       text: text,
       style: GoogleFonts.inter(
-          fontSize: size, color: color, fontWeight: weight),
+        fontSize: size,
+        color: color,
+        fontWeight: weight,
+      ),
     ),
     textDirection: TextDirection.ltr,
     textAlign: align,
@@ -651,8 +707,7 @@ class _ExpenseChartPainter extends CustomPainter {
               AppColors.success.withValues(alpha: 0.16),
               AppColors.success.withValues(alpha: 0),
             ],
-          ).createShader(
-              Rect.fromLTWH(0, geom.top, size.width, geom.bottom)),
+          ).createShader(Rect.fromLTWH(0, geom.top, size.width, geom.bottom)),
       );
       final expenseArea = Path.from(linePath(expenses))
         ..lineTo(geom.xEnd, geom.bottom)
@@ -668,8 +723,7 @@ class _ExpenseChartPainter extends CustomPainter {
               AppColors.danger.withValues(alpha: 0.12),
               AppColors.danger.withValues(alpha: 0),
             ],
-          ).createShader(
-              Rect.fromLTWH(0, geom.top, size.width, geom.bottom)),
+          ).createShader(Rect.fromLTWH(0, geom.top, size.width, geom.bottom)),
       );
     }
 
@@ -678,23 +732,25 @@ class _ExpenseChartPainter extends CustomPainter {
       ..strokeWidth = 2.75
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
-    canvas.drawPath(
-        linePath(incomes), linePaint..color = AppColors.success);
-    canvas.drawPath(
-        linePath(expenses), linePaint..color = AppColors.danger);
+    canvas.drawPath(linePath(incomes), linePaint..color = AppColors.success);
+    canvas.drawPath(linePath(expenses), linePaint..color = AppColors.danger);
 
     if (points.length == 1) {
       final cx = xForIdx(0);
       canvas.drawCircle(
-          Offset(cx, yFor(points[0].income)), 4, Paint()..color = AppColors.success);
-      canvas.drawCircle(Offset(cx, yFor(points[0].expenses)), 4,
-          Paint()..color = AppColors.danger);
+        Offset(cx, yFor(points[0].income)),
+        4,
+        Paint()..color = AppColors.success,
+      );
+      canvas.drawCircle(
+        Offset(cx, yFor(points[0].expenses)),
+        4,
+        Paint()..color = AppColors.danger,
+      );
     }
 
     // Active crosshair + tooltip (mirrors web hover).
-    if (activeIdx != null &&
-        activeIdx! >= 0 &&
-        activeIdx! < points.length) {
+    if (activeIdx != null && activeIdx! >= 0 && activeIdx! < points.length) {
       final active = points[activeIdx!];
       final ax = xForIdx(activeIdx!);
       final incomeY = yFor(active.income);
@@ -704,8 +760,15 @@ class _ExpenseChartPainter extends CustomPainter {
         Offset(ax, geom.bottom),
         Paint()..color = AppColors.line,
       );
-      for (final entry in [(incomeY, AppColors.success), (expenseY, AppColors.danger)]) {
-        canvas.drawCircle(Offset(ax, entry.$1), 5, Paint()..color = Colors.white);
+      for (final entry in [
+        (incomeY, AppColors.success),
+        (expenseY, AppColors.danger),
+      ]) {
+        canvas.drawCircle(
+          Offset(ax, entry.$1),
+          5,
+          Paint()..color = Colors.white,
+        );
         canvas.drawCircle(Offset(ax, entry.$1), 3.5, Paint()..color = entry.$2);
       }
 
@@ -718,21 +781,25 @@ class _ExpenseChartPainter extends CustomPainter {
       var by = (yAnchor - boxH - 10).clamp(4, height).toDouble();
       if (by + boxH > height - 8) by = height - boxH - 8;
       canvas.drawRRect(
-        RRect.fromLTRBR(bx, by, bx + boxW, by + boxH,
-            const Radius.circular(8)),
+        RRect.fromLTRBR(bx, by, bx + boxW, by + boxH, const Radius.circular(8)),
         Paint()..color = Colors.white,
       );
       canvas.drawRRect(
-        RRect.fromLTRBR(bx, by, bx + boxW, by + boxH,
-            const Radius.circular(8)),
+        RRect.fromLTRBR(bx, by, bx + boxW, by + boxH, const Radius.circular(8)),
         Paint()
           ..color = AppColors.line
           ..style = PaintingStyle.stroke,
       );
-      _paintLabel(canvas, formatShortDate(active.date),
-          Offset(bx + 10, by + 8));
+      _paintLabel(
+        canvas,
+        formatShortDate(active.date),
+        Offset(bx + 10, by + 8),
+      );
       canvas.drawCircle(
-          Offset(bx + 14, by + 34), 3, Paint()..color = AppColors.danger);
+        Offset(bx + 14, by + 34),
+        3,
+        Paint()..color = AppColors.danger,
+      );
       _paintLabel(
         canvas,
         'Expenses ${formatCurrency(active.expenses)}',
@@ -740,7 +807,10 @@ class _ExpenseChartPainter extends CustomPainter {
         color: AppColors.ink,
       );
       canvas.drawCircle(
-          Offset(bx + 14, by + 50), 3, Paint()..color = AppColors.success);
+        Offset(bx + 14, by + 50),
+        3,
+        Paint()..color = AppColors.success,
+      );
       _paintLabel(
         canvas,
         'Income ${formatCurrency(active.income)}',
@@ -793,10 +863,7 @@ class CategoryDonut extends StatelessWidget {
       child: Stack(
         alignment: Alignment.center,
         children: [
-          CustomPaint(
-            size: Size(size, size),
-            painter: _DonutPainter(items),
-          ),
+          CustomPaint(size: Size(size, size), painter: _DonutPainter(items)),
           Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -827,8 +894,16 @@ class _DonutPainter extends CustomPainter {
     final total = items.fold<double>(0, (s, e) => s + e.amount);
     final rect = Rect.fromLTWH(8, 8, size.width - 16, size.height - 16);
     if (total <= 0) {
-      canvas.drawArc(rect, 0, 6.2832, false,
-          Paint()..color = AppColors.line..style = PaintingStyle.stroke..strokeWidth = 18);
+      canvas.drawArc(
+        rect,
+        0,
+        6.2832,
+        false,
+        Paint()
+          ..color = AppColors.line
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 18,
+      );
       return;
     }
     var start = -1.5708;
@@ -858,67 +933,52 @@ class _DonutPainter extends CustomPainter {
 // ---------------------------------------------------------------------------
 
 class HealthRing extends StatelessWidget {
-  final double? score; // 0..100
+  final double? score;
+  final double size;
+  final Color color;
 
-  const HealthRing({super.key, required this.score});
+  const HealthRing({
+    super.key,
+    required this.score,
+    this.size = 54,
+    this.color = AppColors.info,
+  });
 
   @override
-  Widget build(BuildContext context) {
-    final sweep = ((score ?? 0) / 100) * 6.2832;
-    return SizedBox(
-      width: 54,
-      height: 54,
+  Widget build(BuildContext context) => Semantics(
+    label: score == null
+        ? 'Health score unavailable'
+        : 'Health score ${score!.round()} out of 100',
+    child: SizedBox.square(
+      dimension: size,
       child: Stack(
         alignment: Alignment.center,
         children: [
-          CustomPaint(
-            size: const Size(54, 54),
-            painter: _RingPainter(sweep),
-          ),
-          Container(
-            width: 42,
-            height: 42,
-            alignment: Alignment.center,
-            decoration: const BoxDecoration(
-              shape: BoxShape.circle,
-              color: Colors.white,
+          SizedBox.expand(
+            child: CircularProgressIndicator(
+              value: ((score ?? 0) / 100).clamp(0, 1),
+              strokeWidth: size * .09,
+              strokeCap: StrokeCap.round,
+              color: color,
+              backgroundColor: color.withValues(alpha: .12),
             ),
-            child: Text(
-              score == null ? '—' : '${score!.round()}',
-              style: GoogleFonts.inter(
-                fontSize: 12,
-                fontWeight: FontWeight.w800,
-                color: AppColors.ink,
+          ),
+          Padding(
+            padding: const EdgeInsets.all(8),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                score == null ? '—' : '${score!.round()}',
+                style: GoogleFonts.inter(
+                  fontSize: size * .3,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.ink,
+                ),
               ),
             ),
           ),
         ],
       ),
-    );
-  }
-}
-
-class _RingPainter extends CustomPainter {
-  final double sweep;
-
-  _RingPainter(this.sweep);
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width / 2, size.height / 2);
-    const track = Color(0xFFEDF1F8);
-    canvas.drawCircle(center, 27, Paint()..color = track);
-    if (sweep > 0) {
-      canvas.drawArc(
-        Rect.fromCircle(center: center, radius: 27),
-        -1.5708,
-        sweep,
-        true,
-        Paint()..color = AppColors.info,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _RingPainter old) => old.sweep != sweep;
+    ),
+  );
 }

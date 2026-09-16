@@ -18,13 +18,13 @@ class PeriodSelection {
   final String toDate; // YYYY-MM-DD (range mode)
 
   const PeriodSelection.month(this.month)
-      : mode = PeriodMode.month,
-        fromDate = '',
-        toDate = '';
+    : mode = PeriodMode.month,
+      fromDate = '',
+      toDate = '';
 
   const PeriodSelection.range(this.fromDate, this.toDate)
-      : mode = PeriodMode.range,
-        month = '';
+    : mode = PeriodMode.range,
+      month = '';
 
   bool get isValid {
     if (mode == PeriodMode.month) {
@@ -66,11 +66,10 @@ class PeriodSelection {
   }
 
   Map<String, dynamic> toJson() => {
-        'mode': mode == PeriodMode.month ? 'month' : 'range',
-        if (mode == PeriodMode.month) 'month': month,
-        if (mode == PeriodMode.range)
-          ...{'fromDate': fromDate, 'toDate': toDate},
-      };
+    'mode': mode == PeriodMode.month ? 'month' : 'range',
+    if (mode == PeriodMode.month) 'month': month,
+    if (mode == PeriodMode.range) ...{'fromDate': fromDate, 'toDate': toDate},
+  };
 
   factory PeriodSelection.fromJson(Map<String, dynamic> json) {
     if (json['mode'] == 'range') {

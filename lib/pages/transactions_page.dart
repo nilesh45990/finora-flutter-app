@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
@@ -7,6 +9,7 @@ import '../state/period.dart';
 import '../theme/app_colors.dart';
 import '../widgets/app_shell.dart';
 import '../widgets/dashboard_widgets.dart';
+import 'transaction_view_sheet.dart';
 
 enum _TxnStatus { loading, ready, empty, error }
 
@@ -31,30 +34,80 @@ class _TransactionsPageState extends State<TransactionsPage>
   int _total = 0;
   bool _isLoadingMore = false;
   bool _hasMore = true;
+  bool _hasLoadedOnce = false;
+  int _loadGeneration = 0;
 
   final _scrollCtrl = ScrollController();
+  final _searchCtrl = TextEditingController();
+  Timer? _searchDebounce;
+
+  String _activeType = 'all';
+  String _categoryFilter = '';
+  String _accountFilter = '';
+  String _fromAccountFilter = '';
+  String _destinationTypeFilter = '';
+  String _destinationFilter = '';
+  String _searchQuery = '';
+
+  List<CategoryOption> _categories = const [];
+  List<AccountOption> _accounts = const [];
+  List<GoalOption> _goals = const [];
+  DashboardSummary? _summary;
+  bool _summaryLoading = true;
 
   @override
   void initState() {
     super.initState();
+    _loadFilterOptions();
+    _loadSummary();
     _load(reset: true);
     _scrollCtrl.addListener(_onScroll);
   }
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
+    _searchCtrl.dispose();
     _scrollCtrl.dispose();
     super.dispose();
   }
 
+  Future<void> _loadFilterOptions() async {
+    try {
+      final cats = await fetchCategories();
+      final accts = await fetchAccounts();
+      final goals = await fetchGoalOptions();
+      if (!mounted) return;
+      setState(() {
+        _categories = cats;
+        _accounts = accts;
+        _goals = goals;
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _loadSummary() async {
+    setState(() => _summaryLoading = true);
+    try {
+      final summary = await fetchSummary(period: periodStore.value);
+      if (!mounted) return;
+      setState(() {
+        _summary = summary;
+        _summaryLoading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _summaryLoading = false);
+    }
+  }
+
   Future<void> _load({bool reset = false}) async {
+    final generation = reset ? ++_loadGeneration : _loadGeneration;
     if (reset) {
       if (!mounted) return;
       setState(() {
         _status = _TxnStatus.loading;
         _error = null;
-        _txns = const [];
-        _total = 0;
         _hasMore = true;
       });
     }
@@ -69,9 +122,17 @@ class _TransactionsPageState extends State<TransactionsPage>
         period: period,
         limit: _pageSize,
         offset: offset,
+        type: _activeType,
+        category: _categoryFilter,
+        account: _accountFilter,
+        fromAccount: _fromAccountFilter,
+        destinationType: _destinationTypeFilter,
+        destination: _destinationFilter,
+        search: _searchQuery.isEmpty ? null : _searchQuery,
       );
-      if (!mounted) return;
+      if (!mounted || generation != _loadGeneration) return;
       setState(() {
+        _hasLoadedOnce = true;
         _status = result.total == 0 ? _TxnStatus.empty : _TxnStatus.ready;
         _error = null;
         if (reset) {
@@ -83,8 +144,9 @@ class _TransactionsPageState extends State<TransactionsPage>
         _hasMore = _txns.length < result.total;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || generation != _loadGeneration) return;
       setState(() {
+        _hasLoadedOnce = true;
         _status = _TxnStatus.error;
         _error = '$e';
       });
@@ -92,20 +154,522 @@ class _TransactionsPageState extends State<TransactionsPage>
   }
 
   void _onScroll() {
-    if (_scrollCtrl.position.pixels >= _scrollCtrl.position.maxScrollExtent - 200 &&
-        !_isLoadingMore && _hasMore && _status == _TxnStatus.ready) {
+    if (_scrollCtrl.position.pixels >=
+            _scrollCtrl.position.maxScrollExtent - 200 &&
+        !_isLoadingMore &&
+        _hasMore &&
+        _status == _TxnStatus.ready) {
       setState(() => _isLoadingMore = true);
-      _load().then((_) => setState(() => _isLoadingMore = false));
+      _load().whenComplete(() {
+        if (mounted) setState(() => _isLoadingMore = false);
+      });
     }
   }
 
   Future<void> _refresh() async {
-    await _load(reset: true);
+    await Future.wait([_load(reset: true), _loadSummary()]);
+  }
+
+  void _clearFilters() {
+    setState(() {
+      _activeType = 'all';
+      _categoryFilter = '';
+      _accountFilter = '';
+      _fromAccountFilter = '';
+      _destinationTypeFilter = '';
+      _destinationFilter = '';
+      _searchQuery = '';
+      _searchCtrl.clear();
+    });
+    _load(reset: true);
+    _loadSummary();
+  }
+
+  Future<void> _viewTxn(TxnItem txn) async {
+    final action = await showTransactionSheet(context, txn: txn);
+    if (action == TxnSheetAction.edited || action == TxnSheetAction.deleted) {
+      await _refresh();
+    }
+  }
+
+  Future<void> _addTransaction() async {
+    final result = await Navigator.of(context).pushNamed('/transaction-add');
+    if (result == true && mounted) await _refresh();
+  }
+
+  void _onSearchChanged(String value) {
+    setState(() => _searchQuery = value.trim());
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 350), () {
+      if (mounted) _load(reset: true);
+    });
+  }
+
+  Future<bool?> _confirmDelete(TxnItem txn) {
+    return showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        title: Text(
+          'Delete transaction?',
+          style: GoogleFonts.inter(fontWeight: FontWeight.w700),
+        ),
+        content: Text(
+          'This will permanently remove this transaction.',
+          style: GoogleFonts.inter(fontSize: 13, color: AppColors.muted),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(
+              'Cancel',
+              style: GoogleFonts.inter(color: AppColors.muted),
+            ),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(
+              'Delete',
+              style: GoogleFonts.inter(
+                color: AppColors.danger,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _doDelete(TxnItem txn) async {
+    try {
+      await deleteTransaction(txn.id);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Transaction deleted')));
+      await _refresh();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Delete failed: $e')));
+      await _load(reset: true);
+    }
   }
 
   String _periodLabel() {
     return periodStore.value.label;
   }
+
+  bool get _hasActiveFilters =>
+      _activeType != 'all' ||
+      _categoryFilter.isNotEmpty ||
+      _accountFilter.isNotEmpty ||
+      _fromAccountFilter.isNotEmpty ||
+      _destinationTypeFilter.isNotEmpty ||
+      _destinationFilter.isNotEmpty ||
+      _searchQuery.isNotEmpty;
+
+  int get _advancedFilterCount =>
+      (_categoryFilter.isNotEmpty ? 1 : 0) +
+      (_accountFilter.isNotEmpty ? 1 : 0) +
+      (_fromAccountFilter.isNotEmpty ? 1 : 0) +
+      (_destinationTypeFilter.isNotEmpty ? 1 : 0) +
+      (_destinationFilter.isNotEmpty ? 1 : 0);
+
+  String _categoryName(String id) =>
+      _categories
+          .where((category) => category.id.toString() == id)
+          .map((category) => category.name)
+          .firstOrNull ??
+      'Category';
+
+  String _accountName(String id) =>
+      _accounts
+          .where((account) => account.id.toString() == id)
+          .map((account) => account.name)
+          .firstOrNull ??
+      'Account';
+
+  String _goalName(String id) =>
+      _goals
+          .where((goal) => goal.id.toString() == id)
+          .map((goal) => goal.name)
+          .firstOrNull ??
+      'Goal';
+
+  void _setTypeFilter(String type) {
+    if (_activeType == type) return;
+    setState(() {
+      _activeType = type;
+      _categoryFilter = '';
+      _accountFilter = '';
+      _fromAccountFilter = '';
+      _destinationTypeFilter = '';
+      _destinationFilter = '';
+    });
+    _load(reset: true);
+  }
+
+  Future<void> _showFilters() async {
+    var draftType = _activeType;
+    var draftCategory = _categoryFilter;
+    var draftAccount = _accountFilter;
+    var draftFromAccount = _fromAccountFilter;
+    var draftDestinationType = _destinationTypeFilter;
+    var draftDestination = _destinationFilter;
+
+    final applied = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.card,
+      useSafeArea: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (context, setSheetState) {
+          final isTransfer = draftType == 'transfer';
+          final availableCategories = draftType == 'all'
+              ? _categories
+              : isTransfer
+              ? <CategoryOption>[]
+              : _categories
+                    .where((category) => category.type == draftType)
+                    .toList();
+
+          void resetDraft() {
+            setSheetState(() {
+              draftType = 'all';
+              draftCategory = '';
+              draftAccount = '';
+              draftFromAccount = '';
+              draftDestinationType = '';
+              draftDestination = '';
+            });
+          }
+
+          return Padding(
+            padding: EdgeInsets.only(
+              left: 20,
+              right: 20,
+              top: 8,
+              bottom: 16 + MediaQuery.viewInsetsOf(context).bottom,
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 38,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: AppColors.fieldBorder,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      TextButton(
+                        onPressed: resetDraft,
+                        child: Text(
+                          'Reset',
+                          style: GoogleFonts.inter(
+                            fontSize: 13,
+                            color: AppColors.primary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      Expanded(
+                        child: Text(
+                          'Filters',
+                          textAlign: TextAlign.center,
+                          style: GoogleFonts.inter(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.ink,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Close filters',
+                        onPressed: () => Navigator.of(sheetContext).pop(false),
+                        icon: const Icon(Icons.close, size: 20),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Text('Transaction type', style: _filterSectionLabelStyle()),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final option in const [
+                        ('all', 'All'),
+                        ('expense', 'Expenses'),
+                        ('income', 'Income'),
+                        ('transfer', 'Transfers'),
+                      ])
+                        ChoiceChip(
+                          label: Text(option.$2),
+                          selected: draftType == option.$1,
+                          onSelected: (_) {
+                            setSheetState(() {
+                              draftType = option.$1;
+                              draftCategory = '';
+                              draftAccount = '';
+                              draftFromAccount = '';
+                              draftDestinationType = '';
+                              draftDestination = '';
+                            });
+                          },
+                          showCheckmark: false,
+                          selectedColor: AppColors.primarySoft,
+                          side: BorderSide(
+                            color: draftType == option.$1
+                                ? AppColors.primary
+                                : AppColors.fieldBorder,
+                          ),
+                          labelStyle: GoogleFonts.inter(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: draftType == option.$1
+                                ? AppColors.primaryStrong
+                                : AppColors.fieldLabel,
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 20),
+                  if (!isTransfer) ...[
+                    Text('Category', style: _filterSectionLabelStyle()),
+                    const SizedBox(height: 8),
+                    _sheetDropdown(
+                      value: draftCategory,
+                      hint: 'All categories',
+                      icon: Icons.category_outlined,
+                      items: [
+                        const DropdownMenuItem(
+                          value: '',
+                          child: Text('All categories'),
+                        ),
+                        ...availableCategories.map(
+                          (category) => DropdownMenuItem(
+                            value: category.id.toString(),
+                            child: Text(
+                              category.name,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                      ],
+                      onChanged: (value) =>
+                          setSheetState(() => draftCategory = value ?? ''),
+                    ),
+                    const SizedBox(height: 16),
+                    Text('Account', style: _filterSectionLabelStyle()),
+                    const SizedBox(height: 8),
+                    _sheetDropdown(
+                      value: draftAccount,
+                      hint: 'All accounts',
+                      icon: Icons.account_balance_outlined,
+                      items: [
+                        const DropdownMenuItem(
+                          value: '',
+                          child: Text('All accounts'),
+                        ),
+                        ..._accounts.map(
+                          (account) => DropdownMenuItem(
+                            value: account.id.toString(),
+                            child: Text(
+                              account.name,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                      ],
+                      onChanged: (value) =>
+                          setSheetState(() => draftAccount = value ?? ''),
+                    ),
+                  ] else ...[
+                    Text('From account', style: _filterSectionLabelStyle()),
+                    const SizedBox(height: 8),
+                    _sheetDropdown(
+                      value: draftFromAccount,
+                      hint: 'All source accounts',
+                      icon: Icons.call_made,
+                      items: [
+                        const DropdownMenuItem(
+                          value: '',
+                          child: Text('All source accounts'),
+                        ),
+                        ..._accounts.map(
+                          (account) => DropdownMenuItem(
+                            value: account.id.toString(),
+                            child: Text(
+                              account.name,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                      ],
+                      onChanged: (value) =>
+                          setSheetState(() => draftFromAccount = value ?? ''),
+                    ),
+                    const SizedBox(height: 16),
+                    Text('Destination type', style: _filterSectionLabelStyle()),
+                    const SizedBox(height: 8),
+                    _sheetDropdown(
+                      value: draftDestinationType,
+                      hint: 'All destinations',
+                      icon: Icons.flag_outlined,
+                      items: const [
+                        DropdownMenuItem(
+                          value: '',
+                          child: Text('All destinations'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'ACCOUNT',
+                          child: Text('Account'),
+                        ),
+                        DropdownMenuItem(value: 'GOAL', child: Text('Goal')),
+                      ],
+                      onChanged: (value) {
+                        setSheetState(() {
+                          draftDestinationType = value ?? '';
+                          draftDestination = '';
+                        });
+                      },
+                    ),
+                    if (draftDestinationType.isNotEmpty) ...[
+                      const SizedBox(height: 16),
+                      Text(
+                        draftDestinationType == 'ACCOUNT'
+                            ? 'Destination account'
+                            : 'Destination goal',
+                        style: _filterSectionLabelStyle(),
+                      ),
+                      const SizedBox(height: 8),
+                      _sheetDropdown(
+                        value: draftDestination,
+                        hint: draftDestinationType == 'ACCOUNT'
+                            ? 'All destination accounts'
+                            : 'All destination goals',
+                        icon: draftDestinationType == 'ACCOUNT'
+                            ? Icons.account_balance_outlined
+                            : Icons.track_changes_outlined,
+                        items: [
+                          DropdownMenuItem(
+                            value: '',
+                            child: Text(
+                              draftDestinationType == 'ACCOUNT'
+                                  ? 'All destination accounts'
+                                  : 'All destination goals',
+                            ),
+                          ),
+                          if (draftDestinationType == 'ACCOUNT')
+                            ..._accounts.map(
+                              (account) => DropdownMenuItem(
+                                value: account.id.toString(),
+                                child: Text(
+                                  account.name,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            )
+                          else
+                            ..._goals.map(
+                              (goal) => DropdownMenuItem(
+                                value: goal.id.toString(),
+                                child: Text(
+                                  goal.name,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ),
+                        ],
+                        onChanged: (value) =>
+                            setSheetState(() => draftDestination = value ?? ''),
+                      ),
+                    ],
+                  ],
+                  const SizedBox(height: 24),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: () =>
+                              Navigator.of(sheetContext).pop(false),
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size.fromHeight(48),
+                            side: const BorderSide(
+                              color: AppColors.fieldBorder,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                          ),
+                          child: Text(
+                            'Cancel',
+                            style: GoogleFonts.inter(
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.fieldLabel,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        flex: 2,
+                        child: FilledButton(
+                          onPressed: () => Navigator.of(sheetContext).pop(true),
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size.fromHeight(48),
+                            backgroundColor: AppColors.primary,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                          ),
+                          child: Text(
+                            'Apply filters',
+                            style: GoogleFonts.inter(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+
+    if (applied != true || !mounted) return;
+    setState(() {
+      _activeType = draftType;
+      _categoryFilter = draftCategory;
+      _accountFilter = draftAccount;
+      _fromAccountFilter = draftFromAccount;
+      _destinationTypeFilter = draftDestinationType;
+      _destinationFilter = draftDestination;
+    });
+    _load(reset: true);
+  }
+
+  TextStyle _filterSectionLabelStyle() => GoogleFonts.inter(
+    fontSize: 12,
+    fontWeight: FontWeight.w700,
+    color: AppColors.fieldLabel,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -114,19 +678,34 @@ class _TransactionsPageState extends State<TransactionsPage>
       future: getCurrentUserProfile(),
       builder: (context, snapshot) {
         final name = snapshot.data?.name ?? 'there';
-        final firstName = name.trim().split(RegExp(r'\s+')).firstOrNull ?? 'there';
+        final firstName =
+            name.trim().split(RegExp(r'\s+')).firstOrNull ?? 'there';
         return AppShell(
           title: 'Transactions',
-          sub: '$_total transactions · ${_periodLabel()} · Welcome back, $firstName 👋',
+          sub:
+              '$_total transactions · ${_periodLabel()} · Welcome back, $firstName 👋',
           selectedId: 'transactions',
-          body: _buildBody(),
+          body: Stack(
+            children: [
+              _buildBody(),
+              Positioned(
+                right: 20,
+                bottom: 20,
+                child: FloatingActionButton(
+                  onPressed: _addTransaction,
+                  backgroundColor: AppColors.primary,
+                  child: const Icon(Icons.add, color: Colors.white),
+                ),
+              ),
+            ],
+          ),
         );
       },
     );
   }
 
   Widget _buildBody() {
-    if (_status == _TxnStatus.loading) {
+    if (!_hasLoadedOnce && _status == _TxnStatus.loading) {
       return const Center(
         child: Padding(
           padding: EdgeInsets.symmetric(vertical: 64),
@@ -142,7 +721,7 @@ class _TransactionsPageState extends State<TransactionsPage>
       );
     }
 
-    if (_status == _TxnStatus.error) {
+    if (_status == _TxnStatus.error && _txns.isEmpty) {
       return FinCard(
         padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 48),
         child: DashboardEmpty(
@@ -155,33 +734,318 @@ class _TransactionsPageState extends State<TransactionsPage>
       );
     }
 
-    if (_status == _TxnStatus.empty) {
-      return FinCard(
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 48),
-        child: DashboardEmpty(
-          icon: Icons.receipt_long_outlined,
-          title: 'No transactions yet',
-          description:
-              'Add income or expenses in the current period to see them here.',
-          actionLabel: 'Add transaction',
-          onAction: () {},
+    return Column(
+      children: [
+        _summaryCard(),
+        _filterBar(),
+        if (_status == _TxnStatus.empty && _txns.isEmpty)
+          Expanded(
+            child: FinCard(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 48),
+              child: DashboardEmpty(
+                icon: Icons.receipt_long_outlined,
+                title: 'No transactions found',
+                description: _hasActiveFilters
+                    ? 'Try changing or clearing your filters.'
+                    : 'Add income or expenses in the current period to see them here.',
+                actionLabel: _hasActiveFilters
+                    ? 'Clear filters'
+                    : 'Add transaction',
+                onAction: _hasActiveFilters ? _clearFilters : _addTransaction,
+              ),
+            ),
+          )
+        else
+          Expanded(
+            child: RefreshIndicator(
+              onRefresh: _refresh,
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: FinCard(
+                  padding: EdgeInsets.zero,
+                  showShadow: false,
+                  child: ListView.builder(
+                    controller: _scrollCtrl,
+                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 88),
+                    itemCount: _txns.length + (_hasMore ? 1 : 0),
+                    itemBuilder: (context, index) {
+                      if (index >= _txns.length) {
+                        return _buildMoreIndicator();
+                      }
+                      final txn = _txns[index];
+                      return Dismissible(
+                        key: ValueKey(txn.id),
+                        direction: DismissDirection.endToStart,
+                        background: Container(
+                          alignment: Alignment.centerRight,
+                          padding: const EdgeInsets.only(right: 20),
+                          margin: const EdgeInsets.only(bottom: 1),
+                          decoration: BoxDecoration(
+                            color: AppColors.danger,
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: const Icon(
+                            Icons.delete_outline,
+                            color: Colors.white,
+                          ),
+                        ),
+                        confirmDismiss: (_) => _confirmDelete(txn),
+                        onDismissed: (_) => _doDelete(txn),
+                        child: GestureDetector(
+                          onTap: () => _viewTxn(txn),
+                          child: _txnRow(txn, index),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _summaryCard() {
+    if (_summaryLoading) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 12),
+        child: _CashFlowSummary(
+          net: '—',
+          spent: '—',
+          income: '—',
+          transactionCount: '—',
+          changePercent: null,
+          spendRatio: 0,
         ),
       );
     }
-
-    return RefreshIndicator(
-      onRefresh: _refresh,
-      child: ListView.builder(
-        controller: _scrollCtrl,
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-        itemCount: _txns.length + (_hasMore ? 1 : 0),
-        itemBuilder: (context, index) {
-          if (index >= _txns.length) {
-            return _buildMoreIndicator();
-          }
-          return _txnRow(_txns[index], index);
-        },
+    final spent = _summary?.totalExpenses.value ?? 0;
+    final income = _summary?.totalIncome.value ?? 0;
+    final net = income - spent;
+    final rawRatio = income <= 0 ? 0.0 : spent / income;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: _CashFlowSummary(
+        net: formatCurrency(net),
+        spent: formatCurrency(spent),
+        income: formatCurrency(income),
+        transactionCount: '$_total',
+        changePercent: _summary?.totalSavings.changePercent,
+        spendRatio: rawRatio.clamp(0.0, 1.0).toDouble(),
       ),
+    );
+  }
+
+  Widget _filterBar() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(0, 4, 0, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: SizedBox(
+                  height: 46,
+                  child: TextField(
+                    controller: _searchCtrl,
+                    textInputAction: TextInputAction.search,
+                    decoration: InputDecoration(
+                      hintText: 'Search transactions…',
+                      hintStyle: muted(12),
+                      prefixIcon: const Icon(Icons.search, size: 19),
+                      suffixIcon: _searchQuery.isEmpty
+                          ? null
+                          : IconButton(
+                              tooltip: 'Clear search',
+                              icon: const Icon(Icons.close, size: 18),
+                              onPressed: () {
+                                _searchCtrl.clear();
+                                setState(() => _searchQuery = '');
+                                _load(reset: true);
+                              },
+                            ),
+                      filled: true,
+                      fillColor: AppColors.card,
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        borderSide: const BorderSide(
+                          color: AppColors.fieldBorder,
+                        ),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        borderSide: const BorderSide(
+                          color: AppColors.primary,
+                          width: 1.5,
+                        ),
+                      ),
+                    ),
+                    style: GoogleFonts.inter(fontSize: 13),
+                    onChanged: _onSearchChanged,
+                    onSubmitted: (_) {
+                      _searchDebounce?.cancel();
+                      _load(reset: true);
+                    },
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Badge(
+                isLabelVisible: _advancedFilterCount > 0,
+                label: Text('$_advancedFilterCount'),
+                backgroundColor: AppColors.danger,
+                child: Material(
+                  color: AppColors.primary,
+                  borderRadius: BorderRadius.circular(14),
+                  child: InkWell(
+                    onTap: _showFilters,
+                    borderRadius: BorderRadius.circular(14),
+                    child: const SizedBox(
+                      width: 46,
+                      height: 46,
+                      child: Icon(
+                        Icons.tune_rounded,
+                        color: Colors.white,
+                        size: 21,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                _QuickFilterChip(
+                  label: 'All',
+                  selected: _activeType == 'all',
+                  onTap: () => _setTypeFilter('all'),
+                ),
+                const SizedBox(width: 8),
+                _QuickFilterChip(
+                  label: 'Expenses',
+                  selected: _activeType == 'expense',
+                  onTap: () => _setTypeFilter('expense'),
+                ),
+                const SizedBox(width: 8),
+                _QuickFilterChip(
+                  label: 'Income',
+                  selected: _activeType == 'income',
+                  onTap: () => _setTypeFilter('income'),
+                ),
+                const SizedBox(width: 8),
+                _QuickFilterChip(
+                  label: 'Transfers',
+                  selected: _activeType == 'transfer',
+                  onTap: () => _setTypeFilter('transfer'),
+                ),
+              ],
+            ),
+          ),
+          if (_advancedFilterCount > 0) ...[
+            const SizedBox(height: 8),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  if (_categoryFilter.isNotEmpty)
+                    _ActiveFilterChip(
+                      label: _categoryName(_categoryFilter),
+                      onDeleted: () {
+                        setState(() => _categoryFilter = '');
+                        _load(reset: true);
+                      },
+                    ),
+                  if (_accountFilter.isNotEmpty)
+                    _ActiveFilterChip(
+                      label: _accountName(_accountFilter),
+                      onDeleted: () {
+                        setState(() => _accountFilter = '');
+                        _load(reset: true);
+                      },
+                    ),
+                  if (_fromAccountFilter.isNotEmpty)
+                    _ActiveFilterChip(
+                      label: 'From ${_accountName(_fromAccountFilter)}',
+                      onDeleted: () {
+                        setState(() => _fromAccountFilter = '');
+                        _load(reset: true);
+                      },
+                    ),
+                  if (_destinationTypeFilter.isNotEmpty)
+                    _ActiveFilterChip(
+                      label: _destinationFilter.isEmpty
+                          ? 'To ${_destinationTypeFilter.toLowerCase()}'
+                          : 'To ${_destinationTypeFilter == 'GOAL' ? _goalName(_destinationFilter) : _accountName(_destinationFilter)}',
+                      onDeleted: () {
+                        setState(() {
+                          _destinationTypeFilter = '';
+                          _destinationFilter = '';
+                        });
+                        _load(reset: true);
+                      },
+                    ),
+                  TextButton(
+                    onPressed: _clearFilters,
+                    child: Text(
+                      'Clear all',
+                      style: GoogleFonts.inter(
+                        fontSize: 12,
+                        color: AppColors.muted,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _sheetDropdown({
+    required String value,
+    required String hint,
+    required IconData icon,
+    required List<DropdownMenuItem<String>> items,
+    required ValueChanged<String?> onChanged,
+  }) {
+    return DropdownButtonFormField<String>(
+      key: ValueKey('$hint:$value'),
+      initialValue: value,
+      isExpanded: true,
+      decoration: InputDecoration(
+        prefixIcon: Icon(icon, size: 19, color: AppColors.muted),
+        filled: true,
+        fillColor: AppColors.fieldBackground,
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 12,
+          vertical: 12,
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: AppColors.fieldBorder),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: AppColors.primary),
+        ),
+      ),
+      hint: Text(hint),
+      style: GoogleFonts.inter(fontSize: 13, color: AppColors.ink),
+      items: items,
+      onChanged: onChanged,
     );
   }
 
@@ -194,7 +1058,8 @@ class _TransactionsPageState extends State<TransactionsPage>
           mainAxisSize: MainAxisSize.min,
           children: [
             const SizedBox(
-              width: 18, height: 18,
+              width: 18,
+              height: 18,
               child: CircularProgressIndicator(strokeWidth: 2),
             ),
             const SizedBox(width: 10),
@@ -208,18 +1073,24 @@ class _TransactionsPageState extends State<TransactionsPage>
   Widget _txnRow(TxnItem txn, int index) {
     final tone = txn.type == 'income'
         ? 'green'
-        : txn.type == 'expense' ? 'red' : 'blue';
-    final prefix = txn.type == 'income' ? '+' : txn.type == 'expense' ? '-' : '';
+        : txn.type == 'expense'
+        ? 'red'
+        : 'blue';
+    final prefix = txn.type == 'income'
+        ? '+'
+        : txn.type == 'expense'
+        ? '-'
+        : '';
     final typeLabel = txn.type == 'income'
         ? 'Income'
         : txn.type == 'expense'
-            ? 'Expense'
-            : 'Transfer';
+        ? 'Expense'
+        : 'Transfer';
     final icon = txn.type == 'transfer'
         ? Icons.swap_horiz
         : txn.type == 'income'
-            ? Icons.south_west
-            : Icons.north_east;
+        ? Icons.south_west
+        : Icons.north_east;
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 15),
       decoration: BoxDecoration(
@@ -248,7 +1119,9 @@ class _TransactionsPageState extends State<TransactionsPage>
                   txn.title,
                   overflow: TextOverflow.ellipsis,
                   style: GoogleFonts.inter(
-                      fontSize: 13, fontWeight: FontWeight.w700),
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
                 const SizedBox(height: 4),
                 Text(formatDateTime(txn.date), style: muted(11)),
@@ -275,3 +1148,237 @@ class _TransactionsPageState extends State<TransactionsPage>
   }
 }
 
+class _CashFlowSummary extends StatelessWidget {
+  final String net;
+  final String spent;
+  final String income;
+  final String transactionCount;
+  final double? changePercent;
+  final double spendRatio;
+
+  const _CashFlowSummary({
+    required this.net,
+    required this.spent,
+    required this.income,
+    required this.transactionCount,
+    required this.changePercent,
+    required this.spendRatio,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final change = changePercent;
+    final changeColor = change == null || change == 0
+        ? AppColors.muted
+        : change > 0
+        ? AppColors.successInk
+        : AppColors.dangerInk;
+    final changeIcon = change == null || change == 0
+        ? Icons.remove
+        : change > 0
+        ? Icons.arrow_upward_rounded
+        : Icons.arrow_downward_rounded;
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.card,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppColors.cardBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Net cash flow', style: muted(11)),
+                    const SizedBox(height: 4),
+                    Text(
+                      net,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.inter(
+                        fontSize: 24,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.5,
+                        color: AppColors.ink,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (change != null)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: changeColor.withValues(alpha: 0.09),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(changeIcon, size: 13, color: changeColor),
+                      const SizedBox(width: 3),
+                      Text(
+                        '${change.abs().toStringAsFixed(0)}% vs previous',
+                        style: GoogleFonts.inter(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                          color: changeColor,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(999),
+            child: LinearProgressIndicator(
+              minHeight: 7,
+              value: spendRatio,
+              color: spendRatio >= 1 ? AppColors.danger : AppColors.primary,
+              backgroundColor: AppColors.trackBackground,
+            ),
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: _SummaryMetric(label: 'Spent', value: spent),
+              ),
+              const _MetricDivider(),
+              Expanded(
+                child: _SummaryMetric(label: 'Income', value: income),
+              ),
+              const _MetricDivider(),
+              Expanded(
+                child: _SummaryMetric(
+                  label: 'Transactions',
+                  value: transactionCount,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SummaryMetric extends StatelessWidget {
+  final String label;
+  final String value;
+
+  const _SummaryMetric({required this.label, required this.value});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 9),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: muted(10), maxLines: 1),
+          const SizedBox(height: 3),
+          Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: GoogleFonts.inter(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: AppColors.ink,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MetricDivider extends StatelessWidget {
+  const _MetricDivider();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(width: 1, height: 34, color: AppColors.line);
+  }
+}
+
+class _QuickFilterChip extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _QuickFilterChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? AppColors.primarySoft : AppColors.card,
+      shape: StadiumBorder(
+        side: BorderSide(
+          color: selected ? AppColors.primary : AppColors.fieldBorder,
+        ),
+      ),
+      child: InkWell(
+        onTap: onTap,
+        customBorder: const StadiumBorder(),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+          child: Text(
+            label,
+            style: GoogleFonts.inter(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: selected ? AppColors.primaryStrong : AppColors.fieldLabel,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ActiveFilterChip extends StatelessWidget {
+  final String label;
+  final VoidCallback onDeleted;
+
+  const _ActiveFilterChip({required this.label, required this.onDeleted});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: InputChip(
+        label: Text(label),
+        onDeleted: onDeleted,
+        deleteIcon: const Icon(Icons.close, size: 15),
+        showCheckmark: false,
+        visualDensity: VisualDensity.compact,
+        backgroundColor: AppColors.primarySoft,
+        side: BorderSide.none,
+        labelStyle: GoogleFonts.inter(
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          color: AppColors.primaryStrong,
+        ),
+        deleteIconColor: AppColors.primaryStrong,
+      ),
+    );
+  }
+}

@@ -48,9 +48,14 @@ class AppColors {
   static const lockoutBody = Color(0xFF815C53);
   static const lockoutLink = Color(0xFF7C3C72);
 
-  // App shell + dashboard design tokens (mirrors :root in finora-web
-  // src/style.css). Login keeps its own warmer page background above.
-  static const shellBackground = Color(0xFFF5F6FA);
+  // The approved mobile design uses an ivory canvas and white card surfaces.
+  static const shellBackground = pageBackground;
+  static const balanceGradientStart = Color(0xFF7968EE);
+  static const balanceGradientEnd = Color(0xFF5848D6);
+  static const balancePositive = Color(0xFFBFF5D2);
+  static const balanceNegative = Color(0xFFFFD8D8);
+  static const successInk = Color(0xFF14804A);
+  static const dangerInk = Color(0xFFBD3030);
   static const ink = Color(0xFF1A1D29);
   static const muted = Color(0xFF8A8FA3);
   static const line = Color(0xFFEEF0F5);

@@ -4,14 +4,78 @@ import '../constants/api.dart';
 import '../state/period.dart';
 import 'auth_api.dart';
 
+/// Transaction detail returned by GET /api/v1/transactions/:id.
+class TransactionDetail {
+  final String id;
+  final double amount;
+  final String type;
+  final String account;
+  final String? sourceAccountId;
+  final String? destinationId;
+  final String? destinationType;
+  final String? categoryId;
+  final String category;
+  final String note;
+  final String? description;
+  final int date;
+  final String createdAt;
+  final String updatedAt;
+  final String? toAccount;
+  final String? toAccountType;
+  final String? paymentMethodId;
+
+  const TransactionDetail({
+    required this.id,
+    required this.amount,
+    required this.type,
+    required this.account,
+    this.sourceAccountId,
+    this.destinationId,
+    this.destinationType,
+    this.categoryId,
+    required this.category,
+    required this.note,
+    this.description,
+    required this.date,
+    required this.createdAt,
+    required this.updatedAt,
+    this.toAccount,
+    this.toAccountType,
+    this.paymentMethodId,
+  });
+
+  factory TransactionDetail.fromJson(Map<String, dynamic> json) {
+    return TransactionDetail(
+      id: '${json['id'] ?? ''}',
+      amount: _num(json['amount']),
+      type: json['type']?.toString() ?? 'expense',
+      account: json['account']?.toString() ?? '',
+      sourceAccountId: json['source_account_id']?.toString(),
+      destinationId: json['destination_id']?.toString(),
+      destinationType: json['destination_type']?.toString(),
+      categoryId: json['category_id']?.toString(),
+      category: json['category']?.toString() ?? '',
+      note: json['note']?.toString() ?? '',
+      description: json['description']?.toString(),
+      date: json['date'] is num
+          ? (json['date'] as num).toInt()
+          : int.tryParse('${json['date'] ?? ''}') ?? 0,
+      createdAt: json['created_at']?.toString() ?? '',
+      updatedAt: json['updated_at']?.toString() ?? '',
+      toAccount: json['to_account']?.toString(),
+      toAccountType: json['to_account_type']?.toString(),
+      paymentMethodId: json['payment_method_id']?.toString(),
+    );
+  }
+}
+
 /// Port of finora-web/src/api/dashboard.ts (+ transactions/budgets/goals
 /// shapes used by Dashboard.tsx). All responses are unwrapped from `{data}`
 /// and coerced defensively, mirroring the web client.
 
 /// Query string for the global period (mirrors `periodParams` in web).
-String _pq(PeriodSelection period) => Uri(
-      queryParameters: {...period.toQuery()},
-    ).query;
+String _pq(PeriodSelection period) =>
+    Uri(queryParameters: {...period.toQuery()}).query;
 
 double _num(dynamic value) {
   if (value is num) return value.toDouble();
@@ -40,8 +104,11 @@ List<dynamic> _asList(dynamic value) {
 // Formatting (mirrors formatters in Dashboard.tsx)
 // ---------------------------------------------------------------------------
 
-final NumberFormat _inr =
-    NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 0);
+final NumberFormat _inr = NumberFormat.currency(
+  locale: 'en_IN',
+  symbol: '₹',
+  decimalDigits: 0,
+);
 
 String formatCurrency(dynamic value) {
   if (value == null) return '—';
@@ -156,7 +223,11 @@ class DashboardSummary {
     DashboardMetric metric(String camel, String snake) {
       final raw = json[camel] ?? json[snake];
       if (raw is Map<String, dynamic>) return DashboardMetric.fromJson(raw);
-      return const DashboardMetric(value: 0, previousValue: 0, changePercent: 0);
+      return const DashboardMetric(
+        value: 0,
+        previousValue: 0,
+        changePercent: 0,
+      );
     }
 
     return DashboardSummary(
@@ -207,6 +278,7 @@ class CategoryItem {
   final double amount;
   final double percentage;
   final int colorValue;
+  final String? icon;
 
   const CategoryItem({
     required this.id,
@@ -214,6 +286,7 @@ class CategoryItem {
     required this.amount,
     required this.percentage,
     required this.colorValue,
+    this.icon,
   });
 }
 
@@ -259,12 +332,13 @@ class InsightItem {
     final tone = (rawTone == 'critical' || rawTone == 'warning')
         ? 'red'
         : rawTone == 'positive'
-            ? 'green'
-            : 'blue';
+        ? 'green'
+        : 'blue';
     return InsightItem(
       tone: tone,
       title: json['title']?.toString() ?? '',
-      message: json['explanation']?.toString() ?? json['message']?.toString() ?? '',
+      message:
+          json['explanation']?.toString() ?? json['message']?.toString() ?? '',
       action: json['action']?.toString(),
     );
   }
@@ -292,13 +366,14 @@ class TxnItem {
     final label = type == 'income'
         ? 'Income'
         : type == 'expense'
-            ? 'Expense'
-            : 'Transfer';
+        ? 'Expense'
+        : 'Transfer';
     final rawDate = json['date'];
     String dateStr = rawDate?.toString() ?? '';
     if (dateStr.isNotEmpty) {
       final ts = int.tryParse(dateStr);
-      if (ts != null) dateStr = DateTime.fromMillisecondsSinceEpoch(ts).toIso8601String();
+      if (ts != null)
+        dateStr = DateTime.fromMillisecondsSinceEpoch(ts).toIso8601String();
     }
     return TxnItem(
       id: '${json['id'] ?? ''}',
@@ -335,11 +410,12 @@ class BillItem {
       id: '${json['id'] ?? ''}',
       name: json['name']?.toString() ?? '',
       amount: _num(json['amount']),
-      dueDate: json['dueDate']?.toString() ?? json['due_date']?.toString() ?? '',
+      dueDate:
+          json['dueDate']?.toString() ?? json['due_date']?.toString() ?? '',
       daysUntilDue: days is num ? days.toInt() : int.tryParse('$days') ?? 0,
       category: json['category']?.toString() ?? '',
-      categoryIcon: json['categoryIcon']?.toString() ??
-          json['category_icon']?.toString(),
+      categoryIcon:
+          json['categoryIcon']?.toString() ?? json['category_icon']?.toString(),
     );
   }
 }
@@ -424,17 +500,53 @@ Future<({List<TxnItem> items, int total})> fetchTransactions({
   required PeriodSelection period,
   required int limit,
   required int offset,
+  String? type,
+  String? category,
+  String? account,
+  String? fromAccount,
+  String? destinationType,
+  String? destination,
+  String? search,
 }) async {
-  return _fetchTransactions(period, limit: limit, offset: offset);
+  return _fetchTransactions(period,
+      limit: limit,
+      offset: offset,
+      type: type,
+      category: category,
+      account: account,
+      fromAccount: fromAccount,
+      destinationType: destinationType,
+      destination: destination,
+      search: search);
 }
 
 Future<({List<TxnItem> items, int total})> _fetchTransactions(
   PeriodSelection period, {
   required int limit,
   required int offset,
+  String? type,
+  String? category,
+  String? account,
+  String? fromAccount,
+  String? destinationType,
+  String? destination,
+  String? search,
 }) async {
+  final params = <String, String>{
+    ...period.toQuery(),
+    'offset': offset.toString(),
+    'limit': limit.toString(),
+    if (type != null && type != 'all') 'type': type,
+    if (category != null && category.isNotEmpty) 'category': category,
+    if (account != null && account.isNotEmpty) 'from_account_id': account,
+    if (fromAccount != null && fromAccount.isNotEmpty) 'from_account_id': fromAccount,
+    if (destinationType != null && destinationType.isNotEmpty) 'destination_type': destinationType,
+    if (destination != null && destination.isNotEmpty) 'destination_id': destination,
+    if (search != null && search.trim().isNotEmpty) 'search': search.trim(),
+  };
+  final query = Uri(queryParameters: params).query;
   final body = await apiGet(
-    '${ApiConfig.apiBase}/api/v1/transactions?${_pq(period)}&offset=$offset&limit=$limit',
+    '${ApiConfig.apiBase}/api/v1/transactions?$query',
   );
   final items = _asList(_unwrap(body));
   int total = items.length;
@@ -452,9 +564,232 @@ Future<({List<TxnItem> items, int total})> _fetchTransactions(
     }
   }
   return (
-    items: items.whereType<Map<String, dynamic>>().map(TxnItem.fromJson).toList(),
+    items: items
+        .whereType<Map<String, dynamic>>()
+        .map(TxnItem.fromJson)
+        .toList(),
     total: total,
   );
+}
+
+/// GET /api/v1/transactions/:id — full transaction detail.
+Future<TransactionDetail> fetchTransaction(String id) async {
+  final body = await apiGet('${ApiConfig.apiBase}/api/v1/transactions/$id');
+  final data = _unwrap(body);
+  if (data is Map<String, dynamic>) return TransactionDetail.fromJson(data);
+  throw ApiException('Invalid transaction response', 200);
+}
+
+/// PATCH /api/v1/transactions/:id — update a transaction.
+/// Fields mirror the web's `UpdateTransactionRequest` (all optional).
+Future<TransactionDetail> updateTransaction(
+  String id, {
+  double? amount,
+  String? type,
+  int? categoryId,
+  int? sourceAccountId,
+  int? destinationId,
+  String? destinationType,
+  String? note,
+  String? description,
+  int? date,
+  String? editScope,
+}) async {
+  final body = <String, dynamic>{};
+  if (amount != null) body['amount'] = amount;
+  if (type != null) body['type'] = type;
+  if (categoryId != null) body['category_id'] = categoryId;
+  if (sourceAccountId != null) body['source_account_id'] = sourceAccountId;
+  if (destinationId != null) body['destination_id'] = destinationId;
+  if (destinationType != null) body['destination_type'] = destinationType;
+  if (note != null) body['note'] = note;
+  if (description != null) body['description'] = description;
+  if (date != null) body['date'] = date;
+  if (editScope != null) body['edit_scope'] = editScope;
+  final resp = await apiPatch(
+    '${ApiConfig.apiBase}/api/v1/transactions/$id',
+    body,
+  );
+  final data = _unwrap(resp);
+  if (data is Map<String, dynamic>) return TransactionDetail.fromJson(data);
+  throw ApiException('Invalid update response', 200);
+}
+
+/// DELETE /api/v1/transactions/:id — soft-delete a transaction.
+Future<void> deleteTransaction(String id, {String? reason}) async {
+  final body = <String, dynamic>{};
+  if (reason != null && reason.isNotEmpty) body['reason'] = reason;
+  await apiDelete(
+    '${ApiConfig.apiBase}/api/v1/transactions/$id',
+    jsonBody: body.isNotEmpty ? body : null,
+  );
+}
+
+/// ---------------------------------------------------------------------------
+/// Categories, Accounts, Goals (for Add/Edit transaction forms)
+/// ---------------------------------------------------------------------------
+
+class CategoryOption {
+  final int id;
+  final String name;
+  final String type;
+  const CategoryOption({
+    required this.id,
+    required this.name,
+    required this.type,
+  });
+  factory CategoryOption.fromJson(Map<String, dynamic> json) => CategoryOption(
+    id: json['id'] is num
+        ? (json['id'] as num).toInt()
+        : int.tryParse('${json['id'] ?? 0}') ?? 0,
+    name: json['name']?.toString() ?? '',
+    type: json['type']?.toString() ?? 'expense',
+  );
+}
+
+class AccountOption {
+  final int id;
+  final String name;
+  final String type;
+  final double balance;
+  final bool isDefault;
+  const AccountOption({
+    required this.id,
+    required this.name,
+    required this.type,
+    required this.balance,
+    required this.isDefault,
+  });
+  factory AccountOption.fromJson(Map<String, dynamic> json) => AccountOption(
+    id: json['id'] is num
+        ? (json['id'] as num).toInt()
+        : int.tryParse('${json['id'] ?? 0}') ?? 0,
+    name: json['name']?.toString() ?? '',
+    type: json['type']?.toString() ?? 'bank',
+    balance: _num(json['balance']),
+    isDefault: json['is_default'] == true || json['is_default'] == 1,
+  );
+}
+
+class GoalOption {
+  final int id;
+  final String name;
+  final double targetAmount;
+  final double contributedAmount;
+  const GoalOption({
+    required this.id,
+    required this.name,
+    required this.targetAmount,
+    required this.contributedAmount,
+  });
+  factory GoalOption.fromJson(Map<String, dynamic> json) => GoalOption(
+    id: json['id'] is num
+        ? (json['id'] as num).toInt()
+        : int.tryParse('${json['id'] ?? 0}') ?? 0,
+    name: json['name']?.toString() ?? '',
+    targetAmount: _num(json['target_amount']),
+    contributedAmount: _num(
+      json['contributed_amount'] ?? json['achieved_contribution'],
+    ),
+  );
+}
+
+Future<List<CategoryOption>> fetchCategories({String? type}) async {
+  final extra = type != null ? '?type=$type' : '';
+  final body = await apiGet('${ApiConfig.apiBase}/api/v1/categories$extra');
+  final data = _unwrap(body);
+  final list = data is List ? data : _asList(data);
+  return list
+      .whereType<Map<String, dynamic>>()
+      .map(CategoryOption.fromJson)
+      .toList();
+}
+
+Future<List<AccountOption>> fetchAccounts() async {
+  final body = await apiGet('${ApiConfig.apiBase}/api/v1/accounts');
+  final data = _unwrap(body);
+  final list = data is List ? data : _asList(data);
+  return list
+      .whereType<Map<String, dynamic>>()
+      .map(AccountOption.fromJson)
+      .toList();
+}
+
+Future<List<GoalOption>> fetchGoalOptions() async {
+  final body = await apiGet('${ApiConfig.apiBase}/api/v1/goals?status=ACTIVE');
+  final data = _unwrap(body);
+  final list = data is List ? data : _asList(data);
+  return list
+      .whereType<Map<String, dynamic>>()
+       .map(GoalOption.fromJson)
+       .toList();
+}
+
+class LiabilityOption {
+  final int id;
+  final String name;
+  final double currentBalance;
+  final String liabilityType;
+  final String repaymentModel;
+  const LiabilityOption({
+    required this.id,
+    required this.name,
+    required this.currentBalance,
+    required this.liabilityType,
+    required this.repaymentModel,
+  });
+  factory LiabilityOption.fromJson(Map<String, dynamic> json) =>
+      LiabilityOption(
+        id: json['id'] is num
+            ? (json['id'] as num).toInt()
+            : int.tryParse('${json['id'] ?? 0}') ?? 0,
+        name: json['name']?.toString() ?? '',
+        currentBalance: _num(json['current_balance']),
+        liabilityType: json['liability_type']?.toString() ?? '',
+        repaymentModel: json['repayment_model']?.toString() ?? '',
+      );
+}
+
+Future<List<LiabilityOption>> fetchLiabilities() async {
+  final body = await apiGet('${ApiConfig.apiBase}/api/v1/liabilities');
+  final data = _unwrap(body);
+  final list = data is List ? data : _asList(data);
+  return list
+      .whereType<Map<String, dynamic>>()
+      .map(LiabilityOption.fromJson)
+      .toList();
+}
+
+/// POST /api/v1/transactions — create a new transaction.
+Future<TransactionDetail> createTransactionApi({
+  required double amount,
+  required String type,
+  required String note,
+  required int date,
+  int? categoryId,
+  int? sourceAccountId,
+  int? destinationId,
+  String? destinationType,
+  String? description,
+  int? paymentMethodId,
+}) async {
+  final body = <String, dynamic>{
+    'amount': amount,
+    'type': type,
+    'note': note,
+    'date': date,
+  };
+  if (categoryId != null) body['category_id'] = categoryId;
+  if (sourceAccountId != null) body['source_account_id'] = sourceAccountId;
+  if (destinationId != null) body['destination_id'] = destinationId;
+  if (destinationType != null) body['destination_type'] = destinationType;
+  if (description != null && description.isNotEmpty)
+    body['description'] = description;
+  if (paymentMethodId != null) body['payment_method_id'] = paymentMethodId;
+  final resp = await apiPost('${ApiConfig.apiBase}/api/v1/transactions', body);
+  final data = _unwrap(resp);
+  if (data is Map<String, dynamic>) return TransactionDetail.fromJson(data);
+  throw ApiException('Invalid create response', 201);
 }
 
 Future<DashboardSummary> fetchSummary({required PeriodSelection period}) async {
@@ -494,58 +829,66 @@ Future<ExpenseOverview> fetchExpenseOverview({
   );
 }
 
-Future<CategoryData> fetchExpenseCategories({required PeriodSelection period}) async {
+Future<CategoryData> fetchExpenseCategories({
+  required PeriodSelection period,
+}) async {
   final body = await apiGet(
     '${ApiConfig.apiBase}/api/v1/dashboard/expense-category?${_pq(period)}',
   );
   final data = _unwrap(body);
   final map = data is Map<String, dynamic> ? data : <String, dynamic>{};
-  final raw = _asList(data is List ? data : (map['items'] ?? map['categories'] ?? data));
+  final raw = _asList(
+    data is List ? data : (map['items'] ?? map['categories'] ?? data),
+  );
   final normalized = <CategoryItem>[];
   for (var i = 0; i < raw.length; i++) {
     final item = raw[i];
     if (item is! Map<String, dynamic>) continue;
-    final name = (item['name'] ?? item['label'] ?? item['category'] ?? 'Category ${i + 1}').toString();
+    final name =
+        (item['name'] ??
+                item['label'] ??
+                item['category'] ??
+                'Category ${i + 1}')
+            .toString();
     if (name.trim().isEmpty) continue;
-    final amount = _num(item['amount'] ?? item['total'] ?? item['value']);
-    final pct = _num(item['percentage'] ?? item['percent'] ?? item['share']);
-    normalized.add(CategoryItem(
-      id: (item['id'] ?? name).toString(),
-      name: name,
-      amount: amount,
-      percentage: pct,
-      colorValue: _parseColor(
-        item['color']?.toString(),
-        defaultCategoryColors[i % defaultCategoryColors.length],
-      ),
-    ));
+final amount = _num(item['amount'] ?? item['total'] ?? item['value'] ?? item['expense']);
+      final pct = _num(item['percentage'] ?? item['percent'] ?? item['share']);
+     normalized.add(
+       CategoryItem(
+         id: (item['id'] ?? name).toString(),
+         name: name,
+         amount: amount,
+         percentage: pct,
+         colorValue: _parseColor(
+           item['color_code']?.toString(),
+           defaultCategoryColors[i % defaultCategoryColors.length],
+         ),
+         icon: item['icon']?.toString(),
+       ),
+     );
   }
-  normalized.sort((a, b) => b.amount.compareTo(a.amount));
+normalized.sort((a, b) => b.amount.compareTo(a.amount));
   final total = _num(map['total'] ?? map['amount']) > 0
       ? _num(map['total'] ?? map['amount'])
       : normalized.fold<double>(0, (sum, e) => sum + e.amount);
   final top = normalized.take(5).toList();
-  final fixed = top
-      .map((e) => CategoryItem(
-            id: e.id,
-            name: e.name,
-            amount: e.amount,
-            percentage: e.percentage > 0
-                ? e.percentage
-                : (total > 0 ? (e.amount / total) * 100 : 0),
-            colorValue: e.colorValue,
-          ))
-      .toList();
-  return CategoryData(total: total, items: fixed);
+  return CategoryData(total: total, items: top);
 }
 
-Future<List<InsightItem>> fetchInsights({required PeriodSelection period}) async {
+Future<List<InsightItem>> fetchInsights({
+  required PeriodSelection period,
+}) async {
   final body = await apiGet(
     '${ApiConfig.apiBase}/api/v1/insights?${_pq(period)}&limit=3&offset=0',
   );
   final data = _unwrap(body);
-  final items = data is Map<String, dynamic> ? _asList(data['items']) : _asList(data);
-  return items.whereType<Map<String, dynamic>>().map(InsightItem.fromJson).toList();
+  final items = data is Map<String, dynamic>
+      ? _asList(data['items'])
+      : _asList(data);
+  return items
+      .whereType<Map<String, dynamic>>()
+      .map(InsightItem.fromJson)
+      .toList();
 }
 
 Future<List<BillItem>> fetchUpcomingBills() async {
@@ -553,7 +896,10 @@ Future<List<BillItem>> fetchUpcomingBills() async {
     '${ApiConfig.apiBase}/api/v1/dashboard/upcoming-bills?limit=4',
   );
   final data = _unwrap(body);
-  return _asList(data).whereType<Map<String, dynamic>>().map(BillItem.fromJson).toList();
+  return _asList(data)
+      .whereType<Map<String, dynamic>>()
+      .map(BillItem.fromJson)
+      .toList();
 }
 
 const List<String> _budgetTones = ['green', 'red', 'blue', 'orange'];
@@ -569,8 +915,11 @@ Future<List<BudgetRow>> fetchBudgets({required PeriodSelection period}) async {
     if (b is! Map<String, dynamic>) continue;
     final used = _num(b['spent_amount'] ?? b['spent'] ?? b['used']);
     final limit = _num(b['amount'] ?? b['limit']);
-    final progress = limit > 0 ? (used / limit * 100).clamp(0, 100).toDouble() : 0.0;
-    final name = (b['name'] ?? b['category_name'] ?? 'Budget ${i + 1}').toString();
+    final progress = limit > 0
+        ? (used / limit * 100).clamp(0, 100).toDouble()
+        : 0.0;
+    final name = (b['name'] ?? b['category_name'] ?? 'Budget ${i + 1}')
+        .toString();
     String icon = '•';
     final cat = b['category'];
     if (cat is Map && cat['name']?.toString().isNotEmpty == true) {
@@ -578,16 +927,20 @@ Future<List<BudgetRow>> fetchBudgets({required PeriodSelection period}) async {
     } else if (name.isNotEmpty) {
       icon = name[0];
     }
-    rows.add(BudgetRow(
-      id: '${b['id'] ?? i}',
-      name: name,
-      used: used,
-      limit: limit,
-      progress: progress,
-      remaining: _num(b['remaining_amount'] ?? (limit - used).clamp(0, double.infinity)),
-      icon: icon,
-      tone: _budgetTones[i % _budgetTones.length],
-    ));
+    rows.add(
+      BudgetRow(
+        id: '${b['id'] ?? i}',
+        name: name,
+        used: used,
+        limit: limit,
+        progress: progress,
+        remaining: _num(
+          b['remaining_amount'] ?? (limit - used).clamp(0, double.infinity),
+        ),
+        icon: icon,
+        tone: _budgetTones[i % _budgetTones.length],
+      ),
+    );
   }
   return rows;
 }
@@ -601,22 +954,28 @@ Future<List<GoalRow>> fetchGoals() async {
     if (g is! Map<String, dynamic>) continue;
     final target = _num(g['target_amount'] ?? g['targetAmount']);
     final contributed = _num(g['contributed_amount'] ?? g['contributedAmount']);
-    final achieved = _num(g['achieved_contribution'] ?? g['achievedContribution']);
+    final achieved = _num(
+      g['achieved_contribution'] ?? g['achievedContribution'],
+    );
     final progress = achieved > 0
         ? achieved.clamp(0, 100).toDouble()
-        : (target > 0 ? (contributed / target * 100).clamp(0, 100).toDouble() : 0.0);
-    goals.add(GoalRow(
-      id: '${g['id'] ?? ''}',
-      name: (g['name'] ?? '').toString(),
-      target: target,
-      contributed: contributed,
-      progress: progress,
-      targetDate: g['target_date']?.toString() ?? g['targetDate']?.toString(),
-      priority: (g['priority'] ?? 'MEDIUM').toString(),
-      status: (g['status'] ?? 'ACTIVE').toString(),
-      icon: g['icon']?.toString(),
-      colorValue: _parseColor(g['color']?.toString(), 0xFF6C5CE7),
-    ));
+        : (target > 0
+              ? (contributed / target * 100).clamp(0, 100).toDouble()
+              : 0.0);
+    goals.add(
+      GoalRow(
+        id: '${g['id'] ?? ''}',
+        name: (g['name'] ?? '').toString(),
+        target: target,
+        contributed: contributed,
+        progress: progress,
+        targetDate: g['target_date']?.toString() ?? g['targetDate']?.toString(),
+        priority: (g['priority'] ?? 'MEDIUM').toString(),
+        status: (g['status'] ?? 'ACTIVE').toString(),
+        icon: g['icon']?.toString(),
+        colorValue: _parseColor(g['color']?.toString(), 0xFF6C5CE7),
+      ),
+    );
   }
   const order = {'HIGH': 0, 'MEDIUM': 1, 'LOW': 2};
   goals.sort((a, b) {
@@ -654,17 +1013,34 @@ Future<HealthScore?> fetchHealthScore({required PeriodSelection period}) async {
   }
   if (row == null) return null;
   double? clamp100(double? v) => v?.clamp(0, 100).toDouble();
-  double? clampMax(double? v, double max) =>
-      v?.clamp(0, max).toDouble();
+  double? clampMax(double? v, double max) => v?.clamp(0, max).toDouble();
   return HealthScore(
-    value: clamp100(_optNum(row, 'finalFinancialHealthScore', 'final_financial_health_score')),
-    savingsRate: clampMax(_optNum(row, 'savingsRateComponent', 'savings_rate_component'), 30),
-    budgetDiscipline:
-        clampMax(_optNum(row, 'budgetDisciplineComponent', 'budget_discipline_component'), 25),
-    goalProgress: clampMax(_optNum(row, 'goalProgressComponent', 'goal_progress_component'), 20),
-    spendingStability:
-        clampMax(_optNum(row, 'spendingStabilityComponent', 'spending_stability_component'), 15),
-    financialHabits:
-        clampMax(_optNum(row, 'financialHabitsComponent', 'financial_habits_component'), 10),
+    value: clamp100(
+      _optNum(row, 'finalFinancialHealthScore', 'final_financial_health_score'),
+    ),
+    savingsRate: clampMax(
+      _optNum(row, 'savingsRateComponent', 'savings_rate_component'),
+      30,
+    ),
+    budgetDiscipline: clampMax(
+      _optNum(row, 'budgetDisciplineComponent', 'budget_discipline_component'),
+      25,
+    ),
+    goalProgress: clampMax(
+      _optNum(row, 'goalProgressComponent', 'goal_progress_component'),
+      20,
+    ),
+    spendingStability: clampMax(
+      _optNum(
+        row,
+        'spendingStabilityComponent',
+        'spending_stability_component',
+      ),
+      15,
+    ),
+    financialHabits: clampMax(
+      _optNum(row, 'financialHabitsComponent', 'financial_habits_component'),
+      10,
+    ),
   );
 }

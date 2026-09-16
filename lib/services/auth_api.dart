@@ -8,8 +8,7 @@ import '../constants/api.dart';
 
 const String _tokenKey = 'finora.token';
 const String _userKey = 'finora.user';
-const String _pendingVerificationEmailKey =
-    'finora.pendingVerificationEmail';
+const String _pendingVerificationEmailKey = 'finora.pendingVerificationEmail';
 
 /// Mirrors `ApiError` in finora-web/src/api/auth.ts.
 class ApiException implements Exception {
@@ -130,7 +129,11 @@ Future<UserProfile> getCurrentUserProfile() async {
   }
   final email = _stringField(user, ['email', 'mail']);
   if (name.isEmpty) name = email.isNotEmpty ? email : 'User';
-  return UserProfile(name: name, email: email, initials: buildInitials(name, email));
+  return UserProfile(
+    name: name,
+    email: email,
+    initials: buildInitials(name, email),
+  );
 }
 
 class UserProfile {
@@ -149,7 +152,11 @@ String buildInitials(String name, String email) {
   final source = name.isNotEmpty
       ? name
       : (email.contains('@') ? email.split('@').first : email);
-  final parts = source.trim().split(RegExp(r'[\s._-]+')).where((p) => p.isNotEmpty).toList();
+  final parts = source
+      .trim()
+      .split(RegExp(r'[\s._-]+'))
+      .where((p) => p.isNotEmpty)
+      .toList();
   if (parts.isEmpty) return 'U';
   if (parts.length == 1) {
     final p = parts.first;
@@ -172,8 +179,11 @@ Future<dynamic> apiPost(String url, Object? jsonBody) async {
   );
   if (response.statusCode == 401) {
     await clearAuth();
-    throw ApiException('Unauthorized', response.statusCode,
-        code: 'UNAUTHORIZED');
+    throw ApiException(
+      'Unauthorized',
+      response.statusCode,
+      code: 'UNAUTHORIZED',
+    );
   }
   dynamic body;
   try {
@@ -205,7 +215,11 @@ Future<dynamic> apiGet(String url) async {
   final response = await http.get(Uri.parse(url), headers: headers);
   if (response.statusCode == 401) {
     await clearAuth();
-    throw ApiException('Unauthorized', response.statusCode, code: 'UNAUTHORIZED');
+    throw ApiException(
+      'Unauthorized',
+      response.statusCode,
+      code: 'UNAUTHORIZED',
+    );
   }
   dynamic body;
   try {
@@ -218,13 +232,106 @@ Future<dynamic> apiGet(String url) async {
     String? code;
     Map<String, dynamic>? details;
     if (body is Map<String, dynamic>) {
-      message = body['message']?.toString() ?? body['error']?.toString() ?? message;
+      message =
+          body['message']?.toString() ?? body['error']?.toString() ?? message;
       code = body['error']?.toString();
       if (body['details'] is Map<String, dynamic>) {
         details = body['details'] as Map<String, dynamic>;
       }
     }
-    throw ApiException(message, response.statusCode, code: code, details: details);
+    throw ApiException(
+      message,
+      response.statusCode,
+      code: code,
+      details: details,
+    );
+  }
+  return body;
+}
+
+/// Authed PATCH mirroring `apiFetch()` with a PATCH method/body in web.
+Future<dynamic> apiPatch(String url, Object? jsonBody) async {
+  final token = await getToken();
+  final headers = <String, String>{'Content-Type': 'application/json'};
+  if (token != null && token.isNotEmpty) {
+    headers['Authorization'] = 'Bearer $token';
+  }
+  final response = await http.patch(
+    Uri.parse(url),
+    headers: headers,
+    body: jsonBody == null ? null : jsonEncode(jsonBody),
+  );
+  if (response.statusCode == 401) {
+    await clearAuth();
+    throw ApiException(
+      'Unauthorized',
+      response.statusCode,
+      code: 'UNAUTHORIZED',
+    );
+  }
+  dynamic body;
+  try {
+    body = response.body.isEmpty ? null : jsonDecode(response.body);
+  } catch (_) {
+    body = null;
+  }
+  if (response.statusCode < 200 || response.statusCode >= 300) {
+    String message = 'Request failed';
+    String? code;
+    Map<String, dynamic>? details;
+    if (body is Map<String, dynamic>) {
+      message =
+          body['message']?.toString() ?? body['error']?.toString() ?? message;
+      code = body['error']?.toString();
+      if (body['details'] is Map<String, dynamic>) {
+        details = body['details'] as Map<String, dynamic>;
+      }
+    }
+    throw ApiException(
+      message,
+      response.statusCode,
+      code: code,
+      details: details,
+    );
+  }
+  return body;
+}
+
+/// Authed DELETE mirroring `apiFetch()` with a DELETE method in web.
+Future<dynamic> apiDelete(String url, {Object? jsonBody}) async {
+  final token = await getToken();
+  final headers = <String, String>{'Content-Type': 'application/json'};
+  if (token != null && token.isNotEmpty) {
+    headers['Authorization'] = 'Bearer $token';
+  }
+  final response = await http.delete(
+    Uri.parse(url),
+    headers: headers,
+    body: jsonBody == null ? null : jsonEncode(jsonBody),
+  );
+  if (response.statusCode == 401) {
+    await clearAuth();
+    throw ApiException(
+      'Unauthorized',
+      response.statusCode,
+      code: 'UNAUTHORIZED',
+    );
+  }
+  dynamic body;
+  try {
+    body = response.body.isEmpty ? null : jsonDecode(response.body);
+  } catch (_) {
+    body = null;
+  }
+  if (response.statusCode < 200 || response.statusCode >= 300) {
+    String message = 'Request failed';
+    String? code;
+    if (body is Map<String, dynamic>) {
+      message =
+          body['message']?.toString() ?? body['error']?.toString() ?? message;
+      code = body['error']?.toString();
+    }
+    throw ApiException(message, response.statusCode, code: code);
   }
   return body;
 }
@@ -251,7 +358,8 @@ Future<Map<String, dynamic>> login({
   }
 
   if (response.statusCode < 200 || response.statusCode >= 300) {
-    final message = body?['message']?.toString() ??
+    final message =
+        body?['message']?.toString() ??
         body?['error']?.toString() ??
         'Login request failed';
     throw ApiException(
@@ -299,7 +407,8 @@ Future<String> signup({
   }
 
   if (response.statusCode < 200 || response.statusCode >= 300) {
-    final message = body?['message']?.toString() ??
+    final message =
+        body?['message']?.toString() ??
         body?['error']?.toString() ??
         'Signup request failed';
     throw ApiException(
@@ -334,7 +443,8 @@ Future<void> requestPasswordReset(String email) async {
   }
 
   if (response.statusCode < 200 || response.statusCode >= 300) {
-    final message = body?['message']?.toString() ??
+    final message =
+        body?['message']?.toString() ??
         body?['error']?.toString() ??
         'Could not request a password reset';
     throw ApiException(

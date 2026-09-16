@@ -34,14 +34,12 @@ class NotificationItem {
       message: json['message']?.toString() ?? '',
       severity: json['severity']?.toString() ?? 'info',
       source: json['source']?.toString() ?? '',
-      entityType: json['entityType']?.toString() ??
-          json['entity_type']?.toString(),
-      entityId: json['entityId']?.toString() ??
-          json['entity_id']?.toString(),
+      entityType:
+          json['entityType']?.toString() ?? json['entity_type']?.toString(),
+      entityId: json['entityId']?.toString() ?? json['entity_id']?.toString(),
       isRead: json['isRead'] == true || json['is_read'] == true,
-      createdAt: json['createdAt']?.toString() ??
-          json['created_at']?.toString() ??
-          '',
+      createdAt:
+          json['createdAt']?.toString() ?? json['created_at']?.toString() ?? '',
     );
   }
 

@@ -2,7 +2,7 @@
 class ApiConfig {
   ApiConfig._();
 
-  /// Override with: flutter run --dart-define=API_BASE=https://...
+  /// Override with: flutter run --dart-define=API_BASE=https://finora-server.vercel.app
   static const String apiBase = String.fromEnvironment(
     'API_BASE',
     defaultValue: 'http://localhost:8081',

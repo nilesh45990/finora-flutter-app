@@ -27,7 +27,54 @@ class AppTheme {
           letterSpacing: -1.9,
           color: AppColors.loginInk,
         ),
-        bodyMedium: GoogleFonts.inter(color: AppColors.loginMuted),
+        headlineLarge: GoogleFonts.inter(
+          fontSize: 22,
+          fontWeight: FontWeight.w700,
+          color: AppColors.ink,
+        ),
+        headlineMedium: GoogleFonts.inter(
+          fontSize: 18,
+          fontWeight: FontWeight.w700,
+          color: AppColors.ink,
+        ),
+        headlineSmall: GoogleFonts.inter(
+          fontSize: 16,
+          fontWeight: FontWeight.w700,
+          color: AppColors.ink,
+        ),
+        titleLarge: GoogleFonts.inter(
+          fontSize: 15,
+          fontWeight: FontWeight.w600,
+          color: AppColors.ink,
+        ),
+        titleMedium: GoogleFonts.inter(
+          fontSize: 14,
+          fontWeight: FontWeight.w600,
+          color: AppColors.ink,
+        ),
+        titleSmall: GoogleFonts.inter(
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+          color: AppColors.ink,
+        ),
+        bodyLarge: GoogleFonts.inter(fontSize: 14, color: AppColors.bodyText),
+        bodyMedium: GoogleFonts.inter(fontSize: 13, color: AppColors.bodyText),
+        bodySmall: GoogleFonts.inter(fontSize: 12, color: AppColors.muted),
+        labelLarge: GoogleFonts.inter(
+          fontSize: 14,
+          fontWeight: FontWeight.w700,
+          color: AppColors.ink,
+        ),
+        labelMedium: GoogleFonts.inter(
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+          color: AppColors.muted,
+        ),
+        labelSmall: GoogleFonts.inter(
+          fontSize: 11,
+          fontWeight: FontWeight.w500,
+          color: AppColors.muted,
+        ),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
@@ -80,8 +127,7 @@ class AppTheme {
     );
   }
 
-  /// Serif style used for `Your money is waiting.` on web
-  /// (web uses Georgia, Times New Roman, serif).
+  /// Serif style used for headings
   static TextStyle serifHeading(double size) => TextStyle(
     fontFamily: 'Georgia',
     fontFamilyFallback: const ['Times New Roman', 'serif'],

@@ -69,8 +69,9 @@ class _SignupPageState extends State<SignupPage> {
       setState(() => _registeredEmail = email);
     } on ApiException catch (err) {
       if (!mounted) return;
-      setState(() => _error =
-          err.message.isNotEmpty ? err.message : 'Signup failed');
+      setState(
+        () => _error = err.message.isNotEmpty ? err.message : 'Signup failed',
+      );
     } catch (_) {
       if (!mounted) return;
       setState(() => _error = 'Signup failed');
@@ -80,10 +81,8 @@ class _SignupPageState extends State<SignupPage> {
   }
 
   void _openVerification() {
-    Navigator.of(context).pushNamed(
-      '/verify-email',
-      arguments: {'email': _registeredEmail},
-    );
+    Navigator.of(context)
+        .pushNamed('/verify-email', arguments: {'email': _registeredEmail});
   }
 
   void _goLogin() {
@@ -124,14 +123,8 @@ class _SignupPageState extends State<SignupPage> {
                       ? Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Expanded(
-                              flex: 90,
-                              child: _buildFormColumn(isWide),
-                            ),
-                            Expanded(
-                              flex: 110,
-                              child: _buildShowcase(),
-                            ),
+                            Expanded(flex: 90, child: _buildFormColumn(isWide)),
+                            Expanded(flex: 110, child: _buildShowcase()),
                           ],
                         )
                       : Column(
@@ -191,9 +184,7 @@ class _SignupPageState extends State<SignupPage> {
               _clearError();
               setState(() {});
             },
-            decoration: const InputDecoration(
-              hintText: 'Aryan Sharma',
-            ),
+            decoration: const InputDecoration(hintText: 'Aryan Sharma'),
           ),
           const SizedBox(height: 16),
           _fieldLabel('Email address'),
@@ -207,9 +198,7 @@ class _SignupPageState extends State<SignupPage> {
               _clearError();
               setState(() {});
             },
-            decoration: const InputDecoration(
-              hintText: 'you@company.com',
-            ),
+            decoration: const InputDecoration(hintText: 'you@company.com'),
           ),
           const SizedBox(height: 16),
           _fieldLabel('Create a password'),
@@ -228,9 +217,8 @@ class _SignupPageState extends State<SignupPage> {
             decoration: InputDecoration(
               hintText: 'Choose a secure password',
               suffixIcon: IconButton(
-                onPressed: () => setState(
-                  () => _obscurePassword = !_obscurePassword,
-                ),
+                onPressed: () =>
+                    setState(() => _obscurePassword = !_obscurePassword),
                 icon: Icon(
                   _obscurePassword
                       ? Icons.visibility_outlined
@@ -238,8 +226,7 @@ class _SignupPageState extends State<SignupPage> {
                   color: const Color(0xFF8C8798),
                   size: 20,
                 ),
-                tooltip:
-                    _obscurePassword ? 'Show password' : 'Hide password',
+                tooltip: _obscurePassword ? 'Show password' : 'Hide password',
               ),
             ),
           ),
@@ -247,10 +234,7 @@ class _SignupPageState extends State<SignupPage> {
             const SizedBox(height: 14),
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.symmetric(
-                horizontal: 14,
-                vertical: 12,
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               decoration: BoxDecoration(
                 color: AppColors.errorBackground,
                 borderRadius: BorderRadius.circular(11),
@@ -298,9 +282,7 @@ class _SignupPageState extends State<SignupPage> {
                         ),
                         const SizedBox(width: 12),
                         Icon(
-                          registered
-                              ? Icons.check
-                              : Icons.arrow_forward,
+                          registered ? Icons.check : Icons.arrow_forward,
                           size: 18,
                         ),
                       ],
@@ -315,8 +297,7 @@ class _SignupPageState extends State<SignupPage> {
               decoration: BoxDecoration(
                 color: AppColors.signupSuccessBackground,
                 borderRadius: BorderRadius.circular(13),
-                border: Border.all(
-                    color: AppColors.signupSuccessBorder),
+                border: Border.all(color: AppColors.signupSuccessBorder),
               ),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -340,8 +321,7 @@ class _SignupPageState extends State<SignupPage> {
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
-                      crossAxisAlignment:
-                          CrossAxisAlignment.start,
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
                           'One last step',
@@ -361,12 +341,13 @@ class _SignupPageState extends State<SignupPage> {
                             ),
                             children: [
                               const TextSpan(
-                                  text:
-                                      'We sent a verification link to '),
+                                text: 'We sent a verification link to ',
+                              ),
                               TextSpan(
                                 text: _registeredEmail,
                                 style: const TextStyle(
-                                    fontWeight: FontWeight.w700),
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
                               const TextSpan(text: '.'),
                             ],
@@ -380,8 +361,7 @@ class _SignupPageState extends State<SignupPage> {
                             style: GoogleFonts.inter(
                               fontSize: 11,
                               fontWeight: FontWeight.w800,
-                              color:
-                                  AppColors.signupSuccessAction,
+                              color: AppColors.signupSuccessAction,
                             ),
                           ),
                         ),
@@ -408,8 +388,7 @@ class _SignupPageState extends State<SignupPage> {
                       color: AppColors.loginPurpleDark,
                       fontWeight: FontWeight.w800,
                     ),
-                    recognizer: TapGestureRecognizer()
-                      ..onTap = _goLogin,
+                    recognizer: TapGestureRecognizer()..onTap = _goLogin,
                   ),
                 ],
               ),
@@ -439,10 +418,7 @@ class _SignupPageState extends State<SignupPage> {
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [
-            AppColors.signupShowcaseStart,
-            AppColors.signupShowcaseEnd
-          ],
+          colors: [AppColors.signupShowcaseStart, AppColors.signupShowcaseEnd],
           stops: [0.0, 0.68],
         ),
       ),
@@ -456,9 +432,7 @@ class _SignupPageState extends State<SignupPage> {
               height: 430,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                border: Border.all(
-                  color: const Color(0x3389DABB),
-                ),
+                border: Border.all(color: const Color(0x3389DABB)),
               ),
             ),
           ),
@@ -470,9 +444,7 @@ class _SignupPageState extends State<SignupPage> {
               height: 310,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                border: Border.all(
-                  color: const Color(0x3389DABB),
-                ),
+                border: Border.all(color: const Color(0x3389DABB)),
               ),
             ),
           ),
@@ -545,8 +517,7 @@ class _SignupPageState extends State<SignupPage> {
                           const SizedBox(width: 12),
                           Expanded(
                             child: Column(
-                              crossAxisAlignment:
-                                  CrossAxisAlignment.start,
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
                                   'Your goal',
@@ -606,8 +577,7 @@ class _SignupPageState extends State<SignupPage> {
                       ),
                       const SizedBox(height: 11),
                       Row(
-                        mainAxisAlignment:
-                            MainAxisAlignment.spaceBetween,
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Text(
                             '₹9,60,000 saved',
@@ -670,8 +640,7 @@ class _SignupPageState extends State<SignupPage> {
                       const SizedBox(width: 12),
                       Expanded(
                         child: Column(
-                          crossAxisAlignment:
-                              CrossAxisAlignment.start,
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
                               'A SIMPLE NEXT STEP',

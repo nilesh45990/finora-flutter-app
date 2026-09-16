@@ -61,9 +61,11 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
       setState(() => _sent = true);
     } on ApiException catch (err) {
       if (!mounted) return;
-      setState(() => _error = err.message.isNotEmpty
-          ? err.message
-          : 'Could not send the reset email');
+      setState(
+        () => _error = err.message.isNotEmpty
+            ? err.message
+            : 'Could not send the reset email',
+      );
     } catch (_) {
       if (!mounted) return;
       setState(() => _error = 'Could not send the reset email');
@@ -110,22 +112,13 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                       ? Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Expanded(
-                              flex: 93,
-                              child: _buildContent(isWide),
-                            ),
-                            Expanded(
-                              flex: 107,
-                              child: _buildShowcase(),
-                            ),
+                            Expanded(flex: 93, child: _buildContent(isWide)),
+                            Expanded(flex: 107, child: _buildShowcase()),
                           ],
                         )
                       : Column(
                           mainAxisSize: MainAxisSize.min,
-                          children: [
-                            _buildContent(isWide),
-                            _buildShowcase(),
-                          ],
+                          children: [_buildContent(isWide), _buildShowcase()],
                         ),
                 );
               },
@@ -197,8 +190,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
               decoration: BoxDecoration(
                 color: AppColors.recoverySuccessBackground,
                 borderRadius: BorderRadius.circular(16),
-                border:
-                    Border.all(color: AppColors.recoverySuccessBorder),
+                border: Border.all(color: AppColors.recoverySuccessBorder),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -220,9 +212,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                         color: AppColors.recoverySuccessBody,
                       ),
                       children: [
-                        const TextSpan(
-                            text:
-                                'If an account exists for '),
+                        const TextSpan(text: 'If an account exists for '),
                         TextSpan(
                           text: sentEmail,
                           style: const TextStyle(
@@ -231,8 +221,8 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                           ),
                         ),
                         const TextSpan(
-                            text:
-                                ', a reset link is on its way. It expires in 1 hour.'),
+                          text: ', a reset link is on its way. It expires in 1 hour.',
+                        ),
                       ],
                     ),
                   ),
@@ -286,9 +276,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
               onSubmitted: (_) {
                 if (_canSubmit) _submit();
               },
-              decoration: const InputDecoration(
-                hintText: 'you@company.com',
-              ),
+              decoration: const InputDecoration(hintText: 'you@company.com'),
             ),
             if (_error.isNotEmpty) ...[
               const SizedBox(height: 14),
@@ -362,8 +350,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                         color: AppColors.loginPurpleDark,
                         fontWeight: FontWeight.w800,
                       ),
-                      recognizer: TapGestureRecognizer()
-                        ..onTap = _backToLogin,
+                      recognizer: TapGestureRecognizer()..onTap = _backToLogin,
                     ),
                   ],
                 ),
@@ -396,9 +383,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
               height: 430,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                border: Border.all(
-                  color: const Color(0x33AEA2FF),
-                ),
+                border: Border.all(color: const Color(0x33AEA2FF)),
               ),
             ),
           ),
@@ -410,9 +395,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
               height: 310,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                border: Border.all(
-                  color: const Color(0x33AEA2FF),
-                ),
+                border: Border.all(color: const Color(0x33AEA2FF)),
               ),
             ),
           ),
@@ -485,8 +468,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                       const SizedBox(width: 16),
                       Expanded(
                         child: Column(
-                          crossAxisAlignment:
-                              CrossAxisAlignment.start,
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
                               'PROTECTED RECOVERY',
