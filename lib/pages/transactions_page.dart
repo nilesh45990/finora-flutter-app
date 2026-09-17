@@ -9,6 +9,7 @@ import '../state/period.dart';
 import '../theme/app_colors.dart';
 import '../widgets/app_shell.dart';
 import '../widgets/dashboard_widgets.dart';
+import '../widgets/search_filter_bar.dart';
 import 'transaction_view_sheet.dart';
 
 enum _TxnStatus { loading, ready, empty, error }
@@ -693,6 +694,7 @@ class _TransactionsPageState extends State<TransactionsPage>
                 bottom: 20,
                 child: FloatingActionButton(
                   onPressed: _addTransaction,
+                  tooltip: 'Add transaction',
                   backgroundColor: AppColors.primary,
                   child: const Icon(Icons.add, color: Colors.white),
                 ),
@@ -766,7 +768,9 @@ class _TransactionsPageState extends State<TransactionsPage>
                   showShadow: false,
                   child: ListView.builder(
                     controller: _scrollCtrl,
-                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 88),
+                    // Keep the final transaction fully scrollable above the
+                    // add button instead of letting the FAB cover its details.
+                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 120),
                     itemCount: _txns.length + (_hasMore ? 1 : 0),
                     itemBuilder: (context, index) {
                       if (index >= _txns.length) {
@@ -816,14 +820,14 @@ class _TransactionsPageState extends State<TransactionsPage>
           income: '—',
           transactionCount: '—',
           changePercent: null,
-          spendRatio: 0,
+          spentAmount: 0,
+          incomeAmount: 0,
         ),
       );
     }
     final spent = _summary?.totalExpenses.value ?? 0;
     final income = _summary?.totalIncome.value ?? 0;
     final net = income - spent;
-    final rawRatio = income <= 0 ? 0.0 : spent / income;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 12),
       child: _CashFlowSummary(
@@ -832,7 +836,8 @@ class _TransactionsPageState extends State<TransactionsPage>
         income: formatCurrency(income),
         transactionCount: '$_total',
         changePercent: _summary?.totalSavings.changePercent,
-        spendRatio: rawRatio.clamp(0.0, 1.0).toDouble(),
+        spentAmount: spent,
+        incomeAmount: income,
       ),
     );
   }
@@ -843,83 +848,22 @@ class _TransactionsPageState extends State<TransactionsPage>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: SizedBox(
-                  height: 46,
-                  child: TextField(
-                    controller: _searchCtrl,
-                    textInputAction: TextInputAction.search,
-                    decoration: InputDecoration(
-                      hintText: 'Search transactions…',
-                      hintStyle: muted(12),
-                      prefixIcon: const Icon(Icons.search, size: 19),
-                      suffixIcon: _searchQuery.isEmpty
-                          ? null
-                          : IconButton(
-                              tooltip: 'Clear search',
-                              icon: const Icon(Icons.close, size: 18),
-                              onPressed: () {
-                                _searchCtrl.clear();
-                                setState(() => _searchQuery = '');
-                                _load(reset: true);
-                              },
-                            ),
-                      filled: true,
-                      fillColor: AppColors.card,
-                      isDense: true,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 12,
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(14),
-                        borderSide: const BorderSide(
-                          color: AppColors.fieldBorder,
-                        ),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(14),
-                        borderSide: const BorderSide(
-                          color: AppColors.primary,
-                          width: 1.5,
-                        ),
-                      ),
-                    ),
-                    style: GoogleFonts.inter(fontSize: 13),
-                    onChanged: _onSearchChanged,
-                    onSubmitted: (_) {
-                      _searchDebounce?.cancel();
-                      _load(reset: true);
-                    },
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Badge(
-                isLabelVisible: _advancedFilterCount > 0,
-                label: Text('$_advancedFilterCount'),
-                backgroundColor: AppColors.danger,
-                child: Material(
-                  color: AppColors.primary,
-                  borderRadius: BorderRadius.circular(14),
-                  child: InkWell(
-                    onTap: _showFilters,
-                    borderRadius: BorderRadius.circular(14),
-                    child: const SizedBox(
-                      width: 46,
-                      height: 46,
-                      child: Icon(
-                        Icons.tune_rounded,
-                        color: Colors.white,
-                        size: 21,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
+          SearchFilterBar(
+            controller: _searchCtrl,
+            hintText: 'Search transactions…',
+            filterTooltip: 'Filter transactions',
+            activeFilterCount: _advancedFilterCount,
+            onChanged: _onSearchChanged,
+            onClear: () {
+              _searchDebounce?.cancel();
+              setState(() => _searchQuery = '');
+              _load(reset: true);
+            },
+            onSubmitted: (_) {
+              _searchDebounce?.cancel();
+              _load(reset: true);
+            },
+            onFilterPressed: _showFilters,
           ),
           const SizedBox(height: 10),
           SingleChildScrollView(
@@ -1081,7 +1025,12 @@ class _TransactionsPageState extends State<TransactionsPage>
         : txn.type == 'expense'
         ? '-'
         : '';
-    final typeLabel = txn.type == 'income'
+    final destinationType = txn.destinationType.toUpperCase();
+    final typeLabel = destinationType == 'GOAL'
+        ? 'Goal'
+        : destinationType == 'LIABILITY'
+        ? 'Liability'
+        : txn.type == 'income'
         ? 'Income'
         : txn.type == 'expense'
         ? 'Expense'
@@ -1091,6 +1040,7 @@ class _TransactionsPageState extends State<TransactionsPage>
         : txn.type == 'income'
         ? Icons.south_west
         : Icons.north_east;
+    final contextLabel = _transactionContext(txn);
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 15),
       decoration: BoxDecoration(
@@ -1115,36 +1065,135 @@ class _TransactionsPageState extends State<TransactionsPage>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  txn.title,
-                  overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.inter(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                  ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        txn.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.inter(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.ink,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Text(
+                      '$prefix${formatCurrency(txn.amount)}',
+                      style: GoogleFonts.inter(
+                        fontWeight: FontWeight.w700,
+                        color: toneColor(tone),
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 4),
-                Text(formatDateTime(txn.date), style: muted(11)),
+                if (contextLabel.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      _transactionContextLeading(txn),
+                      const SizedBox(width: 5),
+                      Expanded(
+                        child: Text(
+                          contextLabel,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.inter(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w500,
+                            color: AppColors.bodyText,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+                const SizedBox(height: 3),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(formatDateTime(txn.date), style: muted(11)),
+                    ),
+                    const SizedBox(width: 10),
+                    Text(
+                      typeLabel,
+                      style: GoogleFonts.inter(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.fieldLabel,
+                      ),
+                    ),
+                  ],
+                ),
               ],
             ),
-          ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                '$prefix${formatCurrency(txn.amount)}',
-                style: GoogleFonts.inter(
-                  fontWeight: FontWeight.w700,
-                  color: toneColor(tone),
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(typeLabel, style: muted(11)),
-            ],
           ),
         ],
       ),
     );
+  }
+
+  String _transactionContext(TxnItem txn) {
+    final source = txn.sourceAccountName;
+    final destination = txn.destinationName;
+    final category = txn.categoryName.trim();
+    final visibleCategory = category.toUpperCase() == 'N/A' ? '' : category;
+    final accountFlow = _joinTransactionRoute(source, destination);
+
+    return [
+      visibleCategory,
+      accountFlow,
+    ].where((value) => value.isNotEmpty).join('  ·  ');
+  }
+
+  String _joinTransactionRoute(String source, String destination) {
+    if (source.isEmpty) return destination;
+    if (destination.isEmpty) return source;
+    return '$source  →  $destination';
+  }
+
+  Widget _transactionContextLeading(TxnItem txn) {
+    final categoryName = txn.categoryName.trim().toLowerCase();
+    if (categoryName.isNotEmpty && categoryName != 'n/a') {
+      final iconName = _categories
+          .where(
+            (category) => category.name.trim().toLowerCase() == categoryName,
+          )
+          .map((category) => category.icon)
+          .firstOrNull;
+      if (iconName != null && iconName.isNotEmpty) {
+        return Icon(categoryIcon(iconName), size: 13, color: AppColors.muted);
+      }
+    }
+
+    final accountName = txn.sourceAccountName.trim().toLowerCase();
+    final accountIcon = _accounts
+        .where((account) => account.name.trim().toLowerCase() == accountName)
+        .map((account) => account.icon)
+        .firstOrNull;
+    if (accountIcon != null && accountIcon.isNotEmpty) {
+      return SizedBox(
+        width: 13,
+        height: 13,
+        child: FittedBox(
+          fit: BoxFit.contain,
+          child: Text(accountIcon, textAlign: TextAlign.center),
+        ),
+      );
+    }
+
+    final fallbackIcon = switch (txn.destinationType.toUpperCase()) {
+      'GOAL' => Icons.flag_outlined,
+      'LIABILITY' => Icons.credit_card_outlined,
+      _ =>
+        txn.type == 'transfer'
+            ? Icons.compare_arrows_rounded
+            : Icons.account_balance_wallet_outlined,
+    };
+    return Icon(fallbackIcon, size: 13, color: AppColors.muted);
   }
 }
 
@@ -1154,7 +1203,8 @@ class _CashFlowSummary extends StatelessWidget {
   final String income;
   final String transactionCount;
   final double? changePercent;
-  final double spendRatio;
+  final double spentAmount;
+  final double incomeAmount;
 
   const _CashFlowSummary({
     required this.net,
@@ -1162,7 +1212,8 @@ class _CashFlowSummary extends StatelessWidget {
     required this.income,
     required this.transactionCount,
     required this.changePercent,
-    required this.spendRatio,
+    required this.spentAmount,
+    required this.incomeAmount,
   });
 
   @override
@@ -1241,24 +1292,24 @@ class _CashFlowSummary extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 14),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(999),
-            child: LinearProgressIndicator(
-              minHeight: 7,
-              value: spendRatio,
-              color: spendRatio >= 1 ? AppColors.danger : AppColors.primary,
-              backgroundColor: AppColors.trackBackground,
-            ),
-          ),
+          _CashFlowComparisonBar(income: incomeAmount, spent: spentAmount),
           const SizedBox(height: 14),
           Row(
             children: [
               Expanded(
-                child: _SummaryMetric(label: 'Spent', value: spent),
+                child: _SummaryMetric(
+                  label: 'Spent',
+                  value: spent,
+                  accentColor: AppColors.danger,
+                ),
               ),
               const _MetricDivider(),
               Expanded(
-                child: _SummaryMetric(label: 'Income', value: income),
+                child: _SummaryMetric(
+                  label: 'Income',
+                  value: income,
+                  accentColor: AppColors.success,
+                ),
               ),
               const _MetricDivider(),
               Expanded(
@@ -1275,11 +1326,67 @@ class _CashFlowSummary extends StatelessWidget {
   }
 }
 
+class _CashFlowComparisonBar extends StatelessWidget {
+  final double income;
+  final double spent;
+
+  const _CashFlowComparisonBar({required this.income, required this.spent});
+
+  @override
+  Widget build(BuildContext context) {
+    final safeIncome = income < 0 ? 0.0 : income;
+    final safeSpent = spent < 0 ? 0.0 : spent;
+    final total = safeIncome + safeSpent;
+    final incomeShare = total == 0 ? 0.0 : safeIncome / total;
+
+    final fill = switch ((safeIncome > 0, safeSpent > 0)) {
+      (true, true) => LinearGradient(
+        colors: const [
+          AppColors.success,
+          AppColors.success,
+          AppColors.danger,
+          AppColors.danger,
+        ],
+        stops: [0, incomeShare, incomeShare, 1],
+      ),
+      (true, false) => const LinearGradient(
+        colors: [AppColors.success, AppColors.success],
+      ),
+      (false, true) => const LinearGradient(
+        colors: [AppColors.danger, AppColors.danger],
+      ),
+      (false, false) => null,
+    };
+
+    return Semantics(
+      label:
+          'Cash flow comparison. Income ${formatCurrency(safeIncome)}, '
+          'expenses ${formatCurrency(safeSpent)}.',
+      child: ExcludeSemantics(
+        child: Container(
+          width: double.infinity,
+          height: 10,
+          decoration: BoxDecoration(
+            color: AppColors.trackBackground,
+            gradient: fill,
+            borderRadius: BorderRadius.circular(999),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _SummaryMetric extends StatelessWidget {
   final String label;
   final String value;
+  final Color? accentColor;
 
-  const _SummaryMetric({required this.label, required this.value});
+  const _SummaryMetric({
+    required this.label,
+    required this.value,
+    this.accentColor,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -1288,7 +1395,22 @@ class _SummaryMetric extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: muted(10), maxLines: 1),
+          Row(
+            children: [
+              if (accentColor != null) ...[
+                Container(
+                  width: 7,
+                  height: 7,
+                  decoration: BoxDecoration(
+                    color: accentColor,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                const SizedBox(width: 5),
+              ],
+              Flexible(child: Text(label, style: muted(10), maxLines: 1)),
+            ],
+          ),
           const SizedBox(height: 3),
           Text(
             value,

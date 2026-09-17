@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 
 import '../services/dashboard_api.dart';
 import '../theme/app_colors.dart';
+import '../utils/navigation.dart';
 
 const _expense = 'expense';
 const _income = 'income';
@@ -326,7 +327,9 @@ class _TransactionEditorState extends State<TransactionEditor> {
             systemNavigationBarIconBrightness: Brightness.dark,
           ),
           leading: IconButton(
-            onPressed: _saving ? null : () => Navigator.of(context).maybePop(),
+            onPressed: _saving
+                ? null
+                : () => goBackOrTo(context, '/transactions'),
             tooltip: 'Back',
             icon: const Icon(Icons.arrow_back_rounded),
           ),

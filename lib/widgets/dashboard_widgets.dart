@@ -56,7 +56,7 @@ Map<String, IconData> _iconMap = {
   'shopping-bag': Icons.shopping_bag,
   'car': Icons.directions_car,
   'receipt': Icons.receipt_long,
-  'badge-indian-rupee': Icons.attach_money,
+  'badge-indian-rupee': Icons.payments_outlined,
   'film': Icons.movie,
   'heart-pulse': Icons.favorite,
   'graduation-cap': Icons.school,
@@ -67,7 +67,7 @@ Map<String, IconData> _iconMap = {
   'gift': Icons.card_giftcard,
   'plane': Icons.flight,
   'help-circle': Icons.help_outline,
-  'banknote': Icons.money,
+  'banknote': Icons.payments_outlined,
   'briefcase': Icons.business,
   'coins': Icons.attach_money,
   'hand-holding-heart': Icons.handshake,
@@ -82,7 +82,7 @@ class FinCard extends StatelessWidget {
     super.key,
     required this.child,
     this.padding = const EdgeInsets.all(18),
-    this.showShadow = false,
+    this.showShadow = true,
   });
 
   @override
@@ -90,15 +90,15 @@ class FinCard extends StatelessWidget {
     return Container(
       padding: padding,
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.card,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.line),
+        border: Border.all(color: AppColors.cardBorder),
         boxShadow: showShadow
             ? const [
                 BoxShadow(
-                  color: Color(0x0A1A1D29),
-                  blurRadius: 12,
-                  offset: Offset(0, 4),
+                  color: Color(0x0D211D35),
+                  blurRadius: 20,
+                  offset: Offset(0, 7),
                 ),
               ]
             : null,

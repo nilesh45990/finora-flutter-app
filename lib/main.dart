@@ -1,19 +1,26 @@
 import 'package:flutter/material.dart';
 
 import 'constants/branding.dart';
+import 'pages/accounts_page.dart';
+import 'pages/budget_add_page.dart';
+import 'pages/budget_page.dart';
+import 'pages/change_password_page.dart';
 import 'pages/dashboard_page.dart';
+import 'pages/edit_profile_page.dart';
 import 'pages/forgot_password_page.dart';
 import 'pages/login_page.dart';
+import 'pages/settings_page.dart';
 import 'pages/signup_page.dart';
 import 'pages/transaction_add_page.dart';
 import 'pages/transaction_edit_page.dart';
 import 'pages/transactions_page.dart';
 import 'pages/verify_email_page.dart';
-import 'services/dashboard_api.dart';
 import 'services/auth_api.dart';
+import 'services/dashboard_api.dart';
 import 'state/period.dart';
 import 'theme/app_colors.dart';
 import 'theme/app_theme.dart';
+import 'utils/navigation.dart';
 
 final navigatorKey = GlobalKey<NavigatorState>();
 
@@ -45,13 +52,48 @@ class FinoraApp extends StatelessWidget {
           return VerifyEmailPage(email: email);
         },
         '/dashboard': (_) => const DashboardPage(),
+        '/accounts': (_) => const AccountsPage(),
         '/transactions': (_) => const TransactionsPage(),
+        '/settings': (_) => const SettingsPage(),
+        '/edit-profile': (_) => const EditProfilePage(),
+        '/change-password': (_) => const ChangePasswordPage(),
         '/transaction-add': (_) => const TransactionAddPage(),
+        '/budget': (_) => const BudgetPage(),
+        '/budget-add': (_) => const BudgetAddPage(),
+        '/budget-edit': (context) {
+          final budget = ModalRoute.of(context)?.settings.arguments;
+          if (budget is! BudgetRow) {
+            return Scaffold(
+              appBar: AppBar(
+                leading: Builder(
+                  builder: (context) => IconButton(
+                    onPressed: () => goBackOrTo(context, '/budget'),
+                    tooltip: 'Back',
+                    icon: const Icon(Icons.arrow_back_rounded),
+                  ),
+                ),
+                title: const Text('Budget'),
+              ),
+              body: const Center(child: Text('Invalid budget')),
+            );
+          }
+          return BudgetEditPage(budget: budget);
+        },
         '/transaction-edit': (context) {
           final txn = ModalRoute.of(context)?.settings.arguments;
           if (txn is! TransactionDetail) {
-            return const Scaffold(
-              body: Center(child: Text('Invalid transaction')),
+            return Scaffold(
+              appBar: AppBar(
+                leading: Builder(
+                  builder: (context) => IconButton(
+                    onPressed: () => goBackOrTo(context, '/transactions'),
+                    tooltip: 'Back',
+                    icon: const Icon(Icons.arrow_back_rounded),
+                  ),
+                ),
+                title: const Text('Transaction'),
+              ),
+              body: const Center(child: Text('Invalid transaction')),
             );
           }
           return TransactionEditPage(txn: txn);

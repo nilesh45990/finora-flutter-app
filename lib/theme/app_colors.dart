@@ -8,20 +8,20 @@ class AppColors {
   // Brand / login tokens
   static const loginInk = Color(0xFF171529);
   static const loginMuted = Color(0xFF6D687D);
-  static const loginPurple = Color(0xFF6C5CE7);
-  static const loginPurpleDark = Color(0xFF4333BA);
-  static const loginPurpleSoft = Color(0xFFF6F3FF);
-  static const loginPurpleBorder = Color(0xFFD8D1F6);
+  static const loginPurple = Color(0xFF635BFF);
+  static const loginPurpleDark = Color(0xFF4941D4);
+  static const loginPurpleSoft = Color(0xFFF4F2FF);
+  static const loginPurpleBorder = Color(0xFFDCD8FF);
 
   // Page + card
-  static const pageBackground = Color(0xFFF5F2EC);
+  static const pageBackground = Color(0xFFFDFBF7);
   static const card = Colors.white;
-  static const cardBorder = Color(0x17171529); // #17152917
+  static const cardBorder = Color(0xFFEDEAF2);
 
   // Form
   static const fieldLabel = Color(0xFF4F4A5F);
-  static const fieldBackground = Color(0xFFFBFAFC);
-  static const fieldBorder = Color(0xFFDEDBE6);
+  static const fieldBackground = Color(0xFFFFFFFF);
+  static const fieldBorder = Color(0xFFE2DFE8);
   static const fieldPlaceholder = Color(0xFFAAA6B3);
 
   // Showcase (right / bottom dark panel)
@@ -32,7 +32,7 @@ class AppColors {
 
   // Overview / insight cards inside showcase
   static const overviewBadgeBackground = Color(0xFFEEEAFD);
-  static const trackBackground = Color(0xFFECEAF1);
+  static const trackBackground = Color(0xFFEDEBF2);
   static const statBackground = Color(0xFFF8F7FA);
   static const statCaption = Color(0xFF888394);
 
@@ -50,20 +50,20 @@ class AppColors {
 
   // The approved mobile design uses an ivory canvas and white card surfaces.
   static const shellBackground = pageBackground;
-  static const balanceGradientStart = Color(0xFF7968EE);
-  static const balanceGradientEnd = Color(0xFF5848D6);
+  static const balanceGradientStart = Color(0xFF716AFF);
+  static const balanceGradientEnd = Color(0xFF5148E8);
   static const balancePositive = Color(0xFFBFF5D2);
   static const balanceNegative = Color(0xFFFFD8D8);
-  static const successInk = Color(0xFF14804A);
+  static const successInk = Color(0xFF047857);
   static const dangerInk = Color(0xFFBD3030);
   static const ink = Color(0xFF1A1D29);
   static const muted = Color(0xFF8A8FA3);
-  static const line = Color(0xFFEEF0F5);
-  static const primary = Color(0xFF6C5CE7);
-  static const primarySoft = Color(0xFFEEE9FE);
-  static const primaryStrong = Color(0xFF5848D6);
-  static const success = Color(0xFF22C55E);
-  static const successSoft = Color(0xFFE7F8EE);
+  static const line = Color(0xFFEDEAF2);
+  static const primary = Color(0xFF635BFF);
+  static const primarySoft = Color(0xFFEFEDFF);
+  static const primaryStrong = Color(0xFF5148E8);
+  static const success = Color(0xFF10B981);
+  static const successSoft = Color(0xFFE8F8F2);
   static const danger = Color(0xFFEF4444);
   static const dangerSoft = Color(0xFFFDECEC);
   static const warning = Color(0xFFF59E0B);

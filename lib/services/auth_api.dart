@@ -1,10 +1,12 @@
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../constants/api.dart';
+import '../main.dart' show navigatorKey;
 
 const String _tokenKey = 'finora.token';
 const String _userKey = 'finora.user';
@@ -21,6 +23,16 @@ class ApiException implements Exception {
 
   @override
   String toString() => message;
+}
+
+/// Centralized 401 handler: clears stored auth and redirects to /login.
+/// Uses [navigatorKey] so it works without a BuildContext.
+Future<void> handleUnauthorized() async {
+  await clearAuth();
+  final ctx = navigatorKey.currentContext;
+  if (ctx != null) {
+    Navigator.of(ctx).pushNamedAndRemoveUntil('/login', (_) => false);
+  }
 }
 
 String _loginUrl() => '${ApiConfig.apiBase}/api/v1/auth/login';
@@ -49,6 +61,22 @@ Future<void> setToken(String token, [Map<String, dynamic>? user]) async {
   if (user != null) {
     await prefs.setString(_userKey, jsonEncode(user));
   }
+}
+
+/// Mirrors `updateStoredUserProfile()` in web: merges the given fields into
+/// the cached user without replacing the token.
+Future<void> updateStoredUserProfile(Map<String, dynamic> updates) async {
+  final prefs = await SharedPreferences.getInstance();
+  final raw = prefs.getString(_userKey);
+  Map<String, dynamic> merged;
+  if (raw == null || raw.isEmpty) {
+    merged = {};
+  } else {
+    final decoded = jsonDecode(raw);
+    merged = decoded is Map<String, dynamic> ? decoded : {};
+  }
+  merged.addAll(updates);
+  await prefs.setString(_userKey, jsonEncode(merged));
 }
 
 Future<void> setPendingVerificationEmail(String email) async {
@@ -178,12 +206,8 @@ Future<dynamic> apiPost(String url, Object? jsonBody) async {
     body: jsonBody == null ? null : jsonEncode(jsonBody),
   );
   if (response.statusCode == 401) {
-    await clearAuth();
-    throw ApiException(
-      'Unauthorized',
-      response.statusCode,
-      code: 'UNAUTHORIZED',
-    );
+    await handleUnauthorized();
+    throw ApiException('Unauthorized', 401, code: 'UNAUTHORIZED');
   }
   dynamic body;
   try {
@@ -214,12 +238,8 @@ Future<dynamic> apiGet(String url) async {
   }
   final response = await http.get(Uri.parse(url), headers: headers);
   if (response.statusCode == 401) {
-    await clearAuth();
-    throw ApiException(
-      'Unauthorized',
-      response.statusCode,
-      code: 'UNAUTHORIZED',
-    );
+    await handleUnauthorized();
+    throw ApiException('Unauthorized', 401, code: 'UNAUTHORIZED');
   }
   dynamic body;
   try {
@@ -262,12 +282,8 @@ Future<dynamic> apiPatch(String url, Object? jsonBody) async {
     body: jsonBody == null ? null : jsonEncode(jsonBody),
   );
   if (response.statusCode == 401) {
-    await clearAuth();
-    throw ApiException(
-      'Unauthorized',
-      response.statusCode,
-      code: 'UNAUTHORIZED',
-    );
+    await handleUnauthorized();
+    throw ApiException('Unauthorized', 401, code: 'UNAUTHORIZED');
   }
   dynamic body;
   try {
@@ -310,12 +326,8 @@ Future<dynamic> apiDelete(String url, {Object? jsonBody}) async {
     body: jsonBody == null ? null : jsonEncode(jsonBody),
   );
   if (response.statusCode == 401) {
-    await clearAuth();
-    throw ApiException(
-      'Unauthorized',
-      response.statusCode,
-      code: 'UNAUTHORIZED',
-    );
+    await handleUnauthorized();
+    throw ApiException('Unauthorized', 401, code: 'UNAUTHORIZED');
   }
   dynamic body;
   try {
@@ -456,4 +468,27 @@ Future<void> requestPasswordReset(String email) async {
           : null,
     );
   }
+}
+
+/// Mirrors `changePassword()` in finora-web/src/api/auth.ts.
+/// Hashes both passwords with the auth salt before PATCHing them.
+Future<void> changePassword({
+  required String currentPassword,
+  required String newPassword,
+}) async {
+  final currentPasswordHash = derivePasswordSha256(
+    currentPassword,
+    ApiConfig.authSaltBase64,
+  );
+  final newPasswordHash = derivePasswordSha256(
+    newPassword,
+    ApiConfig.authSaltBase64,
+  );
+  await apiPatch(
+    '${ApiConfig.apiBase}/api/v1/auth/password',
+    {
+      'current_password': currentPasswordHash,
+      'new_password': newPasswordHash,
+    },
+  );
 }

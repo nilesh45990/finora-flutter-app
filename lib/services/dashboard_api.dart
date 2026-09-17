@@ -350,6 +350,10 @@ class TxnItem {
   final double amount;
   final String title;
   final String date;
+  final String sourceAccountName;
+  final String destinationName;
+  final String destinationType;
+  final String categoryName;
 
   const TxnItem({
     required this.id,
@@ -357,12 +361,21 @@ class TxnItem {
     required this.amount,
     required this.title,
     required this.date,
+    this.sourceAccountName = '',
+    this.destinationName = '',
+    this.destinationType = '',
+    this.categoryName = '',
   });
 
   factory TxnItem.fromJson(Map<String, dynamic> json) {
     final type = json['type']?.toString() ?? 'expense';
     final note = json['note']?.toString() ?? '';
-    final category = json['category']?.toString() ?? '';
+    final rawCategory = json['category'];
+    final category =
+        (json['category_name'] ??
+                (rawCategory is Map ? rawCategory['name'] : rawCategory) ??
+                '')
+            .toString();
     final label = type == 'income'
         ? 'Income'
         : type == 'expense'
@@ -372,8 +385,9 @@ class TxnItem {
     String dateStr = rawDate?.toString() ?? '';
     if (dateStr.isNotEmpty) {
       final ts = int.tryParse(dateStr);
-      if (ts != null)
+      if (ts != null) {
         dateStr = DateTime.fromMillisecondsSinceEpoch(ts).toIso8601String();
+      }
     }
     return TxnItem(
       id: '${json['id'] ?? ''}',
@@ -381,6 +395,12 @@ class TxnItem {
       amount: _num(json['amount']),
       title: note.isNotEmpty ? note : (category.isNotEmpty ? category : label),
       date: dateStr,
+      sourceAccountName: (json['source_account_name'] ?? json['account'] ?? '')
+          .toString(),
+      destinationName: (json['destination_name'] ?? json['to_account'] ?? '')
+          .toString(),
+      destinationType: (json['destination_type'] ?? '').toString(),
+      categoryName: category,
     );
   }
 }
@@ -423,23 +443,101 @@ class BillItem {
 class BudgetRow {
   final String id;
   final String name;
+  final String budgetType;
+  final String categoryId;
+  final String categoryName;
+  final String period;
   final double used;
   final double limit;
   final double progress;
   final double remaining;
+  final String startDate;
+  final String? endDate;
+  final List<int> alertThresholds;
+  final String notes;
+  final String status;
   final String icon;
   final String tone; // green | red | blue | orange
 
   const BudgetRow({
     required this.id,
     required this.name,
+    this.budgetType = 'expense',
+    this.categoryId = '',
+    this.categoryName = '',
+    this.period = 'monthly',
     required this.used,
     required this.limit,
     required this.progress,
     required this.remaining,
+    this.startDate = '',
+    this.endDate,
+    this.alertThresholds = const [],
+    this.notes = '',
+    this.status = 'active',
     required this.icon,
     required this.tone,
   });
+
+  factory BudgetRow.fromJson(Map<String, dynamic> json) {
+    final limit = _num(json['amount'] ?? json['limit']);
+    final used = _num(
+      json['spent_amount'] ??
+          json['spentAmount'] ??
+          json['spent'] ??
+          json['used'],
+    );
+    final progress = limit > 0
+        ? (used / limit * 100).clamp(0, 100).toDouble()
+        : 0.0;
+    final category = json['category'];
+    final categoryName =
+        (json['category_name'] ??
+                json['categoryName'] ??
+                (category is Map ? category['name'] : null) ??
+                '')
+            .toString();
+    final name = (json['name'] ?? categoryName).toString();
+    final rawThresholds = json['alert_thresholds'] ?? json['alertThresholds'];
+    final thresholds = rawThresholds is List
+        ? rawThresholds
+              .map(
+                (value) =>
+                    value is num ? value.toInt() : int.tryParse('$value'),
+              )
+              .whereType<int>()
+              .where((value) => value >= 0 && value <= 100)
+              .toSet()
+              .toList()
+        : <int>[];
+    thresholds.sort();
+
+    return BudgetRow(
+      id: '${json['id'] ?? json['budget_id'] ?? ''}',
+      name: name,
+      budgetType: (json['budget_type'] ?? json['budgetType'] ?? 'expense')
+          .toString(),
+      categoryId:
+          '${json['category_id'] ?? json['categoryId'] ?? (category is Map ? category['id'] : '')}',
+      categoryName: categoryName,
+      period: (json['period'] ?? 'monthly').toString(),
+      used: used,
+      limit: limit,
+      progress: progress,
+      remaining: _num(
+        json['remaining_amount'] ?? json['remainingAmount'] ?? limit - used,
+      ),
+      startDate: (json['start_date'] ?? json['startDate'] ?? '').toString(),
+      endDate: (json['end_date'] ?? json['endDate'])?.toString(),
+      alertThresholds: thresholds,
+      notes: (json['notes'] ?? '').toString(),
+      status: (json['status'] ?? 'active').toString(),
+      icon: categoryName.isNotEmpty
+          ? categoryName.substring(0, 1).toUpperCase()
+          : (name.isNotEmpty ? name.substring(0, 1).toUpperCase() : '•'),
+      tone: _budgetToneForProgress(progress),
+    );
+  }
 }
 
 class GoalRow {
@@ -508,16 +606,18 @@ Future<({List<TxnItem> items, int total})> fetchTransactions({
   String? destination,
   String? search,
 }) async {
-  return _fetchTransactions(period,
-      limit: limit,
-      offset: offset,
-      type: type,
-      category: category,
-      account: account,
-      fromAccount: fromAccount,
-      destinationType: destinationType,
-      destination: destination,
-      search: search);
+  return _fetchTransactions(
+    period,
+    limit: limit,
+    offset: offset,
+    type: type,
+    category: category,
+    account: account,
+    fromAccount: fromAccount,
+    destinationType: destinationType,
+    destination: destination,
+    search: search,
+  );
 }
 
 Future<({List<TxnItem> items, int total})> _fetchTransactions(
@@ -539,15 +639,16 @@ Future<({List<TxnItem> items, int total})> _fetchTransactions(
     if (type != null && type != 'all') 'type': type,
     if (category != null && category.isNotEmpty) 'category': category,
     if (account != null && account.isNotEmpty) 'from_account_id': account,
-    if (fromAccount != null && fromAccount.isNotEmpty) 'from_account_id': fromAccount,
-    if (destinationType != null && destinationType.isNotEmpty) 'destination_type': destinationType,
-    if (destination != null && destination.isNotEmpty) 'destination_id': destination,
+    if (fromAccount != null && fromAccount.isNotEmpty)
+      'from_account_id': fromAccount,
+    if (destinationType != null && destinationType.isNotEmpty)
+      'destination_type': destinationType,
+    if (destination != null && destination.isNotEmpty)
+      'destination_id': destination,
     if (search != null && search.trim().isNotEmpty) 'search': search.trim(),
   };
   final query = Uri(queryParameters: params).query;
-  final body = await apiGet(
-    '${ApiConfig.apiBase}/api/v1/transactions?$query',
-  );
+  final body = await apiGet('${ApiConfig.apiBase}/api/v1/transactions?$query');
   final items = _asList(_unwrap(body));
   int total = items.length;
   if (body is Map<String, dynamic>) {
@@ -633,10 +734,12 @@ class CategoryOption {
   final int id;
   final String name;
   final String type;
+  final String? icon;
   const CategoryOption({
     required this.id,
     required this.name,
     required this.type,
+    this.icon,
   });
   factory CategoryOption.fromJson(Map<String, dynamic> json) => CategoryOption(
     id: json['id'] is num
@@ -644,6 +747,7 @@ class CategoryOption {
         : int.tryParse('${json['id'] ?? 0}') ?? 0,
     name: json['name']?.toString() ?? '',
     type: json['type']?.toString() ?? 'expense',
+    icon: json['icon']?.toString(),
   );
 }
 
@@ -653,12 +757,14 @@ class AccountOption {
   final String type;
   final double balance;
   final bool isDefault;
+  final String? icon;
   const AccountOption({
     required this.id,
     required this.name,
     required this.type,
     required this.balance,
     required this.isDefault,
+    this.icon,
   });
   factory AccountOption.fromJson(Map<String, dynamic> json) => AccountOption(
     id: json['id'] is num
@@ -668,6 +774,7 @@ class AccountOption {
     type: json['type']?.toString() ?? 'bank',
     balance: _num(json['balance']),
     isDefault: json['is_default'] == true || json['is_default'] == 1,
+    icon: json['icon']?.toString(),
   );
 }
 
@@ -721,8 +828,8 @@ Future<List<GoalOption>> fetchGoalOptions() async {
   final list = data is List ? data : _asList(data);
   return list
       .whereType<Map<String, dynamic>>()
-       .map(GoalOption.fromJson)
-       .toList();
+      .map(GoalOption.fromJson)
+      .toList();
 }
 
 class LiabilityOption {
@@ -783,8 +890,9 @@ Future<TransactionDetail> createTransactionApi({
   if (sourceAccountId != null) body['source_account_id'] = sourceAccountId;
   if (destinationId != null) body['destination_id'] = destinationId;
   if (destinationType != null) body['destination_type'] = destinationType;
-  if (description != null && description.isNotEmpty)
+  if (description != null && description.isNotEmpty) {
     body['description'] = description;
+  }
   if (paymentMethodId != null) body['payment_method_id'] = paymentMethodId;
   final resp = await apiPost('${ApiConfig.apiBase}/api/v1/transactions', body);
   final data = _unwrap(resp);
@@ -851,23 +959,25 @@ Future<CategoryData> fetchExpenseCategories({
                 'Category ${i + 1}')
             .toString();
     if (name.trim().isEmpty) continue;
-final amount = _num(item['amount'] ?? item['total'] ?? item['value'] ?? item['expense']);
-      final pct = _num(item['percentage'] ?? item['percent'] ?? item['share']);
-     normalized.add(
-       CategoryItem(
-         id: (item['id'] ?? name).toString(),
-         name: name,
-         amount: amount,
-         percentage: pct,
-         colorValue: _parseColor(
-           item['color_code']?.toString(),
-           defaultCategoryColors[i % defaultCategoryColors.length],
-         ),
-         icon: item['icon']?.toString(),
-       ),
-     );
+    final amount = _num(
+      item['amount'] ?? item['total'] ?? item['value'] ?? item['expense'],
+    );
+    final pct = _num(item['percentage'] ?? item['percent'] ?? item['share']);
+    normalized.add(
+      CategoryItem(
+        id: (item['id'] ?? name).toString(),
+        name: name,
+        amount: amount,
+        percentage: pct,
+        colorValue: _parseColor(
+          item['color_code']?.toString(),
+          defaultCategoryColors[i % defaultCategoryColors.length],
+        ),
+        icon: item['icon']?.toString(),
+      ),
+    );
   }
-normalized.sort((a, b) => b.amount.compareTo(a.amount));
+  normalized.sort((a, b) => b.amount.compareTo(a.amount));
   final total = _num(map['total'] ?? map['amount']) > 0
       ? _num(map['total'] ?? map['amount'])
       : normalized.fold<double>(0, (sum, e) => sum + e.amount);
@@ -902,47 +1012,126 @@ Future<List<BillItem>> fetchUpcomingBills() async {
       .toList();
 }
 
-const List<String> _budgetTones = ['green', 'red', 'blue', 'orange'];
+String _budgetToneForProgress(double progress) {
+  if (progress >= 100) return 'red';
+  if (progress >= 80) return 'orange';
+  if (progress >= 50) return 'blue';
+  return 'green';
+}
+
+class BudgetPageResult {
+  final List<BudgetRow> items;
+  final int total;
+
+  const BudgetPageResult({required this.items, required this.total});
+}
+
+Future<BudgetPageResult> fetchBudgetPage({
+  required PeriodSelection period,
+  int limit = 20,
+  int offset = 0,
+  String? search,
+  String? categoryId,
+  String? budgetPeriod,
+  String? status,
+}) async {
+  final params = <String, String>{
+    ...period.toQuery(),
+    'limit': '$limit',
+    'offset': '$offset',
+    if (search != null && search.trim().isNotEmpty) 'search': search.trim(),
+    if (categoryId != null && categoryId.isNotEmpty) 'category_id': categoryId,
+    if (budgetPeriod != null && budgetPeriod != 'all') 'period': budgetPeriod,
+    if (status != null && status != 'all') 'status': status,
+  };
+  final body = await apiGet(
+    '${ApiConfig.apiBase}/api/v1/budgets?${Uri(queryParameters: params).query}',
+  );
+  final items = _asList(_unwrap(body))
+      .whereType<Map<String, dynamic>>()
+      .map(BudgetRow.fromJson)
+      .toList();
+  var total = items.length;
+  if (body is Map<String, dynamic>) {
+    final pagination = body['pagination'] ?? body['meta'];
+    if (pagination is Map) {
+      final value = pagination['total'] ?? pagination['count'];
+      total = value is num ? value.toInt() : int.tryParse('$value') ?? total;
+    }
+  }
+  return BudgetPageResult(items: items, total: total);
+}
 
 Future<List<BudgetRow>> fetchBudgets({required PeriodSelection period}) async {
-  final body = await apiGet(
-    '${ApiConfig.apiBase}/api/v1/budgets?${_pq(period)}&limit=4&status=active',
+  final result = await fetchBudgetPage(
+    period: period,
+    limit: 4,
+    status: 'active',
   );
-  final raw = _asList(_unwrap(body)).take(4).toList();
-  final rows = <BudgetRow>[];
-  for (var i = 0; i < raw.length; i++) {
-    final b = raw[i];
-    if (b is! Map<String, dynamic>) continue;
-    final used = _num(b['spent_amount'] ?? b['spent'] ?? b['used']);
-    final limit = _num(b['amount'] ?? b['limit']);
-    final progress = limit > 0
-        ? (used / limit * 100).clamp(0, 100).toDouble()
-        : 0.0;
-    final name = (b['name'] ?? b['category_name'] ?? 'Budget ${i + 1}')
-        .toString();
-    String icon = '•';
-    final cat = b['category'];
-    if (cat is Map && cat['name']?.toString().isNotEmpty == true) {
-      icon = cat['name'].toString()[0];
-    } else if (name.isNotEmpty) {
-      icon = name[0];
-    }
-    rows.add(
-      BudgetRow(
-        id: '${b['id'] ?? i}',
-        name: name,
-        used: used,
-        limit: limit,
-        progress: progress,
-        remaining: _num(
-          b['remaining_amount'] ?? (limit - used).clamp(0, double.infinity),
-        ),
-        icon: icon,
-        tone: _budgetTones[i % _budgetTones.length],
-      ),
-    );
-  }
-  return rows;
+  return result.items;
+}
+
+Future<BudgetRow> createBudget({
+  required String name,
+  required double amount,
+  required String categoryId,
+  required String period,
+  required String budgetType,
+  required String startDate,
+  String? endDate,
+  List<int> alertThresholds = const [80, 100],
+  String? notes,
+  String status = 'active',
+}) async {
+  final body = await apiPost('${ApiConfig.apiBase}/api/v1/budgets', {
+    'name': name,
+    'amount': amount,
+    'category_id': categoryId,
+    'period': period,
+    'budget_type': budgetType,
+    'start_date': startDate,
+    'end_date': endDate,
+    'alert_thresholds': alertThresholds,
+    'notes': notes,
+    'status': status,
+  });
+  final data = _unwrap(body);
+  if (data is Map<String, dynamic>) return BudgetRow.fromJson(data);
+  throw ApiException('Invalid budget response', 200);
+}
+
+Future<BudgetRow> updateBudget({
+  required String id,
+  required String name,
+  required double amount,
+  required String categoryId,
+  required String period,
+  required String budgetType,
+  required String startDate,
+  String? endDate,
+  List<int> alertThresholds = const [80, 100],
+  String? notes,
+  String status = 'active',
+}) async {
+  final body = await apiPatch('${ApiConfig.apiBase}/api/v1/budgets/$id', {
+    'name': name,
+    'amount': amount,
+    'category_id': categoryId,
+    'period': period,
+    'budget_type': budgetType,
+    'start_date': startDate,
+    'end_date': endDate,
+    'alert_thresholds': alertThresholds,
+    'notes': notes,
+    'status': status,
+  });
+  final data = _unwrap(body);
+  if (data is Map<String, dynamic>) return BudgetRow.fromJson(data);
+  throw ApiException('Invalid budget response', 200);
+}
+
+Future<void> deleteBudget(String id) async {
+  await apiDelete('${ApiConfig.apiBase}/api/v1/budgets/$id');
 }
 
 Future<List<GoalRow>> fetchGoals() async {

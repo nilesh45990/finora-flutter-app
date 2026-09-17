@@ -1,6 +1,73 @@
 import '../constants/api.dart';
 import 'auth_api.dart';
 
+/// Port of finora-web/src/api/notifications.ts.
+
+const List<String> notificationTypes = [
+  'budget_warning',
+  'goal_reminder',
+  'savings_milestone',
+  'salary_received',
+  'upcoming_bills',
+  'spending_spike',
+  'cash_flow_warning',
+  'review_available',
+];
+
+const Map<String, String> notificationLabels = {
+  'budget_warning': 'Budget warnings',
+  'goal_reminder': 'Goal reminders',
+  'savings_milestone': 'Savings milestones',
+  'salary_received': 'Salary received',
+  'upcoming_bills': 'Upcoming bills',
+  'spending_spike': 'Spending spikes',
+  'cash_flow_warning': 'Cash flow warnings',
+  'review_available': 'Financial reviews',
+};
+
+class NotificationPreferences {
+  final Map<String, bool> categories;
+
+  const NotificationPreferences({required this.categories});
+
+  factory NotificationPreferences.fromJson(Map<String, dynamic> json) {
+    final rawCategories = json['categories'] is Map<String, dynamic>
+        ? json['categories'] as Map<String, dynamic>
+        : json;
+    return NotificationPreferences(
+      categories: {
+        for (final type in notificationTypes)
+          type: rawCategories[type] == true,
+      },
+    );
+  }
+}
+
+Future<NotificationPreferences> getNotificationPreferences() async {
+  final body = await apiGet(
+    '${ApiConfig.apiBase}/api/v1/notification-preferences',
+  );
+  final data = body is Map<String, dynamic> ? body['data'] ?? body : body;
+  if (data is! Map<String, dynamic>) {
+    throw ApiException('Could not load notification preferences', 0);
+  }
+  return NotificationPreferences.fromJson(data);
+}
+
+Future<NotificationPreferences> updateNotificationPreferences(
+  Map<String, bool> categories,
+) async {
+  final body = await apiPatch(
+    '${ApiConfig.apiBase}/api/v1/notification-preferences',
+    {'categories': categories},
+  );
+  final data = body is Map<String, dynamic> ? body['data'] ?? body : body;
+  if (data is! Map<String, dynamic>) {
+    throw ApiException('Could not update notification preferences', 0);
+  }
+  return NotificationPreferences.fromJson(data);
+}
+
 /// Port of finora-web/src/api/notifications.ts (feed subset used by Header).
 
 class NotificationItem {

@@ -21,13 +21,13 @@ class HomeDashboard extends StatelessWidget {
   final double? healthScore;
   final bool healthLoading;
   final bool insightsLoading;
-  final bool showBalance;
+  final bool showSavings;
   final String previousLabel;
   final String? summaryError;
   final String? categoriesError;
   final String? insightsError;
   final Future<void> Function() onRefresh;
-  final VoidCallback onToggleBalance;
+  final VoidCallback onToggleSavings;
   final VoidCallback onHealth;
   final void Function(String id, String title) onNavigate;
 
@@ -40,10 +40,10 @@ class HomeDashboard extends StatelessWidget {
     required this.healthScore,
     required this.healthLoading,
     required this.insightsLoading,
-    required this.showBalance,
+    required this.showSavings,
     required this.previousLabel,
     required this.onRefresh,
-    required this.onToggleBalance,
+    required this.onToggleSavings,
     required this.onHealth,
     required this.onNavigate,
     this.summaryError,
@@ -71,24 +71,25 @@ class HomeDashboard extends StatelessWidget {
             ),
             const SizedBox(height: 12),
           ],
-          _balanceCard(),
+          _savingsCard(),
           const SizedBox(height: 14),
           LayoutBuilder(
             builder: (context, constraints) {
               final tiles = [
                 _stat(
-                  'Income',
-                  summary?.totalIncome.value,
-                  Icons.arrow_upward_rounded,
-                  AppColors.successInk,
-                  AppColors.successSoft,
+                  label: 'Income',
+                  metric: summary?.totalIncome,
+                  icon: Icons.arrow_upward_rounded,
+                  color: AppColors.successInk,
+                  soft: AppColors.successSoft,
                 ),
                 _stat(
-                  'Spent',
-                  summary?.totalExpenses.value,
-                  Icons.arrow_downward_rounded,
-                  AppColors.dangerInk,
-                  AppColors.dangerSoft,
+                  label: 'Spent',
+                  metric: summary?.totalExpenses,
+                  icon: Icons.arrow_downward_rounded,
+                  color: AppColors.dangerInk,
+                  soft: AppColors.dangerSoft,
+                  lowerIsBetter: true,
                 ),
               ];
               if (constraints.maxWidth < 300 ||
@@ -170,9 +171,11 @@ class HomeDashboard extends StatelessWidget {
     );
   }
 
-  Widget _balanceCard() {
-    final change = summary?.totalBalance.changePercent;
+  Widget _savingsCard() {
+    final change = summary?.totalSavings.changePercent;
+    final savingsRate = summary?.savingsRate.value;
     final decreased = change != null && change < 0;
+    final negativeRate = savingsRate != null && savingsRate < 0;
     final changeColor = decreased
         ? AppColors.balanceNegative
         : AppColors.balancePositive;
@@ -201,9 +204,9 @@ class HomeDashboard extends StatelessWidget {
             ),
           ),
           child: CustomPaint(
-            painter: const _BalanceWaves(),
+            painter: const _SavingsWaves(),
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 10, 16, 22),
+              padding: const EdgeInsets.fromLTRB(20, 12, 16, 20),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -211,16 +214,22 @@ class HomeDashboard extends StatelessWidget {
                     children: [
                       Expanded(
                         child: Text(
-                          'Total balance',
-                          style: _text(15, color: Colors.white),
+                          'Net savings this period',
+                          style: _text(
+                            14,
+                            weight: FontWeight.w600,
+                            color: Colors.white,
+                          ),
                         ),
                       ),
                       IconButton(
-                        onPressed: onToggleBalance,
-                        tooltip: showBalance ? 'Hide balance' : 'Show balance',
+                        onPressed: onToggleSavings,
+                        tooltip: showSavings
+                            ? 'Hide net savings'
+                            : 'Show net savings',
                         color: Colors.white,
                         icon: Icon(
-                          showBalance
+                          showSavings
                               ? Icons.visibility_outlined
                               : Icons.visibility_off_outlined,
                         ),
@@ -228,8 +237,8 @@ class HomeDashboard extends StatelessWidget {
                     ],
                   ),
                   Text(
-                    showBalance
-                        ? formatCurrency(summary?.totalBalance.value)
+                    showSavings
+                        ? formatCurrency(summary?.totalSavings.value)
                         : '••••••',
                     style: _text(
                       34,
@@ -237,32 +246,93 @@ class HomeDashboard extends StatelessWidget {
                       color: Colors.white,
                     ).copyWith(letterSpacing: -1, height: 1.2),
                   ),
-                  const SizedBox(height: 14),
-                  Wrap(
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 6,
-                    runSpacing: 4,
-                    children: [
-                      Icon(
-                        decreased
-                            ? Icons.trending_down_rounded
-                            : Icons.trending_up_rounded,
-                        color: changeColor,
-                        size: 20,
+                  const SizedBox(height: 18),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: .12),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: .14),
                       ),
-                      Text(
-                        formatSignedPercent(change),
-                        style: _text(
-                          13,
-                          weight: FontWeight.w700,
-                          color: changeColor,
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Savings rate',
+                                style: _text(
+                                  11,
+                                  color: Colors.white.withValues(alpha: .78),
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                formatPercent(savingsRate),
+                                style: _text(
+                                  20,
+                                  weight: FontWeight.w800,
+                                  color: negativeRate
+                                      ? AppColors.balanceNegative
+                                      : AppColors.balancePositive,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                      Text(
-                        'vs $previousLabel',
-                        style: _text(12, color: Colors.white),
-                      ),
-                    ],
+                        Container(
+                          width: 1,
+                          height: 38,
+                          color: Colors.white.withValues(alpha: .18),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Icon(
+                                    decreased
+                                        ? Icons.trending_down_rounded
+                                        : Icons.trending_up_rounded,
+                                    color: changeColor,
+                                    size: 18,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Flexible(
+                                    child: Text(
+                                      formatSignedPercent(change),
+                                      style: _text(
+                                        12,
+                                        weight: FontWeight.w700,
+                                        color: changeColor,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                'vs $previousLabel',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: _text(
+                                  10,
+                                  color: Colors.white.withValues(alpha: .78),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),
@@ -273,71 +343,111 @@ class HomeDashboard extends StatelessWidget {
     );
   }
 
-  Widget _stat(
-    String label,
-    double? amount,
-    IconData icon,
-    Color color,
-    Color soft,
-  ) {
+  Widget _stat({
+    required String label,
+    required DashboardMetric? metric,
+    required IconData icon,
+    required Color color,
+    required Color soft,
+    bool lowerIsBetter = false,
+  }) {
+    final change = metric?.changePercent;
+    final hasChange = change != null && !change.isNaN;
+    final favorable = hasChange && (lowerIsBetter ? change <= 0 : change >= 0);
+    final changeColor = !hasChange
+        ? AppColors.bodyText
+        : favorable
+        ? AppColors.successInk
+        : AppColors.dangerInk;
+    final changeBackground = !hasChange
+        ? AppColors.line
+        : favorable
+        ? AppColors.successSoft
+        : AppColors.dangerSoft;
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: soft,
+        color: Colors.white,
         borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: color.withValues(alpha: .12)),
       ),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final amountStyle = _text(16, weight: FontWeight.w800, color: color);
-          final amountText = formatCurrency(amount);
-          final measure = TextPainter(
-            text: TextSpan(text: amountText, style: amountStyle),
-            textDirection: Directionality.of(context),
-            textScaler: MediaQuery.textScalerOf(context),
-            maxLines: 1,
-          )..layout();
-          const iconAndGapWidth = 48.0;
-          final stackAmount =
-              measure.width + iconAndGapWidth > constraints.maxWidth;
-          measure.dispose();
-          final symbol = CircleAvatar(
-            radius: 18,
-            backgroundColor: color,
-            child: Icon(icon, color: Colors.white, size: 22),
-          );
-          final copy = Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
             children: [
-              Text(label, style: _text(12)),
-              const SizedBox(height: 4),
-              Text(amountText, style: amountStyle),
+              Container(
+                width: 34,
+                height: 34,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(color: soft, shape: BoxShape.circle),
+                child: Icon(icon, color: color, size: 20),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  label,
+                  style: _text(
+                    12,
+                    weight: FontWeight.w600,
+                    color: AppColors.bodyText,
+                  ),
+                ),
+              ),
             ],
-          );
-          // Preserve complete currency values on small phones and large font sizes.
-          if (stackAmount) {
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+          ),
+          const SizedBox(height: 12),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              formatCurrency(metric?.value),
+              style: _text(20, weight: FontWeight.w800, color: color),
+            ),
+          ),
+          const SizedBox(height: 14),
+          const Divider(height: 1, color: AppColors.line),
+          const SizedBox(height: 11),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    symbol,
-                    const SizedBox(width: 8),
-                    Expanded(child: Text(label, style: _text(12))),
+                    Text(
+                      'vs $previousLabel',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: _text(9.5, color: AppColors.bodyText),
+                    ),
+                    const SizedBox(height: 3),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        formatCurrency(metric?.previousValue),
+                        style: _text(11, weight: FontWeight.w600),
+                      ),
+                    ),
                   ],
                 ),
-                const SizedBox(height: 10),
-                Text(amountText, style: amountStyle),
-              ],
-            );
-          }
-          return Row(
-            children: [
-              symbol,
-              const SizedBox(width: 12),
-              Expanded(child: copy),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+                decoration: BoxDecoration(
+                  color: changeBackground,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  formatSignedPercent(metric?.changePercent),
+                  style: _text(10, weight: FontWeight.w700, color: changeColor),
+                ),
+              ),
             ],
-          );
-        },
+          ),
+        ],
       ),
     );
   }
@@ -741,8 +851,8 @@ class _SectionMessage extends StatelessWidget {
   );
 }
 
-class _BalanceWaves extends CustomPainter {
-  const _BalanceWaves();
+class _SavingsWaves extends CustomPainter {
+  const _SavingsWaves();
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -782,5 +892,5 @@ class _BalanceWaves extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _BalanceWaves oldDelegate) => false;
+  bool shouldRepaint(covariant _SavingsWaves oldDelegate) => false;
 }

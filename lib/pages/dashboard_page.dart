@@ -64,7 +64,7 @@ class _DashboardPageState extends State<DashboardPage> {
   String? _loadedPeriodKey;
 
   bool _alive = true;
-  bool _showBalance = true;
+  bool _showSavings = true;
 
   @override
   void initState() {
@@ -297,6 +297,10 @@ class _DashboardPageState extends State<DashboardPage> {
     }
     if (id == 'transactions') {
       Navigator.of(context).pushNamed('/transactions');
+      return;
+    }
+    if (id == 'budget') {
+      Navigator.of(context).pushNamed('/budget');
       return;
     }
     Navigator.of(context).push(
@@ -648,13 +652,13 @@ class _DashboardPageState extends State<DashboardPage> {
     healthScore: _healthValue,
     healthLoading: _healthLoading,
     insightsLoading: _loadedPeriodKey == null,
-    showBalance: _showBalance,
+    showSavings: _showSavings,
     previousLabel: _previousLabel,
     summaryError: _summaryError,
     categoriesError: _categoriesError,
     insightsError: _insightsError,
     onRefresh: _load,
-    onToggleBalance: () => setState(() => _showBalance = !_showBalance),
+    onToggleSavings: () => setState(() => _showSavings = !_showSavings),
     onHealth: _showHealthDetails,
     onNavigate: _goPlaceholder,
   );
@@ -1388,14 +1392,14 @@ class _DashboardPageState extends State<DashboardPage> {
                       padding: const EdgeInsets.symmetric(vertical: 7),
                       child: Column(
                         children: [
-Row(
-                             children: [
-                               Icon(
-                                 categoryIcon(item.icon),
-                                 size: 16,
-                                 color: Color(item.colorValue),
-                               ),
-                               const SizedBox(width: 8),
+                          Row(
+                            children: [
+                              Icon(
+                                categoryIcon(item.icon),
+                                size: 16,
+                                color: Color(item.colorValue),
+                              ),
+                              const SizedBox(width: 8),
                               Expanded(
                                 child: Text(
                                   item.name,

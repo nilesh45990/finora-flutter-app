@@ -8,6 +8,7 @@ import '../services/auth_api.dart';
 import '../services/notifications_api.dart';
 import '../state/period.dart';
 import '../theme/app_colors.dart';
+import '../utils/navigation.dart';
 
 /// App shell port of finora-web `Layout` + `Sidebar` + `Header`.
 ///
@@ -98,6 +99,7 @@ class AppShell extends StatefulWidget {
   final String sub;
   final String selectedId;
   final Widget body;
+  final Color? backgroundColor;
   final Future<void> Function(String id)? onNavigate;
 
   const AppShell({
@@ -106,6 +108,7 @@ class AppShell extends StatefulWidget {
     required this.sub,
     required this.selectedId,
     required this.body,
+    this.backgroundColor,
     this.onNavigate,
   });
 
@@ -152,6 +155,18 @@ class _AppShellState extends State<AppShell> {
       Navigator.of(context).pushNamed('/transactions');
       return;
     }
+    if (id == 'accounts') {
+      Navigator.of(context).pushNamed('/accounts');
+      return;
+    }
+    if (id == 'budget') {
+      Navigator.of(context).pushNamed('/budget');
+      return;
+    }
+    if (id == 'settings') {
+      Navigator.of(context).pushNamed('/settings');
+      return;
+    }
     final dest = appDestinations.where((d) => d.id == id).firstOrNull;
     Navigator.of(context).push(
       MaterialPageRoute(
@@ -160,6 +175,8 @@ class _AppShellState extends State<AppShell> {
       ),
     );
   }
+
+  void _goBack() => goBackOrTo(context, '/dashboard');
 
   Future<void> _signOut() async {
     await clearAuth();
@@ -317,6 +334,8 @@ class _AppShellState extends State<AppShell> {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
+        final shellBackground =
+            widget.backgroundColor ?? AppColors.shellBackground;
         final isDesktop = constraints.maxWidth > 880;
         final sidebarWidth = constraints.maxWidth > 1024 ? 240.0 : 220.0;
         final pagePadding = constraints.maxWidth > 1024
@@ -346,6 +365,7 @@ class _AppShellState extends State<AppShell> {
                 unreadCount: _unreadCount,
                 onBell: _showNotifications,
                 onAvatar: _showAvatarMenu,
+                onBack: _goBack,
               ),
               Expanded(child: widget.body),
             ],
@@ -354,7 +374,7 @@ class _AppShellState extends State<AppShell> {
 
         if (isDesktop) {
           return Scaffold(
-            backgroundColor: AppColors.shellBackground,
+            backgroundColor: shellBackground,
             body: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -383,7 +403,7 @@ class _AppShellState extends State<AppShell> {
             systemNavigationBarIconBrightness: Brightness.dark,
           ),
           child: Scaffold(
-            backgroundColor: AppColors.shellBackground,
+            backgroundColor: shellBackground,
             drawer: Drawer(
               width: 280,
               shape: const RoundedRectangleBorder(),
@@ -733,6 +753,7 @@ class _TopBar extends StatelessWidget {
   final int unreadCount;
   final VoidCallback onBell;
   final VoidCallback onAvatar;
+  final VoidCallback onBack;
 
   const _TopBar({
     required this.isHome,
@@ -743,6 +764,7 @@ class _TopBar extends StatelessWidget {
     required this.unreadCount,
     required this.onBell,
     required this.onAvatar,
+    required this.onBack,
   });
 
   @override
@@ -765,6 +787,14 @@ class _TopBar extends StatelessWidget {
               children: [
                 Row(
                   children: [
+                    if (!isHome) ...[
+                      _ToolButton(
+                        icon: Icons.arrow_back_rounded,
+                        tooltip: 'Back',
+                        onTap: onBack,
+                      ),
+                      const SizedBox(width: 8),
+                    ],
                     Expanded(
                       child: Text(
                         isHome
@@ -799,6 +829,14 @@ class _TopBar extends StatelessWidget {
             children: [
               Row(
                 children: [
+                  if (!isHome) ...[
+                    _ToolButton(
+                      icon: Icons.arrow_back_rounded,
+                      tooltip: 'Back',
+                      onTap: onBack,
+                    ),
+                    const SizedBox(width: 12),
+                  ],
                   if (showMenuButton) ...[
                     _ToolButton(
                       icon: Icons.menu,
@@ -895,8 +933,15 @@ class _MobileBottomBar extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: const BoxDecoration(
-        color: Colors.white,
+        color: Color(0xF7FFFFFF),
         border: Border(top: BorderSide(color: AppColors.line, width: 0.5)),
+        boxShadow: [
+          BoxShadow(
+            color: Color(0x10211D35),
+            blurRadius: 20,
+            offset: Offset(0, -5),
+          ),
+        ],
       ),
       child: SafeArea(
         top: false,
@@ -947,13 +992,13 @@ class _MobileBottomBar extends StatelessWidget {
                 height: 48,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: prominent
-                      ? AppColors.primary
-                      : active
-                      ? AppColors.primarySoft
+                  color: active
+                      ? prominent
+                            ? AppColors.primary
+                            : AppColors.primarySoft
                       : Colors.transparent,
                   shape: BoxShape.circle,
-                  boxShadow: prominent
+                  boxShadow: active
                       ? [
                           BoxShadow(
                             color: AppColors.primary.withValues(alpha: .22),
@@ -966,10 +1011,10 @@ class _MobileBottomBar extends StatelessWidget {
                 child: Icon(
                   icon,
                   size: prominent ? 25 : 24,
-                  color: prominent
-                      ? Colors.white
-                      : active
-                      ? AppColors.primary
+                  color: active
+                      ? prominent
+                            ? Colors.white
+                            : AppColors.primary
                       : AppColors.muted,
                 ),
               ),
@@ -978,12 +1023,8 @@ class _MobileBottomBar extends StatelessWidget {
                 label,
                 style: GoogleFonts.inter(
                   fontSize: 10,
-                  fontWeight: active || prominent
-                      ? FontWeight.w700
-                      : FontWeight.w500,
-                  color: active || prominent
-                      ? AppColors.primary
-                      : AppColors.muted,
+                  fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                  color: active ? AppColors.primary : AppColors.muted,
                 ),
               ),
             ],
@@ -1124,70 +1165,195 @@ class _BellButton extends StatelessWidget {
   }
 }
 
-/// Period pill (mirrors `.pill-calendar` + PeriodPicker in web).
+/// Global reporting-period control.
+///
+/// Month selections can be moved one month at a time. Tapping the label opens
+/// the full picker for presets, an exact month, or a custom date range.
 class _PeriodPill extends StatelessWidget {
   final bool compact;
   const _PeriodPill({this.compact = false});
+
+  static final DateTime _firstMonth = DateTime(2000);
+
+  Future<void> _openPicker(BuildContext context) {
+    if (compact) {
+      return showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        showDragHandle: true,
+        backgroundColor: Colors.white,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        builder: (_) => const SafeArea(
+          top: false,
+          child: SingleChildScrollView(child: _PeriodPickerDialog()),
+        ),
+      );
+    }
+
+    return showDialog<void>(
+      context: context,
+      builder: (_) => Dialog(
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.all(Radius.circular(14)),
+        ),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 360),
+          child: const SingleChildScrollView(child: _PeriodPickerDialog()),
+        ),
+      ),
+    );
+  }
+
+  DateTime? _selectedMonth(PeriodSelection period) {
+    if (period.mode != PeriodMode.month || !period.isValid) return null;
+    return DateTime.tryParse('${period.month}-01T00:00:00');
+  }
+
+  bool _canGoBack(PeriodSelection period) {
+    final selected = _selectedMonth(period);
+    return selected != null && selected.isAfter(_firstMonth);
+  }
+
+  bool _canGoForward(PeriodSelection period) {
+    final selected = _selectedMonth(period);
+    if (selected == null) return false;
+    final now = DateTime.now();
+    return selected.isBefore(DateTime(now.year, now.month));
+  }
+
+  void _moveMonth(PeriodSelection period, int offset) {
+    final selected = _selectedMonth(period);
+    if (selected == null) return;
+    final next = DateTime(selected.year, selected.month + offset);
+    final token = '${next.year}-${next.month.toString().padLeft(2, '0')}';
+    periodStore.setPeriod(PeriodSelection.month(token));
+  }
 
   @override
   Widget build(BuildContext context) {
     return ValueListenableBuilder<PeriodSelection>(
       valueListenable: periodStore,
-      builder: (context, period, _) => InkWell(
-        onTap: () => showDialog(
-          context: context,
-          builder: (_) => Dialog(
-            shape: const RoundedRectangleBorder(
-              borderRadius: BorderRadius.all(Radius.circular(14)),
-            ),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 360),
-              child: const SingleChildScrollView(child: _PeriodPickerDialog()),
-            ),
+      builder: (context, period, _) {
+        final isMonth = period.mode == PeriodMode.month && period.isValid;
+        final label = isMonth
+            ? DateFormat('MMMM y').format(_selectedMonth(period)!)
+            : period.label;
+        final canGoBack = _canGoBack(period);
+        final canGoForward = _canGoForward(period);
+
+        return Container(
+          constraints: BoxConstraints(
+            minHeight: 48,
+            minWidth: compact ? 218 : 210,
           ),
-        ),
-        borderRadius: BorderRadius.circular(10),
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 48),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
-            color: compact
-                ? AppColors.primary.withValues(alpha: .07)
-                : Colors.white,
-            borderRadius: BorderRadius.circular(compact ? 24 : 10),
-            border: Border.all(color: AppColors.line),
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppColors.primary.withValues(alpha: .18)),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x0F171529),
+                blurRadius: 12,
+                offset: Offset(0, 4),
+              ),
+            ],
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(
-                Icons.calendar_today_outlined,
-                size: 14,
-                color: Color(0xFF3D4154),
-              ),
-              const SizedBox(width: 8),
+              if (isMonth)
+                _MonthStepButton(
+                  icon: Icons.chevron_left_rounded,
+                  tooltip: 'Previous month',
+                  onTap: canGoBack ? () => _moveMonth(period, -1) : null,
+                ),
               Flexible(
-                child: Text(
-                  compact && period.mode == PeriodMode.month && period.isValid
-                      ? DateFormat('MMMM y')
-                            .format(DateTime.parse('${period.month}-01'))
-                      : period.label,
-                  overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.inter(
-                    fontSize: 13,
-                    color: const Color(0xFF3D4154),
+                child: InkWell(
+                  onTap: () => _openPicker(context),
+                  borderRadius: BorderRadius.circular(10),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 46),
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: isMonth ? 6 : 14,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          if (!isMonth) ...[
+                            const Icon(
+                              Icons.calendar_today_outlined,
+                              size: 16,
+                              color: AppColors.primary,
+                            ),
+                            const SizedBox(width: 8),
+                          ],
+                          Flexible(
+                            child: Text(
+                              label,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.center,
+                              style: GoogleFonts.inter(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.ink,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          const Icon(
+                            Icons.keyboard_arrow_down_rounded,
+                            size: 18,
+                            color: AppColors.muted,
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ),
-              const SizedBox(width: 8),
-              const Icon(
-                Icons.keyboard_arrow_down,
-                size: 14,
-                color: Color(0xFF3D4154),
-              ),
+              if (isMonth)
+                _MonthStepButton(
+                  icon: Icons.chevron_right_rounded,
+                  tooltip: 'Next month',
+                  onTap: canGoForward ? () => _moveMonth(period, 1) : null,
+                ),
             ],
           ),
-        ),
+        );
+      },
+    );
+  }
+}
+
+class _MonthStepButton extends StatelessWidget {
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback? onTap;
+
+  const _MonthStepButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      onPressed: onTap,
+      tooltip: tooltip,
+      constraints: const BoxConstraints.tightFor(width: 44, height: 46),
+      padding: EdgeInsets.zero,
+      splashRadius: 20,
+      icon: Icon(
+        icon,
+        size: 22,
+        color: onTap == null
+            ? AppColors.muted.withValues(alpha: .35)
+            : AppColors.primary,
       ),
     );
   }
