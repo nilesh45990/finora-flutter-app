@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:intl/intl.dart';
 
 import '../services/dashboard_api.dart';
 import '../theme/app_colors.dart';
@@ -14,8 +15,11 @@ Future<TxnSheetAction> showTransactionSheet(
   final result = await showModalBottomSheet<TxnSheetAction>(
     context: context,
     isScrollControlled: true,
+    useSafeArea: true,
+    showDragHandle: true,
+    backgroundColor: AppColors.pageBackground,
     shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+      borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
     ),
     builder: (_) => _TransactionSheet(txn: txn),
   );
@@ -42,6 +46,10 @@ class _TransactionSheetState extends State<_TransactionSheet> {
   }
 
   Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
     try {
       final detail = await fetchTransaction(widget.txn.id);
       if (!mounted) return;
@@ -61,7 +69,8 @@ class _TransactionSheetState extends State<_TransactionSheet> {
   Future<void> _edit() async {
     final d = _detail;
     if (d == null) return;
-    final saved = await Navigator.of(context).pushNamed('/transaction-edit', arguments: d);
+    final saved = await Navigator.of(context)
+        .pushNamed('/transaction-edit', arguments: d);
     if (saved == true && mounted) {
       Navigator.of(context).pop(TxnSheetAction.edited);
     }
@@ -90,15 +99,10 @@ class _TransactionSheetState extends State<_TransactionSheet> {
               style: GoogleFonts.inter(color: AppColors.muted),
             ),
           ),
-          TextButton(
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text(
-              'Delete',
-              style: GoogleFonts.inter(
-                color: AppColors.danger,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
+            child: const Text('Delete'),
           ),
         ],
       ),
@@ -140,189 +144,439 @@ class _TransactionSheetState extends State<_TransactionSheet> {
         ? Icons.south_west
         : Icons.north_east;
 
-    return DraggableScrollableSheet(
-      initialChildSize: 0.6,
-      minChildSize: 0.3,
-      maxChildSize: 0.9,
-      expand: false,
-      builder: (context, scrollCtrl) {
-        return Container(
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
-          ),
-          child: ListView(
-            controller: scrollCtrl,
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
-            children: [
-              Center(
-                child: Container(
-                  width: 36,
-                  height: 4,
+    final detailCategory = _detail?.category.trim() ?? '';
+    final listCategory = widget.txn.categoryName.trim();
+    final destinationType = _resolvedDestinationType(
+      detail: _detail,
+      fallback: widget.txn.destinationType,
+    );
+    final transferSubject = switch (destinationType) {
+      'GOAL' => 'Goal',
+      'LIABILITY' => 'Liability',
+      _ => 'Account',
+    };
+    final categoryLabel = widget.txn.type == 'transfer'
+        ? transferSubject
+        : detailCategory.isNotEmpty && detailCategory.toUpperCase() != 'N/A'
+        ? detailCategory
+        : listCategory.isNotEmpty && listCategory.toUpperCase() != 'N/A'
+        ? listCategory
+        : typeLabel;
+
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * .86,
+      ),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(18, 0, 18, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 48,
+                  height: 48,
+                  alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    color: AppColors.line,
-                    borderRadius: BorderRadius.circular(2),
+                    color: toneSoft(tone),
+                    borderRadius: BorderRadius.circular(15),
                   ),
+                  child: Icon(icon, size: 23, color: toneColor(tone)),
                 ),
-              ),
-              const SizedBox(height: 20),
-              Row(
-                children: [
-                  Container(
-                    width: 44,
-                    height: 44,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: toneSoft(tone),
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: Icon(icon, size: 22, color: toneColor(tone)),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          widget.txn.title,
-                          style: GoogleFonts.inter(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(typeLabel, style: muted(12)),
-                      ],
-                    ),
-                  ),
-                  Text(
-                    '$prefix${formatCurrency(widget.txn.amount)}',
-                    style: GoogleFonts.inter(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w800,
-                      color: toneColor(tone),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 24),
-              if (_loading) ...[
-                const Center(
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(vertical: 32),
-                    child: CircularProgressIndicator(color: AppColors.primary),
-                  ),
-                ),
-              ] else if (_error != null) ...[
-                Center(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 32),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.error_outline,
-                          size: 32,
-                          color: AppColors.danger,
-                        ),
-                        const SizedBox(height: 8),
-                        Text(_error!, style: muted(13)),
-                        const SizedBox(height: 12),
-                        TextButton(
-                          onPressed: _load,
-                          child: const Text('Retry'),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ] else ...[
-                _detailRow(
-                  'Date',
-                  formatDateTime(
-                    DateTime.fromMillisecondsSinceEpoch(_detail!.date)
-                        .toIso8601String(),
-                  ),
-                ),
-                _detailRow('Account', _detail!.account),
-                _detailRow('Category', _detail!.category),
-                if (_detail!.note.isNotEmpty) _detailRow('Note', _detail!.note),
-                if (_detail!.description != null &&
-                    _detail!.description!.isNotEmpty)
-                  _detailRow('Description', _detail!.description!),
-                if (_detail!.toAccount != null &&
-                    _detail!.toAccount!.isNotEmpty)
-                  _detailRow('To', _detail!.toAccount!),
-                _detailRow('Created', _detail!.createdAt),
-                _detailRow('Updated', _detail!.updatedAt),
-                const SizedBox(height: 24),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: _edit,
-                        icon: const Icon(Icons.edit_outlined, size: 18),
-                        label: Text(
-                          'Edit',
-                          style: GoogleFonts.inter(fontWeight: FontWeight.w600),
-                        ),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: AppColors.primary,
-                          side: const BorderSide(color: AppColors.primary),
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        widget.txn.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.inter(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.ink,
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: _delete,
-                        icon: const Icon(Icons.delete_outline, size: 18),
-                        label: Text(
-                          'Delete',
-                          style: GoogleFonts.inter(fontWeight: FontWeight.w600),
-                        ),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: AppColors.danger,
-                          side: const BorderSide(color: AppColors.danger),
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '$categoryLabel · $typeLabel',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.inter(
+                          fontSize: 11,
+                          color: AppColors.muted,
                         ),
                       ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Flexible(
+                  flex: 0,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      '$prefix${formatCurrency(widget.txn.amount)}',
+                      maxLines: 1,
+                      style: GoogleFonts.inter(
+                        fontSize: 19,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: -.3,
+                        color: toneColor(tone),
+                      ),
                     ),
-                  ],
+                  ),
                 ),
               ],
+            ),
+            const SizedBox(height: 16),
+            if (_loading)
+              const _TransactionLoadingCard()
+            else if (_error != null)
+              _TransactionErrorCard(error: _error!, onRetry: _load)
+            else ...[
+              _TransactionDetailsCard(
+                detail: _detail!,
+                destinationName: widget.txn.destinationName,
+                destinationType: destinationType,
+              ),
+              if (_detail!.description?.trim().isNotEmpty ?? false) ...[
+                const SizedBox(height: 12),
+                _TransactionDescriptionCard(
+                  description: _detail!.description!.trim(),
+                ),
+              ],
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: _edit,
+                      icon: const Icon(Icons.edit_outlined),
+                      label: const Text('Edit transaction'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppColors.primary,
+                        foregroundColor: Colors.white,
+                        minimumSize: const Size.fromHeight(48),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(15),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  _TransactionMoreButton(onDelete: _delete),
+                ],
+              ),
             ],
-          ),
-        );
-      },
+          ],
+        ),
+      ),
     );
   }
+}
 
-  Widget _detailRow(String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(width: 90, child: Text(label, style: muted(12))),
-          Expanded(
-            child: Text(
-              value,
-              style: GoogleFonts.inter(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
+class _TransactionMoreButton extends StatelessWidget {
+  final VoidCallback onDelete;
+
+  const _TransactionMoreButton({required this.onDelete});
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 48,
+    height: 48,
+    decoration: BoxDecoration(
+      color: AppColors.card,
+      borderRadius: BorderRadius.circular(15),
+      border: Border.all(color: AppColors.fieldBorder),
+    ),
+    child: PopupMenuButton<String>(
+      tooltip: 'More actions',
+      padding: EdgeInsets.zero,
+      icon: const Icon(Icons.more_horiz_rounded, color: AppColors.fieldLabel),
+      onSelected: (value) {
+        if (value == 'delete') onDelete();
+      },
+      itemBuilder: (context) => [
+        PopupMenuItem(
+          value: 'delete',
+          child: Row(
+            children: [
+              const Icon(
+                Icons.delete_outline_rounded,
+                size: 19,
+                color: AppColors.danger,
               ),
-            ),
+              const SizedBox(width: 10),
+              Text(
+                'Delete transaction',
+                style: GoogleFonts.inter(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.danger,
+                ),
+              ),
+            ],
           ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _TransactionDetailsCard extends StatelessWidget {
+  final TransactionDetail detail;
+  final String destinationName;
+  final String destinationType;
+
+  const _TransactionDetailsCard({
+    required this.detail,
+    required this.destinationName,
+    required this.destinationType,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final listDestination = destinationName.trim();
+    final detailDestination = detail.toAccount?.trim() ?? '';
+    final destination = listDestination.isNotEmpty
+        ? listDestination
+        : detailDestination;
+    final account = detail.account.trim();
+    final sourceAccount = account.isEmpty ? 'Not set' : account;
+    final destinationLabel = switch (destinationType) {
+      'GOAL' => 'Goal',
+      'LIABILITY' => 'Liability',
+      _ => 'Destination account',
+    };
+    final destinationIcon = switch (destinationType) {
+      'GOAL' => Icons.flag_outlined,
+      'LIABILITY' => Icons.credit_card_outlined,
+      _ => Icons.account_balance_wallet_outlined,
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+      decoration: BoxDecoration(
+        color: AppColors.card,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppColors.cardBorder),
+      ),
+      child: Column(
+        children: [
+          _TransactionMetaRow(
+            icon: Icons.calendar_month_outlined,
+            label: 'Date',
+            value: _formatTransactionDate(detail.date),
+          ),
+          const Divider(height: 1, color: AppColors.line),
+          _TransactionMetaRow(
+            icon: Icons.account_balance_outlined,
+            label: destination.isEmpty ? 'Account' : 'From account',
+            value: sourceAccount,
+          ),
+          if (destination.isNotEmpty) ...[
+            const Divider(height: 1, color: AppColors.line),
+            _TransactionMetaRow(
+              icon: destinationIcon,
+              label: destinationLabel,
+              value: destination,
+            ),
+          ],
         ],
       ),
     );
   }
+}
+
+class _TransactionMetaRow extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final String value;
+
+  const _TransactionMetaRow({
+    required this.icon,
+    required this.label,
+    required this.value,
+  });
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 10),
+    child: Row(
+      children: [
+        Container(
+          width: 28,
+          height: 28,
+          decoration: BoxDecoration(
+            color: AppColors.primarySoft,
+            borderRadius: BorderRadius.circular(9),
+          ),
+          child: Icon(icon, size: 16, color: AppColors.primary),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                label,
+                style: GoogleFonts.inter(fontSize: 10, color: AppColors.muted),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                value,
+                style: GoogleFonts.inter(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.ink,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _TransactionDescriptionCard extends StatelessWidget {
+  final String description;
+
+  const _TransactionDescriptionCard({required this.description});
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(14),
+    decoration: BoxDecoration(
+      color: AppColors.card,
+      borderRadius: BorderRadius.circular(18),
+      border: Border.all(color: AppColors.cardBorder),
+    ),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: 30,
+          height: 30,
+          decoration: BoxDecoration(
+            color: AppColors.primarySoft,
+            borderRadius: BorderRadius.circular(9),
+          ),
+          child: const Icon(
+            Icons.notes_rounded,
+            size: 16,
+            color: AppColors.primary,
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Description',
+                style: GoogleFonts.inter(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.ink,
+                ),
+              ),
+              const SizedBox(height: 5),
+              Text(
+                description,
+                style: GoogleFonts.inter(
+                  fontSize: 12,
+                  height: 1.45,
+                  color: AppColors.bodyText,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _TransactionLoadingCard extends StatelessWidget {
+  const _TransactionLoadingCard();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    height: 112,
+    alignment: Alignment.center,
+    decoration: BoxDecoration(
+      color: AppColors.card,
+      borderRadius: BorderRadius.circular(18),
+      border: Border.all(color: AppColors.cardBorder),
+    ),
+    child: const CircularProgressIndicator(color: AppColors.primary),
+  );
+}
+
+class _TransactionErrorCard extends StatelessWidget {
+  final String error;
+  final VoidCallback onRetry;
+
+  const _TransactionErrorCard({required this.error, required this.onRetry});
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
+    decoration: BoxDecoration(
+      color: AppColors.card,
+      borderRadius: BorderRadius.circular(18),
+      border: Border.all(color: AppColors.cardBorder),
+    ),
+    child: Column(
+      children: [
+        const Icon(Icons.error_outline, size: 32, color: AppColors.danger),
+        const SizedBox(height: 8),
+        Text(
+          'Could not load transaction details',
+          style: GoogleFonts.inter(
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+            color: AppColors.ink,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          error,
+          textAlign: TextAlign.center,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: muted(11),
+        ),
+        const SizedBox(height: 10),
+        TextButton(onPressed: onRetry, child: const Text('Retry')),
+      ],
+    ),
+  );
+}
+
+String _formatTransactionDate(int epoch) {
+  if (epoch <= 0) return 'Not set';
+  final milliseconds = epoch < 100000000000 ? epoch * 1000 : epoch;
+  final date = DateTime.fromMillisecondsSinceEpoch(milliseconds).toLocal();
+  return DateFormat('d MMM yyyy, h:mm a').format(date);
+}
+
+String _resolvedDestinationType({
+  required TransactionDetail? detail,
+  required String fallback,
+}) {
+  for (final value in [
+    detail?.destinationType,
+    detail?.toAccountType,
+    fallback,
+  ]) {
+    final normalized = value?.trim().toUpperCase() ?? '';
+    if (normalized.isNotEmpty) return normalized;
+  }
+  return 'ACCOUNT';
 }

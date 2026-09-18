@@ -3,9 +3,12 @@ import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 
+import '../constants/liabilities.dart';
 import '../services/dashboard_api.dart';
 import '../theme/app_colors.dart';
 import '../utils/navigation.dart';
+import 'dashboard_widgets.dart';
+import 'selection_controls.dart';
 
 const _expense = 'expense';
 const _income = 'income';
@@ -25,11 +28,15 @@ const _types = [
 class TransactionEditor extends StatefulWidget {
   final TransactionDetail? transaction;
   final String initialType;
+  final String? initialDestinationType;
+  final int? initialDestinationId;
 
   const TransactionEditor({
     super.key,
     this.transaction,
     this.initialType = _expense,
+    this.initialDestinationType,
+    this.initialDestinationId,
   });
 
   @override
@@ -80,7 +87,9 @@ class _TransactionEditorState extends State<TransactionEditor> {
     _date = transaction != null && transaction.date > 0
         ? DateTime.fromMillisecondsSinceEpoch(transaction.date)
         : DateTime.now();
-    _destinationType = transaction?.destinationType == _goalDestination
+    _destinationType =
+        (transaction?.destinationType ?? widget.initialDestinationType) ==
+            _goalDestination
         ? _goalDestination
         : _accountDestination;
     _loadOptions();
@@ -125,7 +134,7 @@ class _TransactionEditorState extends State<TransactionEditor> {
           _destinationType == _goalDestination
               ? _goals.map((g) => g.id)
               : _accounts.map((a) => a.id),
-          transaction?.destinationId,
+          transaction?.destinationId ?? widget.initialDestinationId?.toString(),
         );
         _loading = false;
       });
@@ -232,6 +241,7 @@ class _TransactionEditorState extends State<TransactionEditor> {
           subtitle:
               '${formatCurrency(account.balance)} available${account.isDefault ? ' · Default' : ''}',
           icon: Icons.account_balance_wallet_outlined,
+          glyph: account.icon,
         ),
   ];
 
@@ -604,6 +614,7 @@ class _TransactionEditorState extends State<TransactionEditor> {
           ? 'Choose an account'
           : '${formatCurrency(account.balance)} available',
       icon: Icons.account_balance_wallet_outlined,
+      glyph: account?.icon,
       id: _accountId,
       missingMessage: 'Choose an account to continue.',
       onTap: () => _pick(
@@ -632,14 +643,14 @@ class _TransactionEditorState extends State<TransactionEditor> {
       subtitle: _type == _income
           ? 'Choose an income category'
           : 'Choose a spending category',
-      icon: Icons.category_outlined,
+      icon: categoryIcon(category?.icon),
       id: _categoryId,
       missingMessage: 'Choose a category to continue.',
       onTap: () => _pick(
         title: 'Choose category',
         options: [
           for (final c in _typeCategories)
-            _Option(c.id, c.name, icon: Icons.category_outlined),
+            _Option(c.id, c.name, icon: categoryIcon(c.icon)),
         ],
         selected: _categoryId,
         emptyMessage: 'No categories available for this transaction type.',
@@ -649,17 +660,21 @@ class _TransactionEditorState extends State<TransactionEditor> {
   }
 
   Widget _buildLiabilityField() {
-    final liability = _liabilities.where((l) => l.id == _liabilityId).firstOrNull;
+    final liability = _liabilities
+        .where((l) => l.id == _liabilityId)
+        .firstOrNull;
+    final liabilityIcon = liability == null
+        ? null
+        : liabilityTypeFor(liability.liabilityType).icon;
     return FormField<int>(
       key: const ValueKey('_liability'),
       initialValue: _liabilityId,
       autovalidateMode: _submitted
           ? AutovalidateMode.always
           : AutovalidateMode.disabled,
-      validator: (value) =>
-          _categoryId == 10 && value == null
-              ? 'Select a liability to continue.'
-              : null,
+      validator: (value) => _categoryId == 10 && value == null
+          ? 'Select a liability to continue.'
+          : null,
       builder: (field) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -672,6 +687,7 @@ class _TransactionEditorState extends State<TransactionEditor> {
                 ? '${formatCurrency(liability.currentBalance)} outstanding · ${liability.liabilityType}'
                 : null,
             icon: Icons.credit_card_rounded,
+            glyph: liabilityIcon,
             selected: _liabilityId != null,
             onTap: () => _pick(
               title: 'Choose liability',
@@ -683,11 +699,11 @@ class _TransactionEditorState extends State<TransactionEditor> {
                     subtitle:
                         '${formatCurrency(l.currentBalance)} outstanding · ${l.liabilityType}',
                     icon: Icons.credit_card_rounded,
+                    glyph: liabilityTypeFor(l.liabilityType).icon,
                   ),
               ],
               selected: _liabilityId,
-              emptyMessage:
-                  'No liabilities found. Add a liability first.',
+              emptyMessage: 'No liabilities found. Add a liability first.',
               onSelected: (id) => setState(() => _liabilityId = id),
             ),
           ),
@@ -706,9 +722,12 @@ class _TransactionEditorState extends State<TransactionEditor> {
 
   Widget _destinationFields() {
     final goal = _destinationType == _goalDestination;
+    final selectedAccount = goal
+        ? null
+        : _accounts.where((a) => a.id == _destinationId).firstOrNull;
     final name = goal
         ? _goals.where((g) => g.id == _destinationId).firstOrNull?.name
-        : _accounts.where((a) => a.id == _destinationId).firstOrNull?.name;
+        : selectedAccount?.name;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -756,6 +775,7 @@ class _TransactionEditorState extends State<TransactionEditor> {
               ? 'Choose a savings goal'
               : 'Choose the receiving account',
           icon: goal ? Icons.flag_outlined : Icons.account_balance_outlined,
+          glyph: selectedAccount?.icon,
           id: _destinationId,
           missingMessage: 'Choose a destination to continue.',
           onTap: () => _pick(
@@ -789,6 +809,7 @@ class _TransactionEditorState extends State<TransactionEditor> {
     required String? value,
     required String subtitle,
     required IconData icon,
+    String? glyph,
     required int? id,
     required String missingMessage,
     required VoidCallback onTap,
@@ -809,6 +830,7 @@ class _TransactionEditorState extends State<TransactionEditor> {
               ? subtitle
               : null,
           icon: icon,
+          glyph: glyph,
           selected: value != null,
           onTap: onTap,
         ),
@@ -997,6 +1019,7 @@ class _SelectionRow extends StatelessWidget {
   final String value;
   final String? subtitle;
   final IconData icon;
+  final String? glyph;
   final bool selected;
   final VoidCallback onTap;
   const _SelectionRow({
@@ -1004,6 +1027,7 @@ class _SelectionRow extends StatelessWidget {
     required this.value,
     this.subtitle,
     required this.icon,
+    this.glyph,
     required this.selected,
     required this.onTap,
   });
@@ -1015,14 +1039,11 @@ class _SelectionRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 17),
       child: Row(
         children: [
-          Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
-              color: AppColors.primarySoft.withValues(alpha: .6),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(icon, size: 20, color: AppColors.primary),
+          AppOptionIcon(
+            glyph: glyph,
+            fallbackIcon: icon,
+            size: 36,
+            backgroundColor: AppColors.primarySoft.withValues(alpha: .6),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -1063,7 +1084,14 @@ class _Option {
   final String name;
   final String? subtitle;
   final IconData icon;
-  const _Option(this.id, this.name, {this.subtitle, required this.icon});
+  final String? glyph;
+  const _Option(
+    this.id,
+    this.name, {
+    this.subtitle,
+    required this.icon,
+    this.glyph,
+  });
 }
 
 class _SelectionSheet extends StatefulWidget {
@@ -1169,39 +1197,12 @@ class _SelectionSheetState extends State<_SelectionSheet> {
                       itemBuilder: (context, index) {
                         final option = options[index];
                         final selected = option.id == widget.selected;
-                        return ListTile(
+                        return AppSelectionOptionTile(
+                          title: option.name,
+                          subtitle: option.subtitle,
+                          glyph: option.glyph,
+                          fallbackIcon: option.icon,
                           selected: selected,
-                          selectedTileColor: AppColors.primarySoft.withValues(
-                            alpha: .5,
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(16),
-                          ),
-                          minVerticalPadding: 14,
-                          leading: CircleAvatar(
-                            backgroundColor: AppColors.primarySoft,
-                            child: Icon(
-                              option.icon,
-                              size: 20,
-                              color: AppColors.primary,
-                            ),
-                          ),
-                          title: Text(
-                            option.name,
-                            style: _style(14, weight: FontWeight.w600),
-                          ),
-                          subtitle: option.subtitle == null
-                              ? null
-                              : Text(
-                                  option.subtitle!,
-                                  style: _style(12, color: AppColors.bodyText),
-                                ),
-                          trailing: selected
-                              ? const Icon(
-                                  Icons.check_circle_rounded,
-                                  color: AppColors.primary,
-                                )
-                              : null,
                           onTap: () => Navigator.of(context).pop(option.id),
                         );
                       },

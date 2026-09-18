@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 import '../constants/api.dart';
 import 'auth_api.dart';
 
@@ -25,6 +27,9 @@ const Map<String, String> notificationLabels = {
   'review_available': 'Financial reviews',
 };
 
+/// Shared unread state used by the shell, menu badges, and notifications page.
+final ValueNotifier<int> notificationUnreadCount = ValueNotifier<int>(0);
+
 class NotificationPreferences {
   final Map<String, bool> categories;
 
@@ -36,8 +41,7 @@ class NotificationPreferences {
         : json;
     return NotificationPreferences(
       categories: {
-        for (final type in notificationTypes)
-          type: rawCategories[type] == true,
+        for (final type in notificationTypes) type: rawCategories[type] == true,
       },
     );
   }
@@ -172,9 +176,11 @@ Future<int> fetchUnreadCount() async {
   final data = body is Map<String, dynamic> ? body['data'] ?? body : body;
   if (data is Map<String, dynamic>) {
     final count = data['count'];
-    if (count is num) return count.toInt();
-    return int.tryParse('$count') ?? 0;
+    final value = count is num ? count.toInt() : int.tryParse('$count') ?? 0;
+    notificationUnreadCount.value = value;
+    return value;
   }
+  notificationUnreadCount.value = 0;
   return 0;
 }
 

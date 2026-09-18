@@ -53,6 +53,7 @@ class AccountSummaryRow {
   final String? colorCode;
   final String? icon;
   final bool isDefault;
+  final int? defaultPaymentMethodId;
   final double currentBalance;
   final double currentIncome;
   final double currentExpense;
@@ -82,6 +83,7 @@ class AccountSummaryRow {
     this.colorCode,
     this.icon,
     required this.isDefault,
+    this.defaultPaymentMethodId,
     required this.currentBalance,
     required this.currentIncome,
     required this.currentExpense,
@@ -117,6 +119,7 @@ class AccountSummaryRow {
       colorCode: json['color_code']?.toString(),
       icon: json['icon']?.toString(),
       isDefault: json['is_default'] == true || json['is_default'] == 1,
+      defaultPaymentMethodId: json['default_payment_method_id']?.toInt(),
       currentBalance: _number(json['current_period_balance']),
       currentIncome: _number(json['current_period_income']),
       currentExpense: _number(json['current_period_expense']),
@@ -170,6 +173,7 @@ class AccountDetail {
   final String? colorCode;
   final String? icon;
   final bool isDefault;
+  final int? defaultPaymentMethodId;
 
   const AccountDetail({
     required this.id,
@@ -179,6 +183,7 @@ class AccountDetail {
     this.colorCode,
     this.icon,
     required this.isDefault,
+    this.defaultPaymentMethodId,
   });
 
   factory AccountDetail.fromJson(Map<String, dynamic> json) => AccountDetail(
@@ -189,6 +194,7 @@ class AccountDetail {
     colorCode: json['color_code']?.toString(),
     icon: json['icon']?.toString(),
     isDefault: json['is_default'] == true || json['is_default'] == 1,
+    defaultPaymentMethodId: json['default_payment_method_id']?.toInt(),
   );
 }
 

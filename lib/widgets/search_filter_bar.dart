@@ -138,3 +138,49 @@ class SearchFilterBar extends StatelessWidget {
     ),
   );
 }
+
+/// Shared sticky header for list-page search and filter controls.
+///
+/// Summary/stat cards should be placed in earlier slivers so they scroll away,
+/// while this delegate keeps the controls available above the result list.
+class PinnedFilterHeaderDelegate extends SliverPersistentHeaderDelegate {
+  final double height;
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+  final Color backgroundColor;
+
+  const PinnedFilterHeaderDelegate({
+    required this.height,
+    required this.child,
+    this.padding = EdgeInsets.zero,
+    this.backgroundColor = AppColors.shellBackground,
+  });
+
+  @override
+  double get minExtent => height;
+
+  @override
+  double get maxExtent => height;
+
+  @override
+  Widget build(
+    BuildContext context,
+    double shrinkOffset,
+    bool overlapsContent,
+  ) => Material(
+    color: backgroundColor,
+    elevation: overlapsContent ? 2 : 0,
+    shadowColor: const Color(0x18211D35),
+    child: Padding(
+      padding: padding,
+      child: SizedBox.expand(child: child),
+    ),
+  );
+
+  @override
+  bool shouldRebuild(covariant PinnedFilterHeaderDelegate oldDelegate) =>
+      height != oldDelegate.height ||
+      child != oldDelegate.child ||
+      padding != oldDelegate.padding ||
+      backgroundColor != oldDelegate.backgroundColor;
+}

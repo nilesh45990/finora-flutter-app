@@ -299,8 +299,24 @@ class _DashboardPageState extends State<DashboardPage> {
       Navigator.of(context).pushNamed('/transactions');
       return;
     }
+    if (id == 'goals') {
+      Navigator.of(context).pushNamed('/goals');
+      return;
+    }
+    if (id == 'accounts') {
+      Navigator.of(context).pushNamed('/accounts');
+      return;
+    }
+    if (id == 'liabilities') {
+      Navigator.of(context).pushNamed('/liabilities');
+      return;
+    }
     if (id == 'budget') {
       Navigator.of(context).pushNamed('/budget');
+      return;
+    }
+    if (id == 'insights') {
+      Navigator.of(context).pushNamed('/insights');
       return;
     }
     Navigator.of(context).push(
@@ -535,6 +551,7 @@ class _DashboardPageState extends State<DashboardPage> {
       title: 'Dashboard',
       sub: 'Your money at a glance',
       selectedId: 'dashboard',
+      mobileCoachDestinationId: 'insights',
       body: _buildBody(),
     );
   }

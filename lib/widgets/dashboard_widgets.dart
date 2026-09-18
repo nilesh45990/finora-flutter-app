@@ -47,11 +47,12 @@ TextStyle muted(double size, {FontWeight weight = FontWeight.w400}) =>
     );
 
 IconData categoryIcon(String? name) {
-  if (name == null || name.isEmpty) return Icons.category_outlined;
-  return _iconMap[name] ?? Icons.category_outlined;
+  final key = name?.trim().toLowerCase().replaceAll('_', '-');
+  if (key == null || key.isEmpty) return Icons.category_outlined;
+  return _iconMap[key] ?? Icons.category_outlined;
 }
 
-Map<String, IconData> _iconMap = {
+const Map<String, IconData> _iconMap = {
   'utensils-crossed': Icons.restaurant,
   'shopping-bag': Icons.shopping_bag,
   'car': Icons.directions_car,

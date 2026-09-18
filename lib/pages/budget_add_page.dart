@@ -7,6 +7,7 @@ import '../services/dashboard_api.dart';
 import '../theme/app_colors.dart';
 import '../utils/navigation.dart';
 import '../widgets/dashboard_widgets.dart';
+import '../widgets/selection_controls.dart';
 
 const double _editorWidth = 640;
 const List<int> _thresholdOptions = [50, 75, 80, 90, 100];
@@ -876,31 +877,11 @@ class _ChoiceSheet<T> extends StatelessWidget {
               itemBuilder: (context, index) {
                 final choice = choices[index];
                 final isSelected = choice.value == selected;
-                return ListTile(
+                return AppSelectionOptionTile(
+                  title: choice.label,
+                  fallbackIcon: choice.icon,
+                  selected: isSelected,
                   contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-                  leading: Container(
-                    width: 38,
-                    height: 38,
-                    decoration: BoxDecoration(
-                      color: AppColors.primarySoft,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Icon(
-                      choice.icon,
-                      size: 20,
-                      color: AppColors.primary,
-                    ),
-                  ),
-                  title: Text(
-                    choice.label,
-                    style: _style(14, weight: FontWeight.w600),
-                  ),
-                  trailing: isSelected
-                      ? const Icon(
-                          Icons.check_circle_rounded,
-                          color: AppColors.primary,
-                        )
-                      : null,
                   onTap: () => Navigator.pop(context, choice.value),
                 );
               },
@@ -933,14 +914,10 @@ class _SelectionRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 17),
       child: Row(
         children: [
-          Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
-              color: AppColors.primarySoft.withValues(alpha: .6),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(icon, size: 20, color: AppColors.primary),
+          AppOptionIcon(
+            fallbackIcon: icon,
+            size: 36,
+            backgroundColor: AppColors.primarySoft.withValues(alpha: .6),
           ),
           const SizedBox(width: 12),
           Expanded(

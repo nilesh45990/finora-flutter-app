@@ -88,6 +88,11 @@ const List<NavDestination> appDestinations = [
     icon: Icons.assessment_outlined,
   ),
   NavDestination(
+    id: 'notifications',
+    label: 'Notifications',
+    icon: Icons.notifications_outlined,
+  ),
+  NavDestination(
     id: 'settings',
     label: 'Settings',
     icon: Icons.settings_outlined,
@@ -101,6 +106,7 @@ class AppShell extends StatefulWidget {
   final Widget body;
   final Color? backgroundColor;
   final Future<void> Function(String id)? onNavigate;
+  final String mobileCoachDestinationId;
 
   const AppShell({
     super.key,
@@ -110,6 +116,7 @@ class AppShell extends StatefulWidget {
     required this.body,
     this.backgroundColor,
     this.onNavigate,
+    this.mobileCoachDestinationId = 'insights',
   });
 
   @override
@@ -123,10 +130,22 @@ class _AppShellState extends State<AppShell> {
   @override
   void initState() {
     super.initState();
+    _unreadCount = notificationUnreadCount.value;
+    notificationUnreadCount.addListener(_syncUnreadCount);
     getCurrentUserProfile().then((profile) {
       if (mounted) setState(() => _user = profile);
     });
     _refreshUnread();
+  }
+
+  @override
+  void dispose() {
+    notificationUnreadCount.removeListener(_syncUnreadCount);
+    super.dispose();
+  }
+
+  void _syncUnreadCount() {
+    if (mounted) setState(() => _unreadCount = notificationUnreadCount.value);
   }
 
   Future<void> _refreshUnread() async {
@@ -134,7 +153,7 @@ class _AppShellState extends State<AppShell> {
       final count = await fetchUnreadCount();
       if (mounted) setState(() => _unreadCount = count);
     } catch (_) {
-      // Bell simply shows no dot when the count can't load.
+      // Navigation remains usable without an unread badge.
     }
   }
 
@@ -159,8 +178,32 @@ class _AppShellState extends State<AppShell> {
       Navigator.of(context).pushNamed('/accounts');
       return;
     }
+    if (id == 'liabilities') {
+      Navigator.of(context).pushNamed('/liabilities');
+      return;
+    }
+    if (id == 'categories') {
+      Navigator.of(context).pushNamed('/categories');
+      return;
+    }
+    if (id == 'chat-transactions') {
+      Navigator.of(context).pushNamed('/chat-transactions');
+      return;
+    }
     if (id == 'budget') {
       Navigator.of(context).pushNamed('/budget');
+      return;
+    }
+    if (id == 'goals') {
+      Navigator.of(context).pushNamed('/goals');
+      return;
+    }
+    if (id == 'insights') {
+      Navigator.of(context).pushNamed('/insights');
+      return;
+    }
+    if (id == 'notifications') {
+      Navigator.of(context).pushNamed('/notifications');
       return;
     }
     if (id == 'settings') {
@@ -182,21 +225,6 @@ class _AppShellState extends State<AppShell> {
     await clearAuth();
     if (!mounted) return;
     Navigator.of(context).pushNamedAndRemoveUntil('/login', (_) => false);
-  }
-
-  void _showNotifications() {
-    showDialog(
-      context: context,
-      builder: (context) => Dialog(
-        alignment: Alignment.topRight,
-        insetPadding: const EdgeInsets.only(top: 70, right: 16),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 340),
-          child: _NotificationsPanel(onNavigate: _go),
-        ),
-      ),
-    ).then((_) => _refreshUnread());
   }
 
   void _showAvatarMenu() {
@@ -363,7 +391,7 @@ class _AppShellState extends State<AppShell> {
                 showMenuButton: !isDesktop,
                 user: _user,
                 unreadCount: _unreadCount,
-                onBell: _showNotifications,
+                onBell: () => _go('notifications'),
                 onAvatar: _showAvatarMenu,
                 onBack: _goBack,
               ),
@@ -383,14 +411,18 @@ class _AppShellState extends State<AppShell> {
                   child: _Sidebar(
                     selectedId: widget.selectedId,
                     user: _user,
+                    unreadCount: _unreadCount,
                     onSelect: _go,
+                    onSignOut: _signOut,
                   ),
                 ),
                 Expanded(child: content),
               ],
             ),
             floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
-            floatingActionButton: _chatLauncher(constraints.maxWidth),
+            floatingActionButton: widget.selectedId == 'chat-transactions'
+                ? null
+                : _chatLauncher(constraints.maxWidth),
           );
         }
 
@@ -410,7 +442,9 @@ class _AppShellState extends State<AppShell> {
               child: _Sidebar(
                 selectedId: widget.selectedId,
                 user: _user,
+                unreadCount: _unreadCount,
                 showClose: true,
+                onSignOut: _signOut,
                 onSelect: (id) async {
                   Navigator.of(context).pop();
                   await _go(id);
@@ -422,13 +456,17 @@ class _AppShellState extends State<AppShell> {
                 ? Builder(
                     builder: (navContext) => _MobileBottomBar(
                       selectedId: widget.selectedId,
+                      unreadCount: _unreadCount,
+                      coachDestinationId: widget.mobileCoachDestinationId,
                       onSelect: _go,
                       onMore: () => Scaffold.of(navContext).openDrawer(),
                     ),
                   )
                 : null,
             floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
-            floatingActionButton: constraints.maxWidth > 640
+            floatingActionButton:
+                constraints.maxWidth > 640 &&
+                    widget.selectedId != 'chat-transactions'
                 ? _chatLauncher(constraints.maxWidth)
                 : null,
           ),
@@ -508,13 +546,17 @@ class _AppShellState extends State<AppShell> {
 class _Sidebar extends StatelessWidget {
   final String selectedId;
   final UserProfile? user;
+  final int unreadCount;
   final bool showClose;
   final Future<void> Function(String id) onSelect;
+  final VoidCallback onSignOut;
 
   const _Sidebar({
     required this.selectedId,
     required this.user,
+    required this.unreadCount,
     required this.onSelect,
+    required this.onSignOut,
     this.showClose = false,
   });
 
@@ -576,6 +618,7 @@ class _Sidebar extends StatelessWidget {
                     _NavTile(
                       dest: dest,
                       active: dest.id == selectedId,
+                      badgeCount: dest.id == 'notifications' ? unreadCount : 0,
                       onTap: () => onSelect(dest.id),
                     ),
                   const SizedBox(height: 12),
@@ -684,6 +727,15 @@ class _Sidebar extends StatelessWidget {
                       ],
                     ),
                   ),
+                  IconButton(
+                    onPressed: onSignOut,
+                    tooltip: 'Sign out',
+                    icon: const Icon(
+                      Icons.logout_rounded,
+                      size: 19,
+                      color: AppColors.muted,
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -697,11 +749,13 @@ class _Sidebar extends StatelessWidget {
 class _NavTile extends StatelessWidget {
   final NavDestination dest;
   final bool active;
+  final int badgeCount;
   final VoidCallback onTap;
 
   const _NavTile({
     required this.dest,
     required this.active,
+    this.badgeCount = 0,
     required this.onTap,
   });
 
@@ -735,6 +789,27 @@ class _NavTile extends StatelessWidget {
                     ),
                   ),
                 ),
+                if (badgeCount > 0)
+                  Container(
+                    constraints: const BoxConstraints(minWidth: 22),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.dangerSoft,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      badgeCount > 99 ? '99+' : '$badgeCount',
+                      textAlign: TextAlign.center,
+                      style: GoogleFonts.inter(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.dangerInk,
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),
@@ -773,6 +848,7 @@ class _TopBar extends StatelessWidget {
       builder: (context, constraints) {
         final narrow = constraints.maxWidth <= 640;
         if (narrow) {
+          final condensedPeriod = constraints.maxWidth < 400;
           final name = user?.name.trim().split(RegExp(r'\s+')).firstOrNull;
           final hour = DateTime.now().hour;
           final greeting = hour < 12
@@ -788,11 +864,7 @@ class _TopBar extends StatelessWidget {
                 Row(
                   children: [
                     if (!isHome) ...[
-                      _ToolButton(
-                        icon: Icons.arrow_back_rounded,
-                        tooltip: 'Back',
-                        onTap: onBack,
-                      ),
+                      _HeaderBackButton(onTap: onBack),
                       const SizedBox(width: 8),
                     ],
                     Expanded(
@@ -800,6 +872,8 @@ class _TopBar extends StatelessWidget {
                         isHome
                             ? '$greeting, ${name == null || name.isEmpty ? 'there' : name}'
                             : title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: GoogleFonts.inter(
                           fontSize: 20,
                           fontWeight: FontWeight.w800,
@@ -808,16 +882,10 @@ class _TopBar extends StatelessWidget {
                         ),
                       ),
                     ),
-                    _BellButton(unreadCount: unreadCount, onTap: onBell),
-                    const SizedBox(width: 4),
-                    _AvatarButton(
-                      initials: user?.initials ?? 'U',
-                      onTap: onAvatar,
-                    ),
+                    const SizedBox(width: 8),
+                    _PeriodPill(compact: true, condensed: condensedPeriod),
                   ],
                 ),
-                const SizedBox(height: 6),
-                const _PeriodPill(compact: true),
               ],
             ),
           );
@@ -830,11 +898,7 @@ class _TopBar extends StatelessWidget {
               Row(
                 children: [
                   if (!isHome) ...[
-                    _ToolButton(
-                      icon: Icons.arrow_back_rounded,
-                      tooltip: 'Back',
-                      onTap: onBack,
-                    ),
+                    _HeaderBackButton(onTap: onBack),
                     const SizedBox(width: 12),
                   ],
                   if (showMenuButton) ...[
@@ -920,11 +984,15 @@ class _TopBar extends StatelessWidget {
 
 class _MobileBottomBar extends StatelessWidget {
   final String selectedId;
+  final int unreadCount;
+  final String coachDestinationId;
   final Future<void> Function(String id) onSelect;
   final VoidCallback onMore;
 
   const _MobileBottomBar({
     required this.selectedId,
+    required this.unreadCount,
+    required this.coachDestinationId,
     required this.onSelect,
     required this.onMore,
   });
@@ -945,10 +1013,11 @@ class _MobileBottomBar extends StatelessWidget {
       ),
       child: SafeArea(
         top: false,
+        minimum: const EdgeInsets.only(bottom: 2),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 82),
+          constraints: const BoxConstraints(minHeight: 60),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            padding: const EdgeInsets.fromLTRB(8, 4, 8, 2),
             child: Row(
               children: [
                 _item(Icons.home_rounded, 'Home', 'dashboard'),
@@ -956,11 +1025,16 @@ class _MobileBottomBar extends StatelessWidget {
                 _item(
                   Icons.auto_awesome_rounded,
                   'Coach',
-                  'chat-transactions',
+                  coachDestinationId,
                   prominent: true,
                 ),
                 _item(Icons.pie_chart_outline_rounded, 'Budget', 'budget'),
-                _item(Icons.more_horiz_rounded, 'More', 'more'),
+                _item(
+                  Icons.more_horiz_rounded,
+                  'More',
+                  'more',
+                  badgeCount: unreadCount,
+                ),
               ],
             ),
           ),
@@ -974,22 +1048,30 @@ class _MobileBottomBar extends StatelessWidget {
     String label,
     String id, {
     bool prominent = false,
+    int badgeCount = 0,
   }) {
-    final active = selectedId == id;
+    final primaryIds = {
+      'dashboard',
+      'transactions',
+      coachDestinationId,
+      'budget',
+    };
+    final active =
+        selectedId == id || (id == 'more' && !primaryIds.contains(selectedId));
     return Expanded(
       child: Semantics(
         selected: active,
         button: true,
         child: InkWell(
           onTap: id == 'more' ? onMore : () => onSelect(id),
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(12),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Container(
-                width: 48,
-                height: 48,
+                width: 42,
+                height: 34,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   color: active
@@ -997,32 +1079,52 @@ class _MobileBottomBar extends StatelessWidget {
                             ? AppColors.primary
                             : AppColors.primarySoft
                       : Colors.transparent,
-                  shape: BoxShape.circle,
+                  borderRadius: BorderRadius.circular(12),
                   boxShadow: active
                       ? [
                           BoxShadow(
-                            color: AppColors.primary.withValues(alpha: .22),
-                            blurRadius: 12,
-                            offset: const Offset(0, 4),
+                            color: AppColors.primary.withValues(alpha: .16),
+                            blurRadius: 9,
+                            offset: const Offset(0, 3),
                           ),
                         ]
                       : null,
                 ),
-                child: Icon(
-                  icon,
-                  size: prominent ? 25 : 24,
-                  color: active
-                      ? prominent
-                            ? Colors.white
-                            : AppColors.primary
-                      : AppColors.muted,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  alignment: Alignment.center,
+                  children: [
+                    Icon(
+                      icon,
+                      size: prominent ? 22 : 21,
+                      color: active
+                          ? prominent
+                                ? Colors.white
+                                : AppColors.primary
+                          : AppColors.muted,
+                    ),
+                    if (badgeCount > 0)
+                      Positioned(
+                        top: 1,
+                        right: 4,
+                        child: Container(
+                          width: 8,
+                          height: 8,
+                          decoration: BoxDecoration(
+                            color: AppColors.danger,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.white, width: 1.5),
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: 2),
               Text(
                 label,
                 style: GoogleFonts.inter(
-                  fontSize: 10,
+                  fontSize: 9,
                   fontWeight: active ? FontWeight.w700 : FontWeight.w500,
                   color: active ? AppColors.primary : AppColors.muted,
                 ),
@@ -1063,6 +1165,37 @@ class _ToolButton extends StatelessWidget {
             border: Border.all(color: AppColors.line),
           ),
           child: Icon(icon, size: 18, color: AppColors.ink),
+        ),
+      ),
+    );
+  }
+}
+
+class _HeaderBackButton extends StatelessWidget {
+  final VoidCallback onTap;
+
+  const _HeaderBackButton({required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: 'Back',
+      child: Material(
+        color: AppColors.primarySoft.withValues(alpha: .72),
+        shape: CircleBorder(
+          side: BorderSide(color: AppColors.primary.withValues(alpha: .14)),
+        ),
+        child: InkWell(
+          onTap: onTap,
+          customBorder: const CircleBorder(),
+          child: const SizedBox.square(
+            dimension: 36,
+            child: Icon(
+              Icons.arrow_back_rounded,
+              size: 19,
+              color: AppColors.primaryStrong,
+            ),
+          ),
         ),
       ),
     );
@@ -1171,7 +1304,9 @@ class _BellButton extends StatelessWidget {
 /// the full picker for presets, an exact month, or a custom date range.
 class _PeriodPill extends StatelessWidget {
   final bool compact;
-  const _PeriodPill({this.compact = false});
+  final bool condensed;
+
+  const _PeriodPill({this.compact = false, this.condensed = false});
 
   static final DateTime _firstMonth = DateTime(2000);
 
@@ -1238,58 +1373,77 @@ class _PeriodPill extends StatelessWidget {
       builder: (context, period, _) {
         final isMonth = period.mode == PeriodMode.month && period.isValid;
         final label = isMonth
-            ? DateFormat('MMMM y').format(_selectedMonth(period)!)
+            ? DateFormat(
+                condensed
+                    ? 'MMM yy'
+                    : compact
+                    ? 'MMM y'
+                    : 'MMMM y',
+              ).format(_selectedMonth(period)!)
             : period.label;
         final canGoBack = _canGoBack(period);
         final canGoForward = _canGoForward(period);
 
         return Container(
           constraints: BoxConstraints(
-            minHeight: 48,
-            minWidth: compact ? 218 : 210,
+            minHeight: compact ? 32 : 48,
+            minWidth: compact ? 0 : 210,
           ),
           decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: AppColors.primary.withValues(alpha: .18)),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x0F171529),
-                blurRadius: 12,
-                offset: Offset(0, 4),
-              ),
-            ],
+            color: compact
+                ? AppColors.primarySoft.withValues(alpha: .65)
+                : Colors.white,
+            borderRadius: BorderRadius.circular(compact ? 10 : 14),
+            border: Border.all(
+              color: AppColors.primary.withValues(alpha: compact ? .12 : .18),
+            ),
+            boxShadow: compact
+                ? null
+                : const [
+                    BoxShadow(
+                      color: Color(0x0F171529),
+                      blurRadius: 12,
+                      offset: Offset(0, 4),
+                    ),
+                  ],
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (isMonth)
+              if (isMonth && !compact)
                 _MonthStepButton(
                   icon: Icons.chevron_left_rounded,
                   tooltip: 'Previous month',
                   onTap: canGoBack ? () => _moveMonth(period, -1) : null,
+                  compact: compact,
                 ),
               Flexible(
                 child: InkWell(
                   onTap: () => _openPicker(context),
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(compact ? 8 : 10),
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: 46),
+                    constraints: BoxConstraints(minHeight: compact ? 30 : 46),
                     child: Padding(
                       padding: EdgeInsets.symmetric(
-                        horizontal: isMonth ? 6 : 14,
+                        horizontal: compact
+                            ? condensed
+                                  ? 6
+                                  : 8
+                            : isMonth
+                            ? 6
+                            : 14,
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          if (!isMonth) ...[
-                            const Icon(
+                          if ((compact && !condensed) || !isMonth) ...[
+                            Icon(
                               Icons.calendar_today_outlined,
-                              size: 16,
+                              size: compact ? 14 : 16,
                               color: AppColors.primary,
                             ),
-                            const SizedBox(width: 8),
+                            SizedBox(width: compact ? 5 : 8),
                           ],
                           Flexible(
                             child: Text(
@@ -1297,16 +1451,16 @@ class _PeriodPill extends StatelessWidget {
                               overflow: TextOverflow.ellipsis,
                               textAlign: TextAlign.center,
                               style: GoogleFonts.inter(
-                                fontSize: 14,
+                                fontSize: compact ? 12 : 14,
                                 fontWeight: FontWeight.w600,
                                 color: AppColors.ink,
                               ),
                             ),
                           ),
                           const SizedBox(width: 4),
-                          const Icon(
+                          Icon(
                             Icons.keyboard_arrow_down_rounded,
-                            size: 18,
+                            size: compact ? 16 : 18,
                             color: AppColors.muted,
                           ),
                         ],
@@ -1315,11 +1469,12 @@ class _PeriodPill extends StatelessWidget {
                   ),
                 ),
               ),
-              if (isMonth)
+              if (isMonth && !compact)
                 _MonthStepButton(
                   icon: Icons.chevron_right_rounded,
                   tooltip: 'Next month',
                   onTap: canGoForward ? () => _moveMonth(period, 1) : null,
+                  compact: compact,
                 ),
             ],
           ),
@@ -1333,11 +1488,13 @@ class _MonthStepButton extends StatelessWidget {
   final IconData icon;
   final String tooltip;
   final VoidCallback? onTap;
+  final bool compact;
 
   const _MonthStepButton({
     required this.icon,
     required this.tooltip,
     required this.onTap,
+    this.compact = false,
   });
 
   @override
@@ -1345,12 +1502,15 @@ class _MonthStepButton extends StatelessWidget {
     return IconButton(
       onPressed: onTap,
       tooltip: tooltip,
-      constraints: const BoxConstraints.tightFor(width: 44, height: 46),
+      constraints: BoxConstraints.tightFor(
+        width: compact ? 30 : 44,
+        height: compact ? 30 : 46,
+      ),
       padding: EdgeInsets.zero,
       splashRadius: 20,
       icon: Icon(
         icon,
-        size: 22,
+        size: compact ? 18 : 22,
         color: onTap == null
             ? AppColors.muted.withValues(alpha: .35)
             : AppColors.primary,

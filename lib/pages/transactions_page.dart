@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:intl/intl.dart';
 
 import '../services/auth_api.dart';
 import '../services/dashboard_api.dart';
@@ -10,6 +11,7 @@ import '../theme/app_colors.dart';
 import '../widgets/app_shell.dart';
 import '../widgets/dashboard_widgets.dart';
 import '../widgets/search_filter_bar.dart';
+import '../widgets/selection_controls.dart';
 import 'transaction_view_sheet.dart';
 
 enum _TxnStatus { loading, ready, empty, error }
@@ -55,6 +57,7 @@ class _TransactionsPageState extends State<TransactionsPage>
   List<GoalOption> _goals = const [];
   DashboardSummary? _summary;
   bool _summaryLoading = true;
+  int _summaryLoadGeneration = 0;
 
   @override
   void initState() {
@@ -63,10 +66,12 @@ class _TransactionsPageState extends State<TransactionsPage>
     _loadSummary();
     _load(reset: true);
     _scrollCtrl.addListener(_onScroll);
+    periodStore.addListener(_onPeriodChanged);
   }
 
   @override
   void dispose() {
+    periodStore.removeListener(_onPeriodChanged);
     _searchDebounce?.cancel();
     _searchCtrl.dispose();
     _scrollCtrl.dispose();
@@ -88,18 +93,25 @@ class _TransactionsPageState extends State<TransactionsPage>
   }
 
   Future<void> _loadSummary() async {
+    final generation = ++_summaryLoadGeneration;
     setState(() => _summaryLoading = true);
     try {
       final summary = await fetchSummary(period: periodStore.value);
-      if (!mounted) return;
+      if (!mounted || generation != _summaryLoadGeneration) return;
       setState(() {
         _summary = summary;
         _summaryLoading = false;
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || generation != _summaryLoadGeneration) return;
       setState(() => _summaryLoading = false);
     }
+  }
+
+  void _onPeriodChanged() {
+    _searchDebounce?.cancel();
+    if (_scrollCtrl.hasClients) _scrollCtrl.jumpTo(0);
+    unawaited(_refresh());
   }
 
   Future<void> _load({bool reset = false}) async {
@@ -271,6 +283,7 @@ class _TransactionsPageState extends State<TransactionsPage>
       _searchQuery.isNotEmpty;
 
   int get _advancedFilterCount =>
+      (_activeType == 'transfer' ? 1 : 0) +
       (_categoryFilter.isNotEmpty ? 1 : 0) +
       (_accountFilter.isNotEmpty ? 1 : 0) +
       (_fromAccountFilter.isNotEmpty ? 1 : 0) +
@@ -462,9 +475,9 @@ class _TransactionsPageState extends State<TransactionsPage>
                         ...availableCategories.map(
                           (category) => DropdownMenuItem(
                             value: category.id.toString(),
-                            child: Text(
-                              category.name,
-                              overflow: TextOverflow.ellipsis,
+                            child: AppDropdownOption(
+                              label: category.name,
+                              fallbackIcon: categoryIcon(category.icon),
                             ),
                           ),
                         ),
@@ -487,9 +500,11 @@ class _TransactionsPageState extends State<TransactionsPage>
                         ..._accounts.map(
                           (account) => DropdownMenuItem(
                             value: account.id.toString(),
-                            child: Text(
-                              account.name,
-                              overflow: TextOverflow.ellipsis,
+                            child: AppDropdownOption(
+                              label: account.name,
+                              glyph: account.icon,
+                              fallbackIcon:
+                                  Icons.account_balance_wallet_outlined,
                             ),
                           ),
                         ),
@@ -512,9 +527,11 @@ class _TransactionsPageState extends State<TransactionsPage>
                         ..._accounts.map(
                           (account) => DropdownMenuItem(
                             value: account.id.toString(),
-                            child: Text(
-                              account.name,
-                              overflow: TextOverflow.ellipsis,
+                            child: AppDropdownOption(
+                              label: account.name,
+                              glyph: account.icon,
+                              fallbackIcon:
+                                  Icons.account_balance_wallet_outlined,
                             ),
                           ),
                         ),
@@ -577,9 +594,11 @@ class _TransactionsPageState extends State<TransactionsPage>
                             ..._accounts.map(
                               (account) => DropdownMenuItem(
                                 value: account.id.toString(),
-                                child: Text(
-                                  account.name,
-                                  overflow: TextOverflow.ellipsis,
+                                child: AppDropdownOption(
+                                  label: account.name,
+                                  glyph: account.icon,
+                                  fallbackIcon:
+                                      Icons.account_balance_wallet_outlined,
                                 ),
                               ),
                             )
@@ -587,9 +606,9 @@ class _TransactionsPageState extends State<TransactionsPage>
                             ..._goals.map(
                               (goal) => DropdownMenuItem(
                                 value: goal.id.toString(),
-                                child: Text(
-                                  goal.name,
-                                  overflow: TextOverflow.ellipsis,
+                                child: AppDropdownOption(
+                                  label: goal.name,
+                                  fallbackIcon: Icons.flag_outlined,
                                 ),
                               ),
                             ),
@@ -736,84 +755,179 @@ class _TransactionsPageState extends State<TransactionsPage>
       );
     }
 
-    return Column(
-      children: [
-        _summaryCard(),
-        _filterBar(),
-        if (_status == _TxnStatus.empty && _txns.isEmpty)
-          Expanded(
-            child: FinCard(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 48),
-              child: DashboardEmpty(
-                icon: Icons.receipt_long_outlined,
-                title: 'No transactions found',
-                description: _hasActiveFilters
-                    ? 'Try changing or clearing your filters.'
-                    : 'Add income or expenses in the current period to see them here.',
-                actionLabel: _hasActiveFilters
-                    ? 'Clear filters'
-                    : 'Add transaction',
-                onAction: _hasActiveFilters ? _clearFilters : _addTransaction,
-              ),
+    final isEmpty = _status == _TxnStatus.empty && _txns.isEmpty;
+    // Keep enough tolerance for text-metric rounding without leaving a visible
+    // dead zone between the quick filters and the first result group.
+    final filterHeight = _advancedFilterCount > 0 ? 154.0 : 108.0;
+
+    return RefreshIndicator(
+      onRefresh: _refresh,
+      child: CustomScrollView(
+        controller: _scrollCtrl,
+        physics: const AlwaysScrollableScrollPhysics(),
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        slivers: [
+          SliverToBoxAdapter(child: _summaryCard()),
+          SliverPersistentHeader(
+            pinned: true,
+            delegate: PinnedFilterHeaderDelegate(
+              height: filterHeight,
+              child: _filterBar(),
             ),
-          )
-        else
-          Expanded(
-            child: RefreshIndicator(
-              onRefresh: _refresh,
+          ),
+          if (isEmpty)
+            SliverFillRemaining(
+              hasScrollBody: false,
               child: Padding(
-                padding: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.only(bottom: 96),
                 child: FinCard(
-                  padding: EdgeInsets.zero,
-                  showShadow: false,
-                  child: ListView.builder(
-                    controller: _scrollCtrl,
-                    // Keep the final transaction fully scrollable above the
-                    // add button instead of letting the FAB cover its details.
-                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 120),
-                    itemCount: _txns.length + (_hasMore ? 1 : 0),
-                    itemBuilder: (context, index) {
-                      if (index >= _txns.length) {
-                        return _buildMoreIndicator();
-                      }
-                      final txn = _txns[index];
-                      return Dismissible(
-                        key: ValueKey(txn.id),
-                        direction: DismissDirection.endToStart,
-                        background: Container(
-                          alignment: Alignment.centerRight,
-                          padding: const EdgeInsets.only(right: 20),
-                          margin: const EdgeInsets.only(bottom: 1),
-                          decoration: BoxDecoration(
-                            color: AppColors.danger,
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          child: const Icon(
-                            Icons.delete_outline,
-                            color: Colors.white,
-                          ),
-                        ),
-                        confirmDismiss: (_) => _confirmDelete(txn),
-                        onDismissed: (_) => _doDelete(txn),
-                        child: GestureDetector(
-                          onTap: () => _viewTxn(txn),
-                          child: _txnRow(txn, index),
-                        ),
-                      );
-                    },
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 24,
+                    vertical: 48,
+                  ),
+                  child: DashboardEmpty(
+                    icon: Icons.receipt_long_outlined,
+                    title: 'No transactions found',
+                    description: _hasActiveFilters
+                        ? 'Try changing or clearing your filters.'
+                        : 'Add income or expenses in the current period to see them here.',
+                    actionLabel: _hasActiveFilters
+                        ? 'Clear filters'
+                        : 'Add transaction',
+                    onAction: _hasActiveFilters
+                        ? _clearFilters
+                        : _addTransaction,
                   ),
                 ),
               ),
+            )
+          else
+            SliverPadding(
+              // Lets the final row clear the floating add button.
+              padding: const EdgeInsets.only(bottom: 120),
+              sliver: SliverList(
+                delegate: SliverChildBuilderDelegate(
+                  _buildTransactionListItem,
+                  childCount: _txns.length + (_hasMore ? 1 : 0),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTransactionListItem(BuildContext context, int index) {
+    if (index >= _txns.length) {
+      return _buildMoreIndicator();
+    }
+
+    final txn = _txns[index];
+    final startsDay =
+        index == 0 || !_isSameTransactionDay(txn, _txns[index - 1]);
+    final endsDay =
+        index == _txns.length - 1 ||
+        !_isSameTransactionDay(txn, _txns[index + 1]);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (startsDay) _transactionDayHeader(txn, isFirst: index == 0),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 18),
+          decoration: BoxDecoration(
+            color: AppColors.card,
+            borderRadius: BorderRadius.vertical(
+              top: startsDay ? const Radius.circular(18) : Radius.zero,
+              bottom: endsDay ? const Radius.circular(18) : Radius.zero,
+            ),
+            border: Border(
+              left: const BorderSide(color: AppColors.cardBorder),
+              right: const BorderSide(color: AppColors.cardBorder),
+              top: startsDay
+                  ? const BorderSide(color: AppColors.cardBorder)
+                  : BorderSide.none,
+              bottom: endsDay
+                  ? const BorderSide(color: AppColors.cardBorder)
+                  : BorderSide.none,
             ),
           ),
+          child: Dismissible(
+            key: ValueKey(txn.id),
+            direction: DismissDirection.endToStart,
+            background: Container(
+              alignment: Alignment.centerRight,
+              padding: const EdgeInsets.only(right: 20),
+              margin: const EdgeInsets.only(bottom: 1),
+              decoration: BoxDecoration(
+                color: AppColors.danger,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: const Icon(Icons.delete_outline, color: Colors.white),
+            ),
+            confirmDismiss: (_) => _confirmDelete(txn),
+            onDismissed: (_) => _doDelete(txn),
+            child: GestureDetector(
+              onTap: () => _viewTxn(txn),
+              child: _txnRow(txn, showDivider: !startsDay),
+            ),
+          ),
+        ),
       ],
+    );
+  }
+
+  bool _isSameTransactionDay(TxnItem a, TxnItem b) =>
+      _transactionDayKey(a.date) == _transactionDayKey(b.date);
+
+  String _transactionDayKey(String? value) {
+    final date = DateTime.tryParse(value ?? '');
+    if (date == null) return value ?? '';
+    final local = date.isUtc ? date.toLocal() : date;
+    return '${local.year}-${local.month}-${local.day}';
+  }
+
+  Widget _transactionDayHeader(TxnItem txn, {required bool isFirst}) {
+    final parsed = DateTime.tryParse(txn.date);
+    final date = parsed == null
+        ? null
+        : parsed.isUtc
+        ? parsed.toLocal()
+        : parsed;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final transactionDay = date == null
+        ? null
+        : DateTime(date.year, date.month, date.day);
+    final label = transactionDay == today
+        ? 'Today'
+        : transactionDay == today.subtract(const Duration(days: 1))
+        ? 'Yesterday'
+        : date == null
+        ? 'Date unavailable'
+        : DateFormat(date.year == now.year ? 'd MMMM' : 'd MMMM y')
+              .format(date);
+
+    return Padding(
+      padding: EdgeInsets.only(top: isFirst ? 2 : 14, bottom: 6),
+      child: Semantics(
+        header: true,
+        child: Text(
+          label,
+          style: GoogleFonts.inter(
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            color: AppColors.fieldLabel,
+          ),
+        ),
+      ),
     );
   }
 
   Widget _summaryCard() {
     if (_summaryLoading) {
       return const Padding(
-        padding: EdgeInsets.symmetric(vertical: 12),
+        padding: EdgeInsets.symmetric(vertical: 8),
         child: _CashFlowSummary(
           net: '—',
           spent: '—',
@@ -829,7 +943,7 @@ class _TransactionsPageState extends State<TransactionsPage>
     final income = _summary?.totalIncome.value ?? 0;
     final net = income - spent;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 12),
+      padding: const EdgeInsets.symmetric(vertical: 8),
       child: _CashFlowSummary(
         net: formatCurrency(net),
         spent: formatCurrency(spent),
@@ -844,7 +958,9 @@ class _TransactionsPageState extends State<TransactionsPage>
 
   Widget _filterBar() {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(0, 4, 0, 8),
+      // Leave a small rounding allowance for the chip text metrics while
+      // keeping the list visually close to the pinned controls.
+      padding: const EdgeInsets.fromLTRB(0, 4, 0, 6),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -877,21 +993,15 @@ class _TransactionsPageState extends State<TransactionsPage>
                 ),
                 const SizedBox(width: 8),
                 _QuickFilterChip(
-                  label: 'Expenses',
+                  label: 'Money out',
                   selected: _activeType == 'expense',
                   onTap: () => _setTypeFilter('expense'),
                 ),
                 const SizedBox(width: 8),
                 _QuickFilterChip(
-                  label: 'Income',
+                  label: 'Money in',
                   selected: _activeType == 'income',
                   onTap: () => _setTypeFilter('income'),
-                ),
-                const SizedBox(width: 8),
-                _QuickFilterChip(
-                  label: 'Transfers',
-                  selected: _activeType == 'transfer',
-                  onTap: () => _setTypeFilter('transfer'),
                 ),
               ],
             ),
@@ -902,6 +1012,11 @@ class _TransactionsPageState extends State<TransactionsPage>
               scrollDirection: Axis.horizontal,
               child: Row(
                 children: [
+                  if (_activeType == 'transfer')
+                    _ActiveFilterChip(
+                      label: 'Transfers',
+                      onDeleted: () => _setTypeFilter('all'),
+                    ),
                   if (_categoryFilter.isNotEmpty)
                     _ActiveFilterChip(
                       label: _categoryName(_categoryFilter),
@@ -1014,7 +1129,7 @@ class _TransactionsPageState extends State<TransactionsPage>
     );
   }
 
-  Widget _txnRow(TxnItem txn, int index) {
+  Widget _txnRow(TxnItem txn, {required bool showDivider}) {
     final tone = txn.type == 'income'
         ? 'green'
         : txn.type == 'expense'
@@ -1025,16 +1140,6 @@ class _TransactionsPageState extends State<TransactionsPage>
         : txn.type == 'expense'
         ? '-'
         : '';
-    final destinationType = txn.destinationType.toUpperCase();
-    final typeLabel = destinationType == 'GOAL'
-        ? 'Goal'
-        : destinationType == 'LIABILITY'
-        ? 'Liability'
-        : txn.type == 'income'
-        ? 'Income'
-        : txn.type == 'expense'
-        ? 'Expense'
-        : 'Transfer';
     final icon = txn.type == 'transfer'
         ? Icons.swap_horiz
         : txn.type == 'income'
@@ -1042,17 +1147,17 @@ class _TransactionsPageState extends State<TransactionsPage>
         : Icons.north_east;
     final contextLabel = _transactionContext(txn);
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 15),
+      padding: const EdgeInsets.symmetric(vertical: 13),
       decoration: BoxDecoration(
-        border: index == 0
-            ? null
-            : const Border(top: BorderSide(color: AppColors.line)),
+        border: showDivider
+            ? const Border(top: BorderSide(color: AppColors.line))
+            : null,
       ),
       child: Row(
         children: [
           Container(
-            width: 40,
-            height: 40,
+            width: 38,
+            height: 38,
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: toneSoft(tone),
@@ -1099,7 +1204,7 @@ class _TransactionsPageState extends State<TransactionsPage>
                       Expanded(
                         child: Text(
                           contextLabel,
-                          maxLines: 2,
+                          maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: GoogleFonts.inter(
                             fontSize: 11,
@@ -1111,23 +1216,6 @@ class _TransactionsPageState extends State<TransactionsPage>
                     ],
                   ),
                 ],
-                const SizedBox(height: 3),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(formatDateTime(txn.date), style: muted(11)),
-                    ),
-                    const SizedBox(width: 10),
-                    Text(
-                      typeLabel,
-                      style: GoogleFonts.inter(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.fieldLabel,
-                      ),
-                    ),
-                  ],
-                ),
               ],
             ),
           ),
@@ -1231,7 +1319,7 @@ class _CashFlowSummary extends StatelessWidget {
         : Icons.arrow_downward_rounded;
 
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: AppColors.card,
         borderRadius: BorderRadius.circular(18),
@@ -1254,7 +1342,7 @@ class _CashFlowSummary extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: GoogleFonts.inter(
-                        fontSize: 24,
+                        fontSize: 22,
                         fontWeight: FontWeight.w800,
                         letterSpacing: -0.5,
                         color: AppColors.ink,
@@ -1291,9 +1379,9 @@ class _CashFlowSummary extends StatelessWidget {
                 ),
             ],
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 11),
           _CashFlowComparisonBar(income: incomeAmount, spent: spentAmount),
-          const SizedBox(height: 14),
+          const SizedBox(height: 11),
           Row(
             children: [
               Expanded(
@@ -1365,7 +1453,7 @@ class _CashFlowComparisonBar extends StatelessWidget {
       child: ExcludeSemantics(
         child: Container(
           width: double.infinity,
-          height: 10,
+          height: 8,
           decoration: BoxDecoration(
             color: AppColors.trackBackground,
             gradient: fill,

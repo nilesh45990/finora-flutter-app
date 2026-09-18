@@ -52,6 +52,22 @@ const _groups = [
   ),
 ];
 
+class _PaymentMethod {
+  final int id;
+  final String name;
+
+  const _PaymentMethod({required this.id, required this.name});
+}
+
+const _paymentMethods = [
+  _PaymentMethod(id: 1, name: 'Card'),
+  _PaymentMethod(id: 2, name: 'Bank Transfer'),
+  _PaymentMethod(id: 3, name: 'Cash'),
+  _PaymentMethod(id: 4, name: 'UPI'),
+  _PaymentMethod(id: 5, name: 'Wallet'),
+  _PaymentMethod(id: 6, name: 'Net Banking'),
+];
+
 const _icons = ['🏦', '💵', '👛', '💳', '📈', '💰', '🏧', '🪙'];
 const _colors = [
   AppColors.primary,
@@ -1064,6 +1080,7 @@ class _AccountEditorState extends State<_AccountEditor> {
   late String _icon;
   late Color _color;
   late bool _isDefault;
+  int? _defaultPaymentMethodId;
   bool _saving = false;
   String? _error;
 
@@ -1091,6 +1108,9 @@ class _AccountEditorState extends State<_AccountEditor> {
         _parseColor(detail?.colorCode ?? widget.account?.colorCode) ??
         fallbackGroup.color;
     _isDefault = detail?.isDefault ?? widget.account?.isDefault ?? false;
+    _defaultPaymentMethodId =
+        detail?.defaultPaymentMethodId ??
+        widget.account?.defaultPaymentMethodId;
   }
 
   @override
@@ -1113,6 +1133,7 @@ class _AccountEditorState extends State<_AccountEditor> {
       'icon': _icon,
       'color_code': _colorHex(_color),
       'is_default': _isDefault,
+      'default_payment_method_id': _defaultPaymentMethodId,
     };
     try {
       if (_editing) {
@@ -1324,6 +1345,26 @@ class _AccountEditorState extends State<_AccountEditor> {
                       ),
                     )
                     .toList(),
+              ),
+              const SizedBox(height: 18),
+              DropdownButtonFormField<int?>(
+                initialValue: _defaultPaymentMethodId,
+                decoration: const InputDecoration(
+                  labelText: 'Default payment method',
+                  hintText: 'Select a payment method',
+                ),
+                items: [
+                  const DropdownMenuItem<int?>(
+                    value: null,
+                    child: Text('None'),
+                  ),
+                  for (final pm in _paymentMethods)
+                    DropdownMenuItem<int?>(value: pm.id, child: Text(pm.name)),
+                ],
+                onChanged: _saving
+                    ? null
+                    : (value) =>
+                          setState(() => _defaultPaymentMethodId = value),
               ),
               const SizedBox(height: 18),
               SwitchListTile.adaptive(

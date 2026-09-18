@@ -315,16 +315,30 @@ class CategoryData {
 }
 
 class InsightItem {
+  final String id;
+  final String type;
   final String tone; // red | green | blue
   final String title;
   final String message;
   final String? action;
+  final InsightAccess access;
+  final List<InsightMetric> metrics;
+  final List<InsightChartDatum> chart;
+  final InsightPremiumDetails? premiumDetails;
+  final bool isRead;
 
   const InsightItem({
+    required this.id,
+    required this.type,
     required this.tone,
     required this.title,
     required this.message,
     this.action,
+    this.access = const InsightAccess(),
+    this.metrics = const [],
+    this.chart = const [],
+    this.premiumDetails,
+    this.isRead = false,
   });
 
   factory InsightItem.fromJson(Map<String, dynamic> json) {
@@ -335,13 +349,178 @@ class InsightItem {
         ? 'green'
         : 'blue';
     return InsightItem(
+      id: json['id']?.toString() ?? '',
+      type: json['type']?.toString() ?? 'cash_flow',
       tone: tone,
       title: json['title']?.toString() ?? '',
       message:
           json['explanation']?.toString() ?? json['message']?.toString() ?? '',
       action: json['action']?.toString(),
+      access: json['access'] is Map<String, dynamic>
+          ? InsightAccess.fromJson(json['access'] as Map<String, dynamic>)
+          : const InsightAccess(),
+      metrics: _asList(json['metrics'])
+          .whereType<Map<String, dynamic>>()
+          .map(InsightMetric.fromJson)
+          .toList(),
+      chart: _asList(json['chart'])
+          .whereType<Map<String, dynamic>>()
+          .map(InsightChartDatum.fromJson)
+          .toList(),
+      premiumDetails: json['premiumDetails'] is Map<String, dynamic>
+          ? InsightPremiumDetails.fromJson(
+              json['premiumDetails'] as Map<String, dynamic>,
+            )
+          : null,
+      isRead: json['isRead'] == true,
     );
   }
+
+  InsightItem copyWith({bool? isRead}) => InsightItem(
+    id: id,
+    type: type,
+    tone: tone,
+    title: title,
+    message: message,
+    action: action,
+    access: access,
+    metrics: metrics,
+    chart: chart,
+    premiumDetails: premiumDetails,
+    isRead: isRead ?? this.isRead,
+  );
+}
+
+class InsightAccess {
+  final String tier;
+  final bool locked;
+  final List<String> lockedFields;
+  final String? upgradePath;
+
+  const InsightAccess({
+    this.tier = 'free',
+    this.locked = false,
+    this.lockedFields = const [],
+    this.upgradePath,
+  });
+
+  factory InsightAccess.fromJson(Map<String, dynamic> json) => InsightAccess(
+    tier: json['tier']?.toString() ?? 'free',
+    locked: json['locked'] == true,
+    lockedFields: _asList(json['lockedFields'])
+        .map((value) => value.toString())
+        .toList(),
+    upgradePath: json['upgradePath']?.toString(),
+  );
+}
+
+class InsightMetric {
+  final String label;
+  final double value;
+  final String format;
+
+  const InsightMetric({
+    required this.label,
+    required this.value,
+    required this.format,
+  });
+
+  factory InsightMetric.fromJson(Map<String, dynamic> json) => InsightMetric(
+    label: json['label']?.toString() ?? '',
+    value: _num(json['value']),
+    format: json['format']?.toString() ?? 'count',
+  );
+}
+
+class InsightChartDatum {
+  final String label;
+  final double value;
+
+  const InsightChartDatum({required this.label, required this.value});
+
+  factory InsightChartDatum.fromJson(Map<String, dynamic> json) =>
+      InsightChartDatum(
+        label: json['label']?.toString() ?? '',
+        value: _num(json['value']),
+      );
+}
+
+class InsightPriceHike {
+  final String name;
+  final double previousAmount;
+  final double currentAmount;
+
+  const InsightPriceHike({
+    required this.name,
+    required this.previousAmount,
+    required this.currentAmount,
+  });
+
+  factory InsightPriceHike.fromJson(Map<String, dynamic> json) =>
+      InsightPriceHike(
+        name: json['name']?.toString() ?? '',
+        previousAmount: _num(json['previousAmount']),
+        currentAmount: _num(json['currentAmount']),
+      );
+}
+
+class InsightSuggestedGoal {
+  final String name;
+  final double amount;
+
+  const InsightSuggestedGoal({required this.name, required this.amount});
+
+  factory InsightSuggestedGoal.fromJson(Map<String, dynamic> json) =>
+      InsightSuggestedGoal(
+        name: json['name']?.toString() ?? '',
+        amount: _num(json['amount']),
+      );
+}
+
+class InsightPremiumDetails {
+  final String? projectedExhaustionDate;
+  final double? recommendedDailyLimit;
+  final List<InsightPriceHike> priceHikes;
+  final InsightSuggestedGoal? suggestedGoal;
+  final String? advice;
+
+  const InsightPremiumDetails({
+    this.projectedExhaustionDate,
+    this.recommendedDailyLimit,
+    this.priceHikes = const [],
+    this.suggestedGoal,
+    this.advice,
+  });
+
+  factory InsightPremiumDetails.fromJson(Map<String, dynamic> json) {
+    final dailyLimit = json['recommendedDailyLimit'];
+    return InsightPremiumDetails(
+      projectedExhaustionDate: json['projectedExhaustionDate']?.toString(),
+      recommendedDailyLimit: dailyLimit == null ? null : _num(dailyLimit),
+      priceHikes: _asList(json['priceHikes'])
+          .whereType<Map<String, dynamic>>()
+          .map(InsightPriceHike.fromJson)
+          .toList(),
+      suggestedGoal: json['suggestedGoal'] is Map<String, dynamic>
+          ? InsightSuggestedGoal.fromJson(
+              json['suggestedGoal'] as Map<String, dynamic>,
+            )
+          : null,
+      advice: json['advice']?.toString(),
+    );
+  }
+}
+
+class InsightFeedPage {
+  final List<InsightItem> items;
+  final int total;
+  final bool hasMore;
+
+  const InsightFeedPage({
+    required this.items,
+    required this.total,
+    required this.hasMore,
+  });
 }
 
 class TxnItem {
@@ -988,17 +1167,51 @@ Future<CategoryData> fetchExpenseCategories({
 Future<List<InsightItem>> fetchInsights({
   required PeriodSelection period,
 }) async {
+  final feed = await fetchInsightFeed(period: period, limit: 3);
+  return feed.items;
+}
+
+Future<InsightFeedPage> fetchInsightFeed({
+  required PeriodSelection period,
+  int limit = 12,
+  int offset = 0,
+}) async {
+  final params = {...period.toQuery(), 'limit': '$limit', 'offset': '$offset'};
   final body = await apiGet(
-    '${ApiConfig.apiBase}/api/v1/insights?${_pq(period)}&limit=3&offset=0',
+    '${ApiConfig.apiBase}/api/v1/insights?${Uri(queryParameters: params).query}',
   );
   final data = _unwrap(body);
+  final map = data is Map<String, dynamic> ? data : <String, dynamic>{};
   final items = data is Map<String, dynamic>
       ? _asList(data['items'])
       : _asList(data);
-  return items
+  final parsed = items
       .whereType<Map<String, dynamic>>()
       .map(InsightItem.fromJson)
       .toList();
+  final pagination = map['pagination'] is Map<String, dynamic>
+      ? map['pagination'] as Map<String, dynamic>
+      : <String, dynamic>{};
+  final total = (pagination['total'] as num?)?.toInt() ?? parsed.length;
+  return InsightFeedPage(
+    items: parsed,
+    total: total,
+    hasMore: pagination['hasMore'] == true || offset + parsed.length < total,
+  );
+}
+
+Future<InsightItem> markInsightRead(String id) async {
+  final body = await apiPost(
+    '${ApiConfig.apiBase}/api/v1/insights/$id/read',
+    null,
+  );
+  final data = _unwrap(body);
+  if (data is Map<String, dynamic>) return InsightItem.fromJson(data);
+  throw const ApiException('Invalid insight response', 200);
+}
+
+Future<void> dismissInsight(String id) async {
+  await apiPost('${ApiConfig.apiBase}/api/v1/insights/$id/dismiss', null);
 }
 
 Future<List<BillItem>> fetchUpcomingBills() async {

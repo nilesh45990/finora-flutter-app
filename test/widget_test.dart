@@ -1,13 +1,40 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/material.dart';
 
-import 'package:finora_app/main.dart';
+import 'package:finora_app/constants/branding.dart';
+import 'package:finora_app/pages/login_page.dart';
+import 'package:finora_app/pages/signup_page.dart';
+import 'package:finora_app/theme/app_theme.dart';
 
 void main() {
-  testWidgets('Login page shows web copy', (WidgetTester tester) async {
-    await tester.pumpWidget(const FinoraApp());
+  testWidgets('Login page shows focused auth controls', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(theme: AppTheme.light(), home: const LoginPage()),
+    );
 
-    expect(find.text('Your money is waiting.'), findsOneWidget);
-    expect(find.text('Log in to Finora'), findsOneWidget);
-    expect(find.text('Come back to clarity, not clutter.'), findsOneWidget);
+    expect(find.text('SECURE ACCOUNT ACCESS'), findsOneWidget);
+    expect(find.text('Welcome back.'), findsOneWidget);
+    expect(find.text('Log in to ${Branding.productName}'), findsOneWidget);
+    expect(find.text('EMAIL ADDRESS'), findsOneWidget);
+    expect(find.text('PASSWORD'), findsOneWidget);
+    expect(find.text('Your money is waiting.'), findsNothing);
+    expect(find.text('Come back to clarity, not clutter.'), findsNothing);
+  });
+
+  testWidgets('Signup page uses the focused account form', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(theme: AppTheme.light(), home: const SignupPage()),
+    );
+
+    expect(find.text('CREATE YOUR ACCOUNT'), findsOneWidget);
+    expect(find.text('Let’s get you started.'), findsOneWidget);
+    expect(find.text('YOUR NAME'), findsOneWidget);
+    expect(find.text('EMAIL ADDRESS'), findsOneWidget);
+    expect(find.text('CREATE A PASSWORD'), findsOneWidget);
+    expect(find.text('Make your money feel manageable.'), findsNothing);
   });
 }

@@ -7,7 +7,18 @@ class TransactionAddPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final type = ModalRoute.of(context)?.settings.arguments;
-    return TransactionEditor(initialType: type is String ? type : 'expense');
+    final arguments = ModalRoute.of(context)?.settings.arguments;
+    final type = arguments is Map
+        ? arguments['type']?.toString()
+        : arguments?.toString();
+    return TransactionEditor(
+      initialType: type ?? 'expense',
+      initialDestinationType: arguments is Map
+          ? arguments['destinationType']?.toString()
+          : null,
+      initialDestinationId: arguments is Map
+          ? int.tryParse('${arguments['destinationId'] ?? ''}')
+          : null,
+    );
   }
 }

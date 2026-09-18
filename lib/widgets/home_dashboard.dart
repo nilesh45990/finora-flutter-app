@@ -454,15 +454,15 @@ class HomeDashboard extends StatelessWidget {
 
   Widget _quickActions() {
     const actions = [
-      (Icons.add_rounded, 'Add', 'transactions/add', 'Add Transaction'),
+      (Icons.add_rounded, 'Transaction', 'transactions/add', 'Add Transaction'),
+      (Icons.emoji_events_outlined, 'Goal', 'goals', 'Goals'),
       (
-        Icons.swap_horiz_rounded,
-        'Transfer',
-        'transactions/transfer',
-        'Transfer',
+        Icons.account_balance_wallet_outlined,
+        'Account',
+        'accounts',
+        'Accounts',
       ),
-      (Icons.pie_chart_rounded, 'Budget', 'budget', 'Budget'),
-      (Icons.auto_awesome_rounded, 'Ask AI', 'chat-transactions', 'Coach'),
+      (Icons.credit_card_outlined, 'Liabilities', 'liabilities', 'Liabilities'),
     ];
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -495,13 +495,13 @@ class HomeDashboard extends StatelessWidget {
                         children: [
                           CircleAvatar(
                             radius: 22,
-                            backgroundColor: action.$2 == 'Add'
+                            backgroundColor: action.$3 == 'transactions/add'
                                 ? AppColors.primary
                                 : AppColors.primarySoft,
                             child: Icon(
                               action.$1,
                               size: 25,
-                              color: action.$2 == 'Add'
+                              color: action.$3 == 'transactions/add'
                                   ? Colors.white
                                   : AppColors.primary,
                             ),

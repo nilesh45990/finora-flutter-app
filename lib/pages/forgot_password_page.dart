@@ -88,9 +88,9 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
             padding: const EdgeInsets.symmetric(vertical: 24),
             child: LayoutBuilder(
               builder: (context, constraints) {
-                final isWide = constraints.maxWidth > 900;
-                final panelWidth = isWide ? 1120.0 : 680.0;
-                final width = panelWidth > constraints.maxWidth - 48
+                final isWide = constraints.maxWidth > 700;
+                const panelWidth = 680.0;
+                final width = panelWidth > constraints.maxWidth - 24
                     ? constraints.maxWidth - 24
                     : panelWidth;
                 return Container(
@@ -107,19 +107,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                       ),
                     ],
                   ),
-                  clipBehavior: Clip.antiAlias,
-                  child: isWide
-                      ? Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(flex: 93, child: _buildContent(isWide)),
-                            Expanded(flex: 107, child: _buildShowcase()),
-                          ],
-                        )
-                      : Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [_buildContent(isWide), _buildShowcase()],
-                        ),
+                  child: _buildContent(isWide),
                 );
               },
             ),
@@ -357,158 +345,6 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
               ),
             ),
           ],
-        ],
-      ),
-    );
-  }
-
-  Widget _buildShowcase() {
-    return Container(
-      padding: const EdgeInsets.all(48),
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [AppColors.showcaseStart, AppColors.showcaseEnd],
-          stops: [0.0, 0.68],
-        ),
-      ),
-      child: Stack(
-        children: [
-          Positioned(
-            right: -180,
-            bottom: -170,
-            child: Container(
-              width: 430,
-              height: 430,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(color: const Color(0x33AEA2FF)),
-              ),
-            ),
-          ),
-          Positioned(
-            right: -120,
-            bottom: -110,
-            child: Container(
-              width: 310,
-              height: 310,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(color: const Color(0x33AEA2FF)),
-              ),
-            ),
-          ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(
-                'PRIVATE BY DESIGN',
-                style: GoogleFonts.inter(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 1.8,
-                  color: AppColors.showcaseKicker,
-                ),
-              ),
-              const SizedBox(height: 17),
-              Text(
-                'A short path back to your financial picture.',
-                style: AppTheme.serifShowcaseHeading(42),
-              ),
-              const SizedBox(height: 13),
-              Text(
-                'The link is private, expires after one hour, and stops working as soon as your password is changed.',
-                style: GoogleFonts.inter(
-                  fontSize: 14,
-                  height: 1.65,
-                  color: AppColors.showcaseBody,
-                ),
-              ),
-              const SizedBox(height: 48),
-              Transform.rotate(
-                angle: -2 * 3.14159 / 180,
-                child: Container(
-                  padding: const EdgeInsets.all(24),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.95),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.72),
-                    ),
-                    boxShadow: const [
-                      BoxShadow(
-                        color: Color(0x47050310),
-                        blurRadius: 55,
-                        offset: Offset(0, 25),
-                      ),
-                    ],
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        width: 46,
-                        height: 46,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: AppColors.signupGreenSoft,
-                          borderRadius: BorderRadius.circular(13),
-                        ),
-                        child: const Text(
-                          '✓',
-                          style: TextStyle(
-                            color: AppColors.signupGreenDark,
-                            fontSize: 20,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'PROTECTED RECOVERY',
-                              style: GoogleFonts.inter(
-                                fontSize: 9,
-                                letterSpacing: 1.0,
-                                color: const Color(0xFF8A8597),
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            const Text(
-                              'No password is sent by email',
-                              style: TextStyle(
-                                fontFamily: 'Georgia',
-                                fontFamilyFallback: [
-                                  'Times New Roman',
-                                  'serif',
-                                ],
-                                fontSize: 19,
-                                color: AppColors.loginInk,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              'You choose the new password securely inside Finora.',
-                              style: GoogleFonts.inter(
-                                fontSize: 11,
-                                height: 1.5,
-                                color: const Color(0xFF777284),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
         ],
       ),
     );
