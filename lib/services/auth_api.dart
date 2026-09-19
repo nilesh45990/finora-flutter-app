@@ -401,13 +401,21 @@ Future<String> signup({
   required String name,
   required String email,
   required String password,
+  required bool termsAccepted,
+  required bool privacyAccepted,
 }) async {
   final derived = derivePasswordSha256(password, ApiConfig.authSaltBase64);
 
   final response = await http.post(
     Uri.parse('${ApiConfig.apiBase}/api/v1/auth/signup'),
     headers: {'Content-Type': 'application/json'},
-    body: jsonEncode({'name': name, 'email': email, 'password': derived}),
+    body: jsonEncode({
+      'name': name,
+      'email': email,
+      'password': derived,
+      'terms_accepted': termsAccepted,
+      'privacy_accepted': privacyAccepted,
+    }),
   );
 
   Map<String, dynamic>? body;

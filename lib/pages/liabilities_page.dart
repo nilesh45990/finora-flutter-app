@@ -23,6 +23,7 @@ const _orderedGroups = [
   'Installments',
   'Other liabilities',
   'Paid off',
+  'Closed',
 ];
 const _dueSoonDays = 7;
 
@@ -62,13 +63,23 @@ DateTime? _effectiveDueDate(Liability item) {
 }
 
 bool _isDueSoon(Liability item) {
+  if (item.status != 'ACTIVE') return false;
   final due = _effectiveDueDate(item);
-  return due != null &&
-      !due.isAfter(DateTime.now().add(const Duration(days: _dueSoonDays)));
+  final now = DateTime.now();
+  final cutoff = DateTime(
+    now.year,
+    now.month,
+    now.day + _dueSoonDays,
+    23,
+    59,
+    59,
+  );
+  return due != null && !due.isAfter(cutoff);
 }
 
 String _groupName(Liability item) {
-  if (item.status != 'ACTIVE') return 'Paid off';
+  if (item.status == 'PAID_OFF') return 'Paid off';
+  if (item.status != 'ACTIVE') return 'Closed';
   if (_isDueSoon(item)) return 'Due soon';
   return switch (item.repaymentModel) {
     'AMORTIZED' => 'Loans',
@@ -203,6 +214,7 @@ class _LiabilitiesPageState extends State<LiabilitiesPage> {
                   for (final option in const [
                     ('ACTIVE', 'Active'),
                     ('PAID_OFF', 'Paid off'),
+                    ('CLOSED', 'Closed'),
                     ('ALL', 'All'),
                   ])
                     AppFilterChoice(
@@ -268,6 +280,25 @@ class _LiabilitiesPageState extends State<LiabilitiesPage> {
     if (saved == true && mounted) await _load();
   }
 
+  Future<void> _openPayment(Liability item) async {
+    final linkedAccountId = item.linkedAccountId;
+    final changed = await Navigator.of(context).pushNamed(
+      '/transaction-add',
+      arguments: linkedAccountId == null
+          ? {
+              'type': 'expense',
+              'destinationType': 'LIABILITY',
+              'destinationId': item.id,
+            }
+          : {
+              'type': 'transfer',
+              'destinationType': 'ACCOUNT',
+              'destinationId': linkedAccountId,
+            },
+    );
+    if (changed == true && mounted) await _load();
+  }
+
   Future<void> _showDetails(Liability item) async {
     LiabilityDetails? details;
     if (!item.isAccountProjection) {
@@ -304,9 +335,7 @@ class _LiabilitiesPageState extends State<LiabilitiesPage> {
     if (action == _DetailAction.edit) {
       await _openEditor(details?.liability ?? item);
     } else if (action == _DetailAction.payment) {
-      final changed = await Navigator.of(context)
-          .pushNamed('/transaction-add', arguments: 'expense');
-      if (changed == true && mounted) await _load();
+      await _openPayment(details?.liability ?? item);
     } else {
       await _finishLiability(details?.liability ?? item, action);
     }
@@ -584,15 +613,7 @@ class _LiabilitiesPageState extends State<LiabilitiesPage> {
                   item: items[index],
                   fillHeight: fillHeight,
                   onTap: () => _showDetails(items[index]),
-                  onPayment: () async {
-                    final changed = await Navigator.of(context).pushNamed(
-                      '/transaction-add',
-                      arguments: items[index].linkedAccountId != null
-                          ? 'transfer'
-                          : 'expense',
-                    );
-                    if (changed == true && mounted) await _load();
-                  },
+                  onPayment: () => _openPayment(items[index]),
                 );
             if (columns == 1) {
               return SliverList.separated(

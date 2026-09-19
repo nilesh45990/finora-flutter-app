@@ -105,11 +105,18 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
   }
 
   Future<void> _loadAccounts() async {
+    if (!_loading || _loadError != null) {
+      setState(() {
+        _loading = true;
+        _loadError = null;
+      });
+    }
     try {
       final accounts = await fetchAccounts();
       if (!mounted) return;
       setState(() {
         _accounts = accounts;
+        _loadError = null;
         _loading = false;
       });
     } catch (error) {
@@ -147,6 +154,9 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
       _type = value;
       _model = option.model;
       if (_type != 'CREDIT_CARD') _linkedAccountId = '';
+      if (!const ['AMORTIZED', 'INSTALLMENT'].contains(_model)) {
+        _originalAmount.clear();
+      }
       if (_model != 'REVOLVING') {
         _creditLimit.clear();
         _minimumPayment.clear();
@@ -221,19 +231,6 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
       _saveError = null;
     });
     if (!_formKey.currentState!.validate()) return;
-    if (_type == 'CREDIT_CARD' && _linkedAccountId.isEmpty) {
-      setState(() => _saveError = 'Choose the linked credit-card account.');
-      return;
-    }
-    if (!_editing &&
-        _schedule != 'NONE' &&
-        (_sourceAccountId.isEmpty ||
-            (_optionalValue(_paymentAmount) ?? 0) <= 0)) {
-      setState(
-        () => _saveError = 'Choose a funding account and payment amount.',
-      );
-      return;
-    }
     final values = <String, dynamic>{
       'name': _name.text.trim(),
       'liability_type': _type,
@@ -607,6 +604,9 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
                 }
               });
             },
+            validator: (value) => value == null || value.isEmpty
+                ? 'Choose the linked credit-card account.'
+                : null,
           ),
         ],
         if (const ['AMORTIZED', 'INSTALLMENT'].contains(_model)) ...[
@@ -618,9 +618,16 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
               labelText: 'Original amount',
               prefixText: '₹ ',
             ),
-            validator: (value) => (double.tryParse(value ?? '') ?? 0) <= 0
-                ? 'Original amount is required.'
-                : null,
+            validator: (value) {
+              final amount = double.tryParse(value?.trim() ?? '');
+              if (amount == null || !amount.isFinite || amount <= 0) {
+                return 'Original amount is required.';
+              }
+              final balance = double.tryParse(_balance.text.trim());
+              return balance != null && balance > amount
+                  ? 'Original amount cannot be below the balance.'
+                  : null;
+            },
           ),
         ],
         if (_model != 'BALANCE_ONLY') ...[
@@ -632,6 +639,11 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
               labelText: 'APR (optional)',
               suffixText: '%',
             ),
+            validator: (value) => _validateOptionalPositiveNumber(
+              value,
+              fieldName: 'APR',
+              allowZero: true,
+            ),
           ),
         ],
         if (_model == 'REVOLVING') ...[
@@ -642,6 +654,10 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
             decoration: const InputDecoration(
               labelText: 'Credit limit',
               prefixText: '₹ ',
+            ),
+            validator: (value) => _validateOptionalPositiveNumber(
+              value,
+              fieldName: 'credit limit',
             ),
           ),
         ],
@@ -661,18 +677,17 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
               labelText: 'Minimum due',
               prefixText: '₹ ',
             ),
+            validator: (value) => _validateOptionalPositiveNumber(
+              value,
+              fieldName: 'minimum due',
+            ),
           ),
           const SizedBox(height: 16),
         ],
-        TextFormField(
-          controller: _paymentAmount,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: const InputDecoration(
-            labelText: 'Regular payment (optional)',
-            prefixText: '₹ ',
-          ),
-        ),
-        const SizedBox(height: 16),
+        if (_editing) ...[
+          _paymentAmountField(scheduled: false),
+          const SizedBox(height: 16),
+        ],
         InkWell(
           onTap: _pickDueDate,
           borderRadius: BorderRadius.circular(14),
@@ -709,6 +724,41 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
     ),
   );
 
+  Widget _paymentAmountField({required bool scheduled}) => TextFormField(
+    controller: _paymentAmount,
+    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+    decoration: InputDecoration(
+      labelText: scheduled
+          ? 'Monthly payment amount'
+          : 'Monthly payment amount (optional)',
+      helperText: scheduled ? 'Required for the monthly schedule.' : null,
+      prefixText: '₹ ',
+    ),
+    validator: (value) {
+      final text = value?.trim() ?? '';
+      if (text.isEmpty) {
+        return scheduled ? 'Enter the monthly payment amount.' : null;
+      }
+      return _validateOptionalPositiveNumber(text, fieldName: 'payment amount');
+    },
+  );
+
+  String? _validateOptionalPositiveNumber(
+    String? value, {
+    required String fieldName,
+    bool allowZero = false,
+  }) {
+    final text = value?.trim() ?? '';
+    if (text.isEmpty) return null;
+    final amount = double.tryParse(text);
+    if (amount == null ||
+        !amount.isFinite ||
+        (allowZero ? amount < 0 : amount <= 0)) {
+      return 'Enter a valid $fieldName.';
+    }
+    return null;
+  }
+
   Widget _scheduleCard() => _whiteCard(
     Padding(
       padding: const EdgeInsets.all(18),
@@ -729,29 +779,37 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
             spacing: 8,
             runSpacing: 8,
             children: [
-              for (final option in const [
-                ('NONE', 'No schedule'),
-                ('REMINDER', 'Remind me'),
-                ('AUTO_CREATE', 'Record automatically'),
+              for (final option in [
+                const ('NONE', 'No schedule'),
+                const ('REMINDER', 'Remind me'),
+                if (_model != 'REVOLVING')
+                  const ('AUTO_CREATE', 'Record automatically'),
               ])
                 AppFilterChoice(
                   label: option.$2,
                   selected: _schedule == option.$1,
-                  onSelected: () {
-                    if (_model == 'REVOLVING' && option.$1 == 'AUTO_CREATE') {
-                      return;
-                    }
-                    setState(() => _schedule = option.$1);
-                  },
+                  onSelected: () => setState(() => _schedule = option.$1),
                 ),
             ],
           ),
+          if (_model == 'REVOLVING') ...[
+            const SizedBox(height: 8),
+            Text(
+              'Revolving balances can use reminders, but payments must be recorded after the statement split is known.',
+              style: _style(11, color: AppColors.muted),
+            ),
+          ],
+          const SizedBox(height: 16),
+          _paymentAmountField(scheduled: _schedule != 'NONE'),
           if (_schedule != 'NONE') ...[
             const SizedBox(height: 16),
             DropdownButtonFormField<String>(
               initialValue: _sourceAccountId,
               isExpanded: true,
-              decoration: const InputDecoration(labelText: 'Pay from'),
+              decoration: const InputDecoration(
+                labelText: 'Pay from',
+                helperText: 'Required for the monthly reminder.',
+              ),
               items: [
                 const DropdownMenuItem(
                   value: '',
@@ -768,6 +826,9 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
               ],
               onChanged: (value) =>
                   setState(() => _sourceAccountId = value ?? ''),
+              validator: (value) => value == null || value.isEmpty
+                  ? 'Choose the account used for payments.'
+                  : null,
             ),
           ],
         ],

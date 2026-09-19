@@ -15,6 +15,8 @@ const _income = 'income';
 const _transfer = 'transfer';
 const _accountDestination = 'ACCOUNT';
 const _goalDestination = 'GOAL';
+const _liabilityDestination = 'LIABILITY';
+const _liabilityPaymentCategoryId = 10;
 const _editorWidth = 560.0;
 const _firstTransactionYear = 2020;
 const _types = [
@@ -47,6 +49,8 @@ class _TransactionEditorState extends State<TransactionEditor> {
   final _formKey = GlobalKey<FormState>();
   final _scrollController = ScrollController();
   late final TextEditingController _amount;
+  late final TextEditingController _interestAmount;
+  late final TextEditingController _feeAmount;
   late final TextEditingController _note;
   late final TextEditingController _description;
   late String _type;
@@ -72,6 +76,10 @@ class _TransactionEditorState extends State<TransactionEditor> {
       _type == _income ? AppColors.successInk : AppColors.primary;
   List<CategoryOption> get _typeCategories =>
       _categories.where((c) => c.type == _type).toList();
+  LiabilityOption? get _selectedLiability =>
+      _liabilities.where((item) => item.id == _liabilityId).firstOrNull;
+  bool get _needsLiabilitySplit =>
+      _selectedLiability?.repaymentModel == 'REVOLVING';
 
   @override
   void initState() {
@@ -82,6 +90,8 @@ class _TransactionEditorState extends State<TransactionEditor> {
     _amount = TextEditingController(
       text: transaction?.amount.toStringAsFixed(2) ?? '',
     );
+    _interestAmount = TextEditingController();
+    _feeAmount = TextEditingController();
     _note = TextEditingController(text: transaction?.note ?? '');
     _description = TextEditingController(text: transaction?.description ?? '');
     _date = transaction != null && transaction.date > 0
@@ -98,6 +108,8 @@ class _TransactionEditorState extends State<TransactionEditor> {
   @override
   void dispose() {
     _amount.dispose();
+    _interestAmount.dispose();
+    _feeAmount.dispose();
     _note.dispose();
     _description.dispose();
     _scrollController.dispose();
@@ -123,9 +135,17 @@ class _TransactionEditorState extends State<TransactionEditor> {
         _goals = results[2] as List<GoalOption>;
         _liabilities = results[3] as List<LiabilityOption>;
         final transaction = widget.transaction;
+        final requestedDestinationType =
+            transaction?.destinationType ?? widget.initialDestinationType;
+        final requestedDestinationId =
+            transaction?.destinationId ??
+            widget.initialDestinationId?.toString();
         _categoryId = _knownId(
           _typeCategories.map((c) => c.id),
-          transaction?.categoryId,
+          transaction?.categoryId ??
+              (requestedDestinationType == _liabilityDestination
+                  ? '$_liabilityPaymentCategoryId'
+                  : null),
         );
         _accountId = transaction == null
             ? _accounts.where((a) => a.isDefault).firstOrNull?.id
@@ -134,8 +154,27 @@ class _TransactionEditorState extends State<TransactionEditor> {
           _destinationType == _goalDestination
               ? _goals.map((g) => g.id)
               : _accounts.map((a) => a.id),
-          transaction?.destinationId ?? widget.initialDestinationId?.toString(),
+          requestedDestinationId,
         );
+        if (_isTransfer &&
+            _destinationType == _accountDestination &&
+            _destinationId == _accountId) {
+          final alternativeAccounts = _accounts.where(
+            (account) => account.id != _destinationId,
+          );
+          _accountId =
+              alternativeAccounts
+                  .where((account) => account.isDefault)
+                  .firstOrNull
+                  ?.id ??
+              alternativeAccounts.firstOrNull?.id;
+        }
+        _liabilityId = requestedDestinationType == _liabilityDestination
+            ? _knownId(
+                _liabilities.map((item) => item.id),
+                requestedDestinationId,
+              )
+            : null;
         _loading = false;
       });
     } catch (error) {
@@ -261,9 +300,16 @@ class _TransactionEditorState extends State<TransactionEditor> {
       return;
     }
     final amount = double.parse(_amount.text.trim());
+    final interestAmount = _needsLiabilitySplit
+        ? double.parse(_interestAmount.text.trim())
+        : null;
+    final feeAmount = _needsLiabilitySplit
+        ? double.parse(_feeAmount.text.trim())
+        : null;
     setState(() => _saving = true);
     try {
-      final hasLiability = _liabilityId != null && _categoryId == 10;
+      final hasLiability =
+          _liabilityId != null && _categoryId == _liabilityPaymentCategoryId;
       if (_editing) {
         await updateTransaction(
           widget.transaction!.id,
@@ -298,6 +344,9 @@ class _TransactionEditorState extends State<TransactionEditor> {
           destinationType: hasLiability
               ? 'LIABILITY'
               : (_isTransfer ? _destinationType : null),
+          interestAmount: interestAmount,
+          feeAmount: feeAmount,
+          splitSource: _needsLiabilitySplit ? 'USER_ENTERED' : null,
         );
       }
       if (!mounted) return;
@@ -414,8 +463,11 @@ class _TransactionEditorState extends State<TransactionEditor> {
                                 _destinationFields()
                               else
                                 _categoryField(),
-                              if (!_isTransfer && _categoryId == 10)
+                              if (!_isTransfer &&
+                                  _categoryId == _liabilityPaymentCategoryId)
                                 _buildLiabilityField(),
+                              if (!_editing && _needsLiabilitySplit)
+                                _liabilitySplitFields(),
                             ],
                           ),
                         ),
@@ -672,7 +724,8 @@ class _TransactionEditorState extends State<TransactionEditor> {
       autovalidateMode: _submitted
           ? AutovalidateMode.always
           : AutovalidateMode.disabled,
-      validator: (value) => _categoryId == 10 && value == null
+      validator: (value) =>
+          _categoryId == _liabilityPaymentCategoryId && value == null
           ? 'Select a liability to continue.'
           : null,
       builder: (field) => Column(
@@ -704,7 +757,10 @@ class _TransactionEditorState extends State<TransactionEditor> {
               ],
               selected: _liabilityId,
               emptyMessage: 'No liabilities found. Add a liability first.',
-              onSelected: (id) => setState(() => _liabilityId = id),
+              onSelected: (id) {
+                _liabilityId = id;
+                field.didChange(id);
+              },
             ),
           ),
           if (field.hasError)
@@ -718,6 +774,88 @@ class _TransactionEditorState extends State<TransactionEditor> {
         ],
       ),
     );
+  }
+
+  Widget _liabilitySplitFields() => Padding(
+    padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Divider(height: 1, color: AppColors.line),
+        const SizedBox(height: 16),
+        Text(
+          'STATEMENT ALLOCATION',
+          style: _style(
+            11,
+            weight: FontWeight.w800,
+            color: AppColors.muted,
+          ).copyWith(letterSpacing: .8),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'Confirm how much of this payment is interest or fees. The rest reduces the balance.',
+          style: _style(11, color: AppColors.muted),
+        ),
+        const SizedBox(height: 14),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: TextFormField(
+                controller: _interestAmount,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: const InputDecoration(
+                  labelText: 'Interest portion',
+                  prefixText: '₹ ',
+                  hintText: '0.00',
+                ),
+                validator: (value) =>
+                    _validateAllocationAmount(value, label: 'interest amount'),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: TextFormField(
+                controller: _feeAmount,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: const InputDecoration(
+                  labelText: 'Fee portion',
+                  prefixText: '₹ ',
+                  hintText: '0.00',
+                ),
+                validator: (value) {
+                  final error = _validateAllocationAmount(
+                    value,
+                    label: 'fee amount',
+                  );
+                  if (error != null) return error;
+                  final payment = double.tryParse(_amount.text.trim());
+                  final interest = double.tryParse(_interestAmount.text.trim());
+                  final fee = double.tryParse(value!.trim());
+                  return payment != null &&
+                          interest != null &&
+                          fee != null &&
+                          interest + fee >= payment
+                      ? 'Interest and fees must be below the payment.'
+                      : null;
+                },
+              ),
+            ),
+          ],
+        ),
+      ],
+    ),
+  );
+
+  String? _validateAllocationAmount(String? value, {required String label}) {
+    final amount = double.tryParse(value?.trim() ?? '');
+    return amount == null || !amount.isFinite || amount < 0
+        ? 'Enter a valid $label.'
+        : null;
   }
 
   Widget _destinationFields() {

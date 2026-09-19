@@ -1017,12 +1017,14 @@ class LiabilityOption {
   final double currentBalance;
   final String liabilityType;
   final String repaymentModel;
+  final String status;
   const LiabilityOption({
     required this.id,
     required this.name,
     required this.currentBalance,
     required this.liabilityType,
     required this.repaymentModel,
+    required this.status,
   });
   factory LiabilityOption.fromJson(Map<String, dynamic> json) =>
       LiabilityOption(
@@ -1033,6 +1035,7 @@ class LiabilityOption {
         currentBalance: _num(json['current_balance']),
         liabilityType: json['liability_type']?.toString() ?? '',
         repaymentModel: json['repayment_model']?.toString() ?? '',
+        status: json['status']?.toString() ?? '',
       );
 }
 
@@ -1043,6 +1046,12 @@ Future<List<LiabilityOption>> fetchLiabilities() async {
   return list
       .whereType<Map<String, dynamic>>()
       .map(LiabilityOption.fromJson)
+      .where(
+        (item) =>
+            item.id > 0 &&
+            item.status == 'ACTIVE' &&
+            item.liabilityType != 'CREDIT_CARD',
+      )
       .toList();
 }
 
@@ -1058,6 +1067,9 @@ Future<TransactionDetail> createTransactionApi({
   String? destinationType,
   String? description,
   int? paymentMethodId,
+  double? interestAmount,
+  double? feeAmount,
+  String? splitSource,
 }) async {
   final body = <String, dynamic>{
     'amount': amount,
@@ -1073,6 +1085,9 @@ Future<TransactionDetail> createTransactionApi({
     body['description'] = description;
   }
   if (paymentMethodId != null) body['payment_method_id'] = paymentMethodId;
+  if (interestAmount != null) body['interest_amount'] = interestAmount;
+  if (feeAmount != null) body['fee_amount'] = feeAmount;
+  if (splitSource != null) body['split_source'] = splitSource;
   final resp = await apiPost('${ApiConfig.apiBase}/api/v1/transactions', body);
   final data = _unwrap(resp);
   if (data is Map<String, dynamic>) return TransactionDetail.fromJson(data);

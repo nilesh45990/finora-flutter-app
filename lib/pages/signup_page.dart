@@ -30,6 +30,8 @@ class _SignupPageState extends State<SignupPage> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _obscurePassword = true;
+  bool _termsAccepted = false;
+  bool _privacyAccepted = false;
   bool _isLoading = false;
   String _error = '';
   String _registeredEmail = '';
@@ -46,6 +48,8 @@ class _SignupPageState extends State<SignupPage> {
       _nameController.text.isNotEmpty &&
       _emailController.text.isNotEmpty &&
       _passwordController.text.isNotEmpty &&
+      _termsAccepted &&
+      _privacyAccepted &&
       !_isLoading &&
       _registeredEmail.isEmpty;
 
@@ -65,6 +69,8 @@ class _SignupPageState extends State<SignupPage> {
         name: _nameController.text.trim(),
         email: _emailController.text.trim(),
         password: _passwordController.text,
+        termsAccepted: _termsAccepted,
+        privacyAccepted: _privacyAccepted,
       );
       if (!mounted) return;
       setState(() => _registeredEmail = email);
@@ -231,6 +237,18 @@ class _SignupPageState extends State<SignupPage> {
               tooltip: _obscurePassword ? 'Show password' : 'Hide password',
             ),
           ),
+        ),
+        const SizedBox(height: 16),
+        _buildCheckbox(
+          value: _termsAccepted,
+          onChanged: (val) => setState(() => _termsAccepted = val ?? false),
+          text: 'I accept the Terms of Service',
+        ),
+        const SizedBox(height: 8),
+        _buildCheckbox(
+          value: _privacyAccepted,
+          onChanged: (val) => setState(() => _privacyAccepted = val ?? false),
+          text: 'I accept the Privacy Policy',
         ),
         if (_error.isNotEmpty) ...[
           const SizedBox(height: 14),
@@ -409,6 +427,32 @@ class _SignupPageState extends State<SignupPage> {
         letterSpacing: 0.8,
         color: AppColors.fieldLabel,
       ),
+    );
+  }
+
+  Widget _buildCheckbox({
+    required bool value,
+    required ValueChanged<bool?> onChanged,
+    required String text,
+  }) {
+    return Row(
+      children: [
+        Checkbox(
+          value: value,
+          onChanged: onChanged,
+          activeColor: AppColors.signupGreenDark,
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            text,
+            style: GoogleFonts.inter(
+              fontSize: 13,
+              color: AppColors.loginMuted,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
