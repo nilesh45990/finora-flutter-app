@@ -32,6 +32,7 @@ class TransactionEditor extends StatefulWidget {
   final String initialType;
   final String? initialDestinationType;
   final int? initialDestinationId;
+  final double? initialAmount;
 
   const TransactionEditor({
     super.key,
@@ -39,6 +40,7 @@ class TransactionEditor extends StatefulWidget {
     this.initialType = _expense,
     this.initialDestinationType,
     this.initialDestinationId,
+    this.initialAmount,
   });
 
   @override
@@ -53,6 +55,9 @@ class _TransactionEditorState extends State<TransactionEditor> {
   late final TextEditingController _feeAmount;
   late final TextEditingController _note;
   late final TextEditingController _description;
+  late final TextEditingController _emiTenure;
+  late final TextEditingController _emiInstallmentAmount;
+  late final TextEditingController _emiInterestRate;
   late String _type;
   late DateTime _date;
   int? _categoryId;
@@ -64,6 +69,7 @@ class _TransactionEditorState extends State<TransactionEditor> {
   List<GoalOption> _goals = [];
   List<LiabilityOption> _liabilities = [];
   int? _liabilityId;
+  bool _emiEnabled = false;
   bool _loading = true;
   bool _saving = false;
   bool _submitted = false;
@@ -80,6 +86,32 @@ class _TransactionEditorState extends State<TransactionEditor> {
       _liabilities.where((item) => item.id == _liabilityId).firstOrNull;
   bool get _needsLiabilitySplit =>
       _selectedLiability?.repaymentModel == 'REVOLVING';
+  AccountOption? get _selectedAccount =>
+      _accounts.where((account) => account.id == _accountId).firstOrNull;
+  bool get _isCreditCardPurchase =>
+      _type == _expense && _selectedAccount?.type == 'credit_card';
+  AccountOption? get _selectedDestinationAccount =>
+      _destinationType == _accountDestination
+      ? _accounts.where((account) => account.id == _destinationId).firstOrNull
+      : null;
+  bool get _isCreditCardPayment =>
+      _isTransfer && _selectedDestinationAccount?.type == 'credit_card';
+
+  String _accountBalanceLabel(AccountOption account) {
+    if (account.type != 'credit_card') {
+      return '${formatCurrency(account.balance)} available';
+    }
+    final available =
+        account.availableCredit ??
+        (account.creditLimit == null
+            ? null
+            : (account.creditLimit! + account.balance).clamp(
+                0,
+                account.creditLimit!,
+              ));
+    final outstanding = (-account.balance).clamp(0, double.infinity);
+    return '${formatCurrency(outstanding)} outstanding${available == null ? '' : ' · ${formatCurrency(available)} available'}';
+  }
 
   @override
   void initState() {
@@ -88,12 +120,18 @@ class _TransactionEditorState extends State<TransactionEditor> {
     final initialType = transaction?.type ?? widget.initialType;
     _type = _types.any((t) => t.value == initialType) ? initialType : _expense;
     _amount = TextEditingController(
-      text: transaction?.amount.toStringAsFixed(2) ?? '',
+      text:
+          transaction?.amount.toStringAsFixed(2) ??
+          widget.initialAmount?.toStringAsFixed(2) ??
+          '',
     );
     _interestAmount = TextEditingController();
     _feeAmount = TextEditingController();
     _note = TextEditingController(text: transaction?.note ?? '');
     _description = TextEditingController(text: transaction?.description ?? '');
+    _emiTenure = TextEditingController(text: '3');
+    _emiInstallmentAmount = TextEditingController();
+    _emiInterestRate = TextEditingController(text: '0');
     _date = transaction != null && transaction.date > 0
         ? DateTime.fromMillisecondsSinceEpoch(transaction.date)
         : DateTime.now();
@@ -112,6 +150,9 @@ class _TransactionEditorState extends State<TransactionEditor> {
     _feeAmount.dispose();
     _note.dispose();
     _description.dispose();
+    _emiTenure.dispose();
+    _emiInstallmentAmount.dispose();
+    _emiInterestRate.dispose();
     _scrollController.dispose();
     super.dispose();
   }
@@ -175,6 +216,25 @@ class _TransactionEditorState extends State<TransactionEditor> {
                 requestedDestinationId,
               )
             : null;
+        final selectedLiability = _liabilities
+            .where((item) => item.id == _liabilityId)
+            .firstOrNull;
+        if (selectedLiability != null &&
+            isLinkedCreditCardEmi(
+              selectedLiability.liabilityType,
+              selectedLiability.linkedAccountId,
+            ) &&
+            selectedLiability.linkedAccountId == _accountId) {
+          final fundingAccounts = _accounts.where(
+            (account) => account.type != 'credit_card',
+          );
+          _accountId =
+              fundingAccounts
+                  .where((account) => account.isDefault)
+                  .firstOrNull
+                  ?.id ??
+              fundingAccounts.firstOrNull?.id;
+        }
         _loading = false;
       });
     } catch (error) {
@@ -199,6 +259,7 @@ class _TransactionEditorState extends State<TransactionEditor> {
       _categoryId = null;
       _destinationId = null;
       _liabilityId = null;
+      _emiEnabled = false;
       _submitted = false;
       _saveError = null;
     });
@@ -271,18 +332,30 @@ class _TransactionEditorState extends State<TransactionEditor> {
     if (value != null && mounted) setState(() => onSelected(value));
   }
 
-  List<_Option> _accountOptions({bool destination = false}) => [
-    for (final account in _accounts)
-      if (!destination || account.id != _accountId)
-        _Option(
-          account.id,
-          account.name,
-          subtitle:
-              '${formatCurrency(account.balance)} available${account.isDefault ? ' · Default' : ''}',
-          icon: Icons.account_balance_wallet_outlined,
-          glyph: account.icon,
-        ),
-  ];
+  List<_Option> _accountOptions({bool destination = false}) {
+    final linkedEmiCardId =
+        !destination &&
+            _selectedLiability != null &&
+            isLinkedCreditCardEmi(
+              _selectedLiability!.liabilityType,
+              _selectedLiability!.linkedAccountId,
+            )
+        ? _selectedLiability?.linkedAccountId
+        : null;
+    return [
+      for (final account in _accounts)
+        if ((!destination || account.id != _accountId) &&
+            account.id != linkedEmiCardId)
+          _Option(
+            account.id,
+            account.name,
+            subtitle:
+                '${_accountBalanceLabel(account)}${account.isDefault ? ' · Default' : ''}',
+            icon: Icons.account_balance_wallet_outlined,
+            glyph: account.icon,
+          ),
+    ];
+  }
 
   Future<void> _save() async {
     if (_saving || _loading) return;
@@ -347,6 +420,19 @@ class _TransactionEditorState extends State<TransactionEditor> {
           interestAmount: interestAmount,
           feeAmount: feeAmount,
           splitSource: _needsLiabilitySplit ? 'USER_ENTERED' : null,
+          emiPlan: _emiEnabled
+              ? {
+                  'name': _description.text.trim().isNotEmpty
+                      ? _description.text.trim()
+                      : _note.text.trim(),
+                  'tenure_months': int.parse(_emiTenure.text.trim()),
+                  'installment_amount': double.parse(
+                    _emiInstallmentAmount.text.trim(),
+                  ),
+                  'interest_rate':
+                      double.tryParse(_emiInterestRate.text.trim()) ?? 0,
+                }
+              : null,
         );
       }
       if (!mounted) return;
@@ -473,6 +559,10 @@ class _TransactionEditorState extends State<TransactionEditor> {
                         ),
                         const SizedBox(height: 20),
                         _amountCard(),
+                        if (!_editing && _isCreditCardPurchase) ...[
+                          const SizedBox(height: 16),
+                          _emiCard(),
+                        ],
                         const SizedBox(height: 24),
                         _sectionLabel('A LITTLE CONTEXT'),
                         const SizedBox(height: 10),
@@ -655,6 +745,101 @@ class _TransactionEditorState extends State<TransactionEditor> {
     ),
   );
 
+  Widget _emiCard() => _whiteCard(
+    Padding(
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SwitchListTile.adaptive(
+            contentPadding: EdgeInsets.zero,
+            title: Text(
+              'Purchase converted to EMI',
+              style: _style(14, weight: FontWeight.w700),
+            ),
+            subtitle: Text(
+              'The purchase is counted once; instalments are card payments.',
+              style: _style(11, color: AppColors.muted),
+            ),
+            value: _emiEnabled,
+            onChanged: (value) {
+              setState(() {
+                _emiEnabled = value;
+                if (value && _emiInstallmentAmount.text.trim().isEmpty) {
+                  final purchaseAmount = double.tryParse(_amount.text.trim());
+                  final tenure = int.tryParse(_emiTenure.text.trim()) ?? 1;
+                  if (purchaseAmount != null && purchaseAmount > 0) {
+                    _emiInstallmentAmount.text = (purchaseAmount / tenure)
+                        .toStringAsFixed(2);
+                  }
+                }
+              });
+            },
+          ),
+          if (_emiEnabled) ...[
+            const SizedBox(height: 12),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: TextFormField(
+                    controller: _emiTenure,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Tenure (months)',
+                    ),
+                    validator: (value) {
+                      if (!_emiEnabled) return null;
+                      final tenure = int.tryParse(value?.trim() ?? '');
+                      return tenure == null || tenure <= 0
+                          ? 'Enter the tenure'
+                          : null;
+                    },
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: TextFormField(
+                    controller: _emiInstallmentAmount,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: const InputDecoration(
+                      labelText: 'Monthly instalment',
+                      prefixText: '₹ ',
+                    ),
+                    validator: (value) {
+                      if (!_emiEnabled) return null;
+                      final amount = double.tryParse(value?.trim() ?? '');
+                      return amount == null || amount <= 0
+                          ? 'Enter the instalment'
+                          : null;
+                    },
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _emiInterestRate,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              decoration: const InputDecoration(
+                labelText: 'Interest % (Optional)',
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'The first due date will remain unset until it appears on the card statement.',
+              style: _style(11, color: AppColors.muted),
+            ),
+          ],
+        ],
+      ),
+    ),
+  );
+
   Widget _accountField() {
     final account = _accounts.where((a) => a.id == _accountId).firstOrNull;
     final title = _type == _income ? 'To account' : 'From account';
@@ -664,7 +849,7 @@ class _TransactionEditorState extends State<TransactionEditor> {
       value: account?.name,
       subtitle: account == null
           ? 'Choose an account'
-          : '${formatCurrency(account.balance)} available',
+          : _accountBalanceLabel(account),
       icon: Icons.account_balance_wallet_outlined,
       glyph: account?.icon,
       id: _accountId,
@@ -676,6 +861,10 @@ class _TransactionEditorState extends State<TransactionEditor> {
         emptyMessage: 'No accounts available. Add an account before recording a transaction.',
         onSelected: (id) {
           _accountId = id;
+          if (_accounts.where((item) => item.id == id).firstOrNull?.type !=
+              'credit_card') {
+            _emiEnabled = false;
+          }
           if (_destinationType == _accountDestination && _destinationId == id) {
             _destinationId = null;
           }
@@ -737,7 +926,7 @@ class _TransactionEditorState extends State<TransactionEditor> {
             title: 'Liability',
             value: liability?.name ?? 'Select a liability',
             subtitle: liability != null
-                ? '${formatCurrency(liability.currentBalance)} outstanding · ${liability.liabilityType}'
+                ? '${formatCurrency(liability.currentBalance)} outstanding'
                 : null,
             icon: Icons.credit_card_rounded,
             glyph: liabilityIcon,
@@ -750,7 +939,7 @@ class _TransactionEditorState extends State<TransactionEditor> {
                     l.id,
                     l.name,
                     subtitle:
-                        '${formatCurrency(l.currentBalance)} outstanding · ${l.liabilityType}',
+                        '${formatCurrency(l.currentBalance)} outstanding',
                     icon: Icons.credit_card_rounded,
                     glyph: liabilityTypeFor(l.liabilityType).icon,
                   ),
@@ -759,6 +948,25 @@ class _TransactionEditorState extends State<TransactionEditor> {
               emptyMessage: 'No liabilities found. Add a liability first.',
               onSelected: (id) {
                 _liabilityId = id;
+                final selected = _liabilities
+                    .where((item) => item.id == id)
+                    .firstOrNull;
+                if (selected != null &&
+                    isLinkedCreditCardEmi(
+                      selected.liabilityType,
+                      selected.linkedAccountId,
+                    ) &&
+                    selected.linkedAccountId == _accountId) {
+                  final fundingAccounts = _accounts.where(
+                    (account) => account.type != 'credit_card',
+                  );
+                  _accountId =
+                      fundingAccounts
+                          .where((account) => account.isDefault)
+                          .firstOrNull
+                          ?.id ??
+                      fundingAccounts.firstOrNull?.id;
+                }
                 field.didChange(id);
               },
             ),
@@ -911,6 +1119,8 @@ class _TransactionEditorState extends State<TransactionEditor> {
           value: name,
           subtitle: goal
               ? 'Choose a savings goal'
+              : selectedAccount?.type == 'credit_card'
+              ? 'Card payment · not counted as another expense'
               : 'Choose the receiving account',
           icon: goal ? Icons.flag_outlined : Icons.account_balance_outlined,
           glyph: selectedAccount?.icon,
@@ -1065,7 +1275,9 @@ class _TransactionEditorState extends State<TransactionEditor> {
                         : _editing
                         ? 'Save changes'
                         : _isTransfer
-                        ? 'Save transfer'
+                        ? _isCreditCardPayment
+                              ? 'Pay credit card'
+                              : 'Save transfer'
                         : 'Add ${_type == _income ? 'income' : 'expense'}',
                     style: GoogleFonts.inter(
                       fontSize: 15,

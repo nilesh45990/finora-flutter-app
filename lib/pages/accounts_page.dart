@@ -165,7 +165,11 @@ class _AccountsPageState extends State<AccountsPage> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (_) => _AccountEditor(account: account, detail: detail),
+      builder: (_) => _AccountEditor(
+        account: account,
+        detail: detail,
+        summaryRows: _visibleRows,
+      ),
     );
     if (saved == true && mounted) await _load();
   }
@@ -886,6 +890,17 @@ class _AccountsPageState extends State<AccountsPage> {
           ),
           const SizedBox(height: 12),
           _accountMetrics(row),
+          if (row.type == 'credit_card' && row.availableCredit != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  '${_currency.format(row.availableCredit)} available credit',
+                  style: muted(10),
+                ),
+              ),
+            ),
           const Divider(height: 16, color: AppColors.line),
         ],
       ),
@@ -895,12 +910,25 @@ class _AccountsPageState extends State<AccountsPage> {
   Widget _accountMetrics(AccountSummaryRow row) {
     final data = [
       _AccountMetricData(
-        'Balance',
-        row.currentBalance,
-        row.previousBalance,
-        row.balanceDifference,
+        row.type == 'credit_card' ? 'Outstanding' : 'Balance',
+        row.type == 'credit_card'
+            ? (-row.currentBalance).clamp(0, double.infinity)
+            : row.currentBalance,
+        row.type == 'credit_card'
+            ? (-row.previousBalance).clamp(0, double.infinity)
+            : row.previousBalance,
+        row.type == 'credit_card'
+            ? (-row.currentBalance).clamp(0, double.infinity) -
+                  (-row.previousBalance).clamp(0, double.infinity)
+            : row.balanceDifference,
         row.balanceChangePercent,
-        row.balanceDirection,
+        row.type == 'credit_card'
+            ? row.balanceDirection == 'up'
+                  ? 'down'
+                  : row.balanceDirection == 'down'
+                  ? 'up'
+                  : 'flat'
+            : row.balanceDirection,
         false,
       ),
       _AccountMetricData(
@@ -1065,8 +1093,9 @@ String _colorHex(Color color) =>
 class _AccountEditor extends StatefulWidget {
   final AccountSummaryRow? account;
   final AccountDetail? detail;
+  final List<AccountSummaryRow> summaryRows;
 
-  const _AccountEditor({this.account, this.detail});
+  const _AccountEditor({this.account, this.detail, required this.summaryRows});
 
   @override
   State<_AccountEditor> createState() => _AccountEditorState();
@@ -1076,15 +1105,24 @@ class _AccountEditorState extends State<_AccountEditor> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _nameController;
   late final TextEditingController _balanceController;
+  late final TextEditingController _creditLimitController;
+  late final TextEditingController _statementBalanceController;
+  int? _statementBillingDay;
+  int? _dueDay;
   late String _type;
   late String _icon;
   late Color _color;
   late bool _isDefault;
   int? _defaultPaymentMethodId;
+  int? _linkedBankAccountId;
   bool _saving = false;
   String? _error;
 
   bool get _editing => widget.account != null;
+
+  List<AccountSummaryRow> get _savedBankAccounts => widget.summaryRows
+      .where((r) => r.type == 'bank' || r.type == 'wallet' || r.type == 'cash')
+      .toList();
 
   @override
   void initState() {
@@ -1094,11 +1132,22 @@ class _AccountEditorState extends State<_AccountEditor> {
       (group) => group.type == (detail?.type ?? widget.account?.type ?? 'bank'),
       orElse: () => _groups.first,
     );
+    _type = detail?.type ?? fallbackGroup.type;
     _nameController = TextEditingController(text: detail?.name ?? '');
     _balanceController = TextEditingController(
-      text: '${detail?.balance ?? widget.account?.currentBalance ?? 0}',
+      text:
+          '${_type == 'credit_card' ? (detail?.balance ?? widget.account?.currentBalance ?? 0).abs() : detail?.balance ?? widget.account?.currentBalance ?? 0}',
     );
-    _type = detail?.type ?? fallbackGroup.type;
+    _creditLimitController = TextEditingController(
+      text: detail?.creditLimit != null ? '${detail!.creditLimit}' : '',
+    );
+    _statementBalanceController = TextEditingController(
+      text: detail?.lastStatementBalance != null
+          ? '${detail!.lastStatementBalance}'
+          : '',
+    );
+    _statementBillingDay = detail?.statementBillingDay;
+    _dueDay = detail?.dueDay;
     _icon = detail?.icon?.trim().isNotEmpty == true
         ? detail!.icon!
         : (widget.account?.icon?.trim().isNotEmpty == true
@@ -1111,12 +1160,15 @@ class _AccountEditorState extends State<_AccountEditor> {
     _defaultPaymentMethodId =
         detail?.defaultPaymentMethodId ??
         widget.account?.defaultPaymentMethodId;
+    _linkedBankAccountId = detail?.linkedBankAccountId;
   }
 
   @override
   void dispose() {
     _nameController.dispose();
     _balanceController.dispose();
+    _creditLimitController.dispose();
+    _statementBalanceController.dispose();
     super.dispose();
   }
 
@@ -1129,12 +1181,28 @@ class _AccountEditorState extends State<_AccountEditor> {
     final values = <String, dynamic>{
       'name': _nameController.text.trim(),
       'type': _type,
-      'balance': double.parse(_balanceController.text.trim()),
       'icon': _icon,
       'color_code': _colorHex(_color),
       'is_default': _isDefault,
-      'default_payment_method_id': _defaultPaymentMethodId,
     };
+    if (_type != 'credit_card') {
+      values['balance'] = double.parse(_balanceController.text.trim());
+      values['default_payment_method_id'] = _defaultPaymentMethodId;
+    } else {
+      values['balance'] = -double.parse(_balanceController.text.trim()).abs();
+      final creditLimit = double.tryParse(_creditLimitController.text.trim());
+      if (creditLimit != null) values['credit_limit'] = creditLimit;
+      final statementBalance = double.tryParse(
+        _statementBalanceController.text.trim(),
+      );
+      if (statementBalance != null) {
+        values['last_statement_balance'] = statementBalance;
+      }
+      values['statement_billing_day'] = _statementBillingDay;
+      values['due_day'] = _dueDay;
+      values['linked_bank_account_id'] = _linkedBankAccountId;
+    }
+
     try {
       if (_editing) {
         await updateAccount(widget.account!.id, values);
@@ -1256,21 +1324,158 @@ class _AccountEditorState extends State<_AccountEditor> {
                       },
               ),
               const SizedBox(height: 14),
-              TextFormField(
-                controller: _balanceController,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                  signed: true,
+              if (_type != 'credit_card') ...[
+                TextFormField(
+                  controller: _balanceController,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                    signed: true,
+                  ),
+                  decoration: const InputDecoration(
+                    labelText: 'Opening balance',
+                    prefixText: '₹ ',
+                  ),
+                  validator: (value) =>
+                      double.tryParse(value?.trim() ?? '') == null
+                      ? 'Enter a valid opening balance'
+                      : null,
                 ),
-                decoration: const InputDecoration(
-                  labelText: 'Opening balance',
-                  prefixText: '₹ ',
+                const SizedBox(height: 18),
+                DropdownButtonFormField<int?>(
+                  initialValue: _defaultPaymentMethodId,
+                  decoration: const InputDecoration(
+                    labelText: 'Default payment method',
+                    hintText: 'Select a payment method',
+                  ),
+                  items: [
+                    const DropdownMenuItem<int?>(
+                      value: null,
+                      child: Text('None'),
+                    ),
+                    for (final pm in _paymentMethods)
+                      DropdownMenuItem<int?>(
+                        value: pm.id,
+                        child: Text(pm.name),
+                      ),
+                  ],
+                  onChanged: _saving
+                      ? null
+                      : (value) =>
+                            setState(() => _defaultPaymentMethodId = value),
                 ),
-                validator: (value) =>
-                    double.tryParse(value?.trim() ?? '') == null
-                    ? 'Enter a valid opening balance'
-                    : null,
-              ),
+              ] else ...[
+                TextFormField(
+                  controller: _balanceController,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: const InputDecoration(
+                    labelText: 'Opening outstanding balance',
+                    prefixText: '₹ ',
+                  ),
+                  validator: (value) {
+                    final amount = double.tryParse(value?.trim() ?? '');
+                    if (amount == null || amount < 0) {
+                      return 'Enter a valid opening outstanding balance';
+                    }
+                    final limit = double.tryParse(
+                      _creditLimitController.text.trim(),
+                    );
+                    return limit != null && amount > limit
+                        ? 'Outstanding balance cannot exceed the credit limit'
+                        : null;
+                  },
+                ),
+                const SizedBox(height: 14),
+                TextFormField(
+                  controller: _creditLimitController,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: const InputDecoration(
+                    labelText: 'Credit limit',
+                    prefixText: '₹ ',
+                  ),
+                ),
+                const SizedBox(height: 14),
+                TextFormField(
+                  controller: _statementBalanceController,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                    signed: true,
+                  ),
+                  decoration: const InputDecoration(
+                    labelText: 'Last statement balance (Optional)',
+                    prefixText: '₹ ',
+                  ),
+                ),
+                const SizedBox(height: 14),
+                DropdownButtonFormField<int?>(
+                  initialValue: _linkedBankAccountId,
+                  decoration: const InputDecoration(
+                    labelText: 'Linked bill-pay bank account (Optional)',
+                    hintText: 'Select bank account',
+                  ),
+                  items: [
+                    const DropdownMenuItem<int?>(
+                      value: null,
+                      child: Text('None (Manual payment)'),
+                    ),
+                    for (final acc in _savedBankAccounts)
+                      DropdownMenuItem<int?>(
+                        value: int.tryParse(acc.id),
+                        child: Text('${acc.name} (${acc.type})'),
+                      ),
+                  ],
+                  onChanged: _saving
+                      ? null
+                      : (value) => setState(() => _linkedBankAccountId = value),
+                ),
+                const SizedBox(height: 14),
+                DropdownButtonFormField<int?>(
+                  initialValue: _statementBillingDay,
+                  decoration: const InputDecoration(
+                    labelText: 'Statement / Billing Day (Optional)',
+                    hintText: 'Select statement day',
+                  ),
+                  items: [
+                    const DropdownMenuItem<int?>(
+                      value: null,
+                      child: Text('No statement day set'),
+                    ),
+                    for (var day = 1; day <= 31; day++)
+                      DropdownMenuItem<int?>(
+                        value: day,
+                        child: Text('$day of every month'),
+                      ),
+                  ],
+                  onChanged: _saving
+                      ? null
+                      : (value) => setState(() => _statementBillingDay = value),
+                ),
+                const SizedBox(height: 14),
+                DropdownButtonFormField<int?>(
+                  initialValue: _dueDay,
+                  decoration: const InputDecoration(
+                    labelText: 'Payment due day',
+                    hintText: 'Select due day',
+                  ),
+                  items: [
+                    const DropdownMenuItem<int?>(
+                      value: null,
+                      child: Text('No due day set'),
+                    ),
+                    for (var day = 1; day <= 31; day++)
+                      DropdownMenuItem<int?>(
+                        value: day,
+                        child: Text('$day of every month'),
+                      ),
+                  ],
+                  onChanged: _saving
+                      ? null
+                      : (value) => setState(() => _dueDay = value),
+                ),
+              ],
               const SizedBox(height: 18),
               Text('Color', style: ink(12, weight: FontWeight.w700)),
               const SizedBox(height: 9),
@@ -1345,26 +1550,6 @@ class _AccountEditorState extends State<_AccountEditor> {
                       ),
                     )
                     .toList(),
-              ),
-              const SizedBox(height: 18),
-              DropdownButtonFormField<int?>(
-                initialValue: _defaultPaymentMethodId,
-                decoration: const InputDecoration(
-                  labelText: 'Default payment method',
-                  hintText: 'Select a payment method',
-                ),
-                items: [
-                  const DropdownMenuItem<int?>(
-                    value: null,
-                    child: Text('None'),
-                  ),
-                  for (final pm in _paymentMethods)
-                    DropdownMenuItem<int?>(value: pm.id, child: Text(pm.name)),
-                ],
-                onChanged: _saving
-                    ? null
-                    : (value) =>
-                          setState(() => _defaultPaymentMethodId = value),
               ),
               const SizedBox(height: 18),
               SwitchListTile.adaptive(

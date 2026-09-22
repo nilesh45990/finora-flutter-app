@@ -17,6 +17,11 @@ double _number(dynamic value) {
 
 bool? _optionalBool(dynamic value) => value is bool ? value : null;
 
+int? _optionalInt(dynamic value) {
+  if (value is num) return value.toInt();
+  return int.tryParse('${value ?? ''}'.trim());
+}
+
 class AccountPeriodRange {
   final String from;
   final String to;
@@ -54,6 +59,11 @@ class AccountSummaryRow {
   final String? icon;
   final bool isDefault;
   final int? defaultPaymentMethodId;
+  final double? creditLimit;
+  final double? lastStatementBalance;
+  final int? dueDay;
+  final int? linkedBankAccountId;
+  final double? availableCredit;
   final double currentBalance;
   final double currentIncome;
   final double currentExpense;
@@ -84,6 +94,11 @@ class AccountSummaryRow {
     this.icon,
     required this.isDefault,
     this.defaultPaymentMethodId,
+    this.creditLimit,
+    this.lastStatementBalance,
+    this.dueDay,
+    this.linkedBankAccountId,
+    this.availableCredit,
     required this.currentBalance,
     required this.currentIncome,
     required this.currentExpense,
@@ -120,6 +135,17 @@ class AccountSummaryRow {
       icon: json['icon']?.toString(),
       isDefault: json['is_default'] == true || json['is_default'] == 1,
       defaultPaymentMethodId: json['default_payment_method_id']?.toInt(),
+      creditLimit: json['credit_limit'] == null
+          ? null
+          : _number(json['credit_limit']),
+      lastStatementBalance: json['last_statement_balance'] == null
+          ? null
+          : _number(json['last_statement_balance']),
+      dueDay: _optionalInt(json['due_day']),
+      linkedBankAccountId: json['linked_bank_account_id']?.toInt(),
+      availableCredit: json['available_credit'] == null
+          ? null
+          : _number(json['available_credit']),
       currentBalance: _number(json['current_period_balance']),
       currentIncome: _number(json['current_period_income']),
       currentExpense: _number(json['current_period_expense']),
@@ -174,6 +200,12 @@ class AccountDetail {
   final String? icon;
   final bool isDefault;
   final int? defaultPaymentMethodId;
+  final double? creditLimit;
+  final double? lastStatementBalance;
+  final int? statementBillingDay;
+  final int? dueDay;
+  final bool? manualPayment;
+  final int? linkedBankAccountId;
 
   const AccountDetail({
     required this.id,
@@ -184,6 +216,12 @@ class AccountDetail {
     this.icon,
     required this.isDefault,
     this.defaultPaymentMethodId,
+    this.creditLimit,
+    this.lastStatementBalance,
+    this.statementBillingDay,
+    this.dueDay,
+    this.manualPayment,
+    this.linkedBankAccountId,
   });
 
   factory AccountDetail.fromJson(Map<String, dynamic> json) => AccountDetail(
@@ -195,6 +233,16 @@ class AccountDetail {
     icon: json['icon']?.toString(),
     isDefault: json['is_default'] == true || json['is_default'] == 1,
     defaultPaymentMethodId: json['default_payment_method_id']?.toInt(),
+    creditLimit: json['credit_limit'] == null
+        ? null
+        : _number(json['credit_limit']),
+    lastStatementBalance: json['last_statement_balance'] == null
+        ? null
+        : _number(json['last_statement_balance']),
+    statementBillingDay: _optionalInt(json['statement_billing_day']),
+    dueDay: _optionalInt(json['due_day']),
+    manualPayment: _optionalBool(json['manual_payment']),
+    linkedBankAccountId: json['linked_bank_account_id']?.toInt(),
   );
 }
 

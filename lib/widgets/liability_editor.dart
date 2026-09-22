@@ -4,7 +4,8 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 
 import '../constants/liabilities.dart';
-import '../services/dashboard_api.dart' show AccountOption, fetchAccounts;
+import '../services/dashboard_api.dart'
+    show AccountOption, fetchAccounts, formatCurrency;
 import '../services/liabilities_api.dart';
 import '../theme/app_colors.dart';
 import '../utils/navigation.dart';
@@ -12,6 +13,34 @@ import 'filter_controls.dart';
 import 'selection_controls.dart';
 
 const double _editorWidth = 640;
+const int _maxTenureMonths = 600;
+
+const _repaymentModelOptions = [
+  (
+    value: 'AMORTIZED',
+    label: 'Amortized',
+    description: 'Regular principal and interest payments',
+    icon: Icons.trending_down_rounded,
+  ),
+  (
+    value: 'REVOLVING',
+    label: 'Revolving',
+    description: 'A reusable balance such as credit or overdraft',
+    icon: Icons.sync_alt_rounded,
+  ),
+  (
+    value: 'INSTALLMENT',
+    label: 'Installment',
+    description: 'A fixed purchase or balance repaid over time',
+    icon: Icons.calendar_view_month_rounded,
+  ),
+  (
+    value: 'BALANCE_ONLY',
+    label: 'Balance only',
+    description: 'Track the amount without a repayment structure',
+    icon: Icons.account_balance_wallet_outlined,
+  ),
+];
 
 class LiabilityEditor extends StatefulWidget {
   final Liability? liability;
@@ -34,14 +63,20 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
   late final TextEditingController _minimumPayment;
   late final TextEditingController _creditLimit;
   late final TextEditingController _dueDay;
+  late final TextEditingController _tenureMonths;
+  late final TextEditingController _accountLastFour;
   late final TextEditingController _notes;
   late String _type;
   late String _model;
+  late String _paymentFrequency;
   late String _linkedAccountId;
   String _schedule = 'NONE';
   String _sourceAccountId = '';
   DateTime? _nextDueDate;
+  DateTime? _startDate;
+  DateTime? _expectedEndDate;
   List<AccountOption> _accounts = const [];
+  late bool _setupComplete;
   bool _loading = true;
   bool _saving = false;
   bool _submitted = false;
@@ -49,14 +84,27 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
   String? _saveError;
 
   bool get _editing => widget.liability != null;
+  bool get _linkedCardEmi =>
+      _editing &&
+      widget.liability!.sourceTransactionId != null &&
+      widget.liability!.linkedAccountId != null &&
+      const [
+        'CREDIT_CARD_EMI',
+        'NO_COST_EMI',
+      ].contains(widget.liability!.liabilityType);
   LiabilityTypeOption get _selectedType => liabilityTypeFor(_type);
+  String get _repaymentModelLabel => _repaymentModelOptions
+      .firstWhere((option) => option.value == _model)
+      .label;
 
   @override
   void initState() {
     super.initState();
     final item = widget.liability;
+    _setupComplete = item != null;
     _type = item?.liabilityType ?? 'HOME_LOAN';
     _model = item?.repaymentModel ?? 'AMORTIZED';
+    _paymentFrequency = item?.paymentFrequency ?? 'FLEXIBLE';
     _name = TextEditingController(text: item?.name ?? '');
     _balance = TextEditingController(
       text: item == null ? '' : item.currentBalance.toStringAsFixed(2),
@@ -78,9 +126,17 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
       text: item?.creditLimit?.toString() ?? '',
     );
     _dueDay = TextEditingController(text: item?.dueDay?.toString() ?? '');
+    _tenureMonths = TextEditingController(
+      text: item?.tenureMonths?.toString() ?? '',
+    );
+    _accountLastFour = TextEditingController(
+      text: item?.accountNumberLastFour ?? '',
+    );
     _notes = TextEditingController(text: item?.notes ?? '');
     _linkedAccountId = item?.linkedAccountId?.toString() ?? '';
     _nextDueDate = _parseDate(item?.nextDueDate);
+    _startDate = _parseDate(item?.startDate);
+    _expectedEndDate = _parseDate(item?.expectedEndDate);
     _loadAccounts();
   }
 
@@ -96,6 +152,8 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
       _minimumPayment,
       _creditLimit,
       _dueDay,
+      _tenureMonths,
+      _accountLastFour,
       _notes,
     ]) {
       controller.dispose();
@@ -153,7 +211,9 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
     setState(() {
       _type = value;
       _model = option.model;
-      if (_type != 'CREDIT_CARD') _linkedAccountId = '';
+      if (!const ['CREDIT_CARD', 'CREDIT_CARD_EMI'].contains(_type)) {
+        _linkedAccountId = '';
+      }
       if (!const ['AMORTIZED', 'INSTALLMENT'].contains(_model)) {
         _originalAmount.clear();
       }
@@ -164,6 +224,36 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
       if (_model == 'REVOLVING' && _schedule == 'AUTO_CREATE') {
         _schedule = 'REMINDER';
       }
+    });
+  }
+
+  void _changeRepaymentModel(String value) {
+    setState(() {
+      _model = value;
+      if (!const ['AMORTIZED', 'INSTALLMENT'].contains(_model)) {
+        _originalAmount.clear();
+      }
+      if (_model != 'REVOLVING') {
+        _creditLimit.clear();
+        _minimumPayment.clear();
+      }
+      if (_model == 'REVOLVING' && _schedule == 'AUTO_CREATE') {
+        _schedule = 'REMINDER';
+      }
+    });
+  }
+
+  void _useLinkedAccount(AccountOption account, {bool completeSetup = false}) {
+    setState(() {
+      _type = 'CREDIT_CARD';
+      _model = 'REVOLVING';
+      _linkedAccountId = '${account.id}';
+      _lender.text = account.name;
+      if (!_editing) {
+        _balance.text = account.balance.abs().toStringAsFixed(2);
+      }
+      _creditLimit.text = account.creditLimit?.toStringAsFixed(2) ?? '';
+      if (completeSetup) _setupComplete = true;
     });
   }
 
@@ -191,6 +281,7 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
               const SizedBox(height: 8),
               ...liabilityTypeOptions
                   .where((option) => option.group == group)
+                  .where((option) => option.value != 'CREDIT_CARD_EMI')
                   .map(
                     (option) => Padding(
                       padding: const EdgeInsets.only(bottom: 8),
@@ -212,17 +303,66 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
     if (selected != null && mounted) _changeType(selected);
   }
 
+  Future<void> _pickRepaymentModel() async {
+    final selected = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (context) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: .72,
+        maxChildSize: .92,
+        builder: (context, controller) => ListView(
+          controller: controller,
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+          children: [
+            Text(
+              'Choose repayment model',
+              style: _style(19, weight: FontWeight.w800),
+            ),
+            const SizedBox(height: 14),
+            for (final option in _repaymentModelOptions)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: AppSelectionOptionTile(
+                  title: option.label,
+                  subtitle: option.description,
+                  fallbackIcon: option.icon,
+                  selected: option.value == _model,
+                  onTap: () => Navigator.pop(context, option.value),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (selected != null && mounted) _changeRepaymentModel(selected);
+  }
+
   Future<void> _pickDueDate() async {
+    await _pickDate(
+      current: _nextDueDate,
+      onChanged: (value) => _nextDueDate = value,
+    );
+  }
+
+  Future<void> _pickDate({
+    required DateTime? current,
+    required ValueChanged<DateTime?> onChanged,
+  }) async {
     FocusScope.of(context).unfocus();
     final now = DateTime.now();
     final picked = await showDatePicker(
       context: context,
-      initialDate: _nextDueDate ?? now,
+      initialDate: current ?? now,
       firstDate: DateTime(now.year - 10),
       lastDate: DateTime(now.year + 50),
     );
-    if (picked != null && mounted) setState(() => _nextDueDate = picked);
+    if (picked != null && mounted) setState(() => onChanged(picked));
   }
+
+  String? _formattedDate(DateTime? value) =>
+      value == null ? null : DateFormat('yyyy-MM-dd').format(value);
 
   Future<void> _save() async {
     FocusScope.of(context).unfocus();
@@ -231,10 +371,28 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
       _saveError = null;
     });
     if (!_formKey.currentState!.validate()) return;
+    if (_paymentFrequency == 'YEARLY' && _nextDueDate == null) {
+      setState(
+        () => _saveError = 'Choose the next due date for yearly payments.',
+      );
+      return;
+    }
+    final current = widget.liability;
+    if (_linkedCardEmi &&
+        current != null &&
+        (int.tryParse(_tenureMonths.text.trim()) ?? 0) <
+            current.installmentsPaid + (current.currentBalance > 0 ? 1 : 0)) {
+      setState(
+        () => _saveError =
+            'Tenure must allow for paid instalments and the remaining balance.',
+      );
+      return;
+    }
     final values = <String, dynamic>{
       'name': _name.text.trim(),
       'liability_type': _type,
       'repayment_model': _model,
+      'payment_frequency': _paymentFrequency,
       'original_amount': _optionalValue(_originalAmount),
       if (!_editing) 'current_balance': double.parse(_balance.text.trim()),
       'currency_code': widget.liability?.currencyCode ?? 'INR',
@@ -242,22 +400,41 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
       'minimum_payment': _optionalValue(_minimumPayment),
       'regular_payment_amount': _optionalValue(_paymentAmount),
       'due_day': int.tryParse(_dueDay.text.trim()),
-      'next_due_date': _nextDueDate == null
-          ? null
-          : DateFormat('yyyy-MM-dd').format(_nextDueDate!),
+      'tenure_months': int.tryParse(_tenureMonths.text.trim()),
+      'next_due_date': _formattedDate(_nextDueDate),
       'lender_name': _lender.text.trim().isEmpty ? null : _lender.text.trim(),
+      'account_number_last_four': _accountLastFour.text.trim().isEmpty
+          ? null
+          : _accountLastFour.text.trim(),
+      'start_date': _formattedDate(_startDate),
+      'expected_end_date': _formattedDate(_expectedEndDate),
       'credit_limit': _model == 'REVOLVING'
           ? _optionalValue(_creditLimit)
           : null,
-      'linked_account_id': _type == 'CREDIT_CARD'
+      'linked_account_id':
+          const ['CREDIT_CARD', 'CREDIT_CARD_EMI'].contains(_type)
           ? int.tryParse(_linkedAccountId)
           : null,
       'notes': _notes.text.trim().isEmpty ? null : _notes.text.trim(),
-      if (!_editing) 'schedule_recurring': _schedule != 'NONE',
+      if (!_editing)
+        'schedule_recurring':
+            _paymentFrequency != 'FLEXIBLE' && _schedule != 'NONE',
       if (!_editing && _sourceAccountId.isNotEmpty)
         'source_account_id': int.parse(_sourceAccountId),
       if (!_editing && _schedule != 'NONE') 'recurring_create_mode': _schedule,
     };
+    if (_linkedCardEmi) {
+      for (final field in [
+        'liability_type',
+        'repayment_model',
+        'payment_frequency',
+        'original_amount',
+        'linked_account_id',
+        'start_date',
+      ]) {
+        values.remove(field);
+      }
+    }
     setState(() => _saving = true);
     try {
       if (_editing) {
@@ -296,7 +473,13 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
           leading: IconButton(
             onPressed: _saving
                 ? null
-                : () => goBackOrTo(context, '/liabilities'),
+                : () {
+                    if (!_editing && _setupComplete) {
+                      setState(() => _setupComplete = false);
+                      return;
+                    }
+                    goBackOrTo(context, '/liabilities');
+                  },
             tooltip: 'Back',
             icon: const Icon(Icons.arrow_back_rounded),
           ),
@@ -314,10 +497,14 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
                 )
               : _loadError != null
               ? _loadFailure()
+              : !_setupComplete
+              ? _linkSetup()
               : _form(),
         ),
         bottomNavigationBar:
-            ready && MediaQuery.viewInsetsOf(context).bottom == 0
+            ready &&
+                _setupComplete &&
+                MediaQuery.viewInsetsOf(context).bottom == 0
             ? _saveBar()
             : null,
       ),
@@ -352,6 +539,92 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
     ),
   );
 
+  Widget _linkSetup() {
+    final cardAccounts = _accounts
+        .where((account) => account.type == 'credit_card')
+        .toList();
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: _editorWidth),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Link an existing account?',
+                style: _style(24, weight: FontWeight.w800),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Choose a credit-card account to prefill the lender and account details, or enter the liability yourself.',
+                style: _style(13, color: AppColors.bodyText),
+              ),
+              const SizedBox(height: 24),
+              _sectionLabel('YOUR CREDIT-CARD ACCOUNTS'),
+              const SizedBox(height: 10),
+              _whiteCard(
+                cardAccounts.isEmpty
+                    ? Padding(
+                        padding: const EdgeInsets.all(18),
+                        child: Row(
+                          children: [
+                            const AppOptionIcon(
+                              fallbackIcon: Icons.credit_card_off_outlined,
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                'No credit-card accounts found. You can continue with manual entry.',
+                                style: _style(13, color: AppColors.bodyText),
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    : Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        child: Column(
+                          children: [
+                            for (final account in cardAccounts)
+                              AppSelectionOptionTile(
+                                title: account.name,
+                                subtitle:
+                                    '${formatCurrency(account.balance.abs())} outstanding',
+                                glyph: account.icon,
+                                fallbackIcon: Icons.credit_card_outlined,
+                                selected: false,
+                                onTap: () => _useLinkedAccount(
+                                  account,
+                                  completeSetup: true,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+              ),
+              const SizedBox(height: 16),
+              OutlinedButton.icon(
+                onPressed: () => setState(() => _setupComplete = true),
+                icon: const Icon(Icons.edit_outlined),
+                label: const Text('Enter liability manually'),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(54),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                'Linked card balances stay synchronized with Accounts. Prefilled details can still be reviewed before saving.',
+                textAlign: TextAlign.center,
+                style: _style(11, color: AppColors.muted),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _form() {
     final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     return Column(
@@ -374,18 +647,24 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        _amountCard(),
-                        const SizedBox(height: 24),
                         _sectionLabel('LIABILITY DETAILS'),
                         const SizedBox(height: 10),
                         _whiteCard(_identityFields()),
                         const SizedBox(height: 24),
+                        _sectionLabel('BALANCE DETAILS'),
+                        const SizedBox(height: 10),
+                        _amountCard(),
+                        if (_model != 'BALANCE_ONLY') ...[
+                          const SizedBox(height: 10),
+                          _whiteCard(_balanceFields()),
+                        ],
+                        const SizedBox(height: 24),
                         _sectionLabel('PAYMENT DETAILS'),
                         const SizedBox(height: 10),
                         _whiteCard(_paymentFields()),
-                        if (!_editing) ...[
+                        if (!_editing && _paymentFrequency != 'FLEXIBLE') ...[
                           const SizedBox(height: 24),
-                          _sectionLabel('MONTHLY PAYMENT SETUP'),
+                          _sectionLabel('$_paymentFrequency PAYMENT SETUP'),
                           const SizedBox(height: 10),
                           _scheduleCard(),
                         ],
@@ -521,12 +800,14 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
     child: Column(
       children: [
         InkWell(
-          onTap: _pickType,
+          onTap: _linkedCardEmi ? null : _pickType,
           borderRadius: BorderRadius.circular(14),
           child: InputDecorator(
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
               labelText: 'Liability type',
-              suffixIcon: Icon(Icons.keyboard_arrow_down_rounded),
+              suffixIcon: _linkedCardEmi
+                  ? null
+                  : const Icon(Icons.keyboard_arrow_down_rounded),
             ),
             child: Row(
               children: [
@@ -548,30 +829,27 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
           ),
         ),
         const SizedBox(height: 16),
-        TextFormField(
-          controller: _name,
-          textCapitalization: TextCapitalization.words,
-          textInputAction: TextInputAction.next,
-          decoration: const InputDecoration(
-            labelText: 'Name',
-            hintText: 'e.g. Home loan or GST due',
+        if (_editing) ...[
+          InkWell(
+            onTap: _linkedCardEmi ? null : _pickRepaymentModel,
+            borderRadius: BorderRadius.circular(14),
+            child: InputDecorator(
+              decoration: InputDecoration(
+                labelText: 'Repayment model',
+                helperText: _linkedCardEmi ? 'Set by the card purchase.' : 'Change a flexible balance to an installment when needed.',
+                suffixIcon: _linkedCardEmi
+                    ? null
+                    : const Icon(Icons.keyboard_arrow_down_rounded),
+              ),
+              child: Text(
+                _repaymentModelLabel,
+                style: _style(14, weight: FontWeight.w600),
+              ),
+            ),
           ),
-          validator: (value) => value == null || value.trim().isEmpty
-              ? 'Liability name is required.'
-              : null,
-        ),
-        const SizedBox(height: 16),
-        TextFormField(
-          controller: _lender,
-          textCapitalization: TextCapitalization.words,
-          textInputAction: TextInputAction.next,
-          decoration: const InputDecoration(
-            labelText: 'Lender or person owed',
-            hintText: 'Optional',
-          ),
-        ),
-        if (_type == 'CREDIT_CARD') ...[
           const SizedBox(height: 16),
+        ],
+        if (_type == 'CREDIT_CARD') ...[
           DropdownButtonFormField<String>(
             initialValue: _linkedAccountId,
             isExpanded: true,
@@ -597,22 +875,85 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
               final selected = _accounts
                   .where((account) => '${account.id}' == value)
                   .firstOrNull;
-              setState(() {
-                _linkedAccountId = value ?? '';
-                if (!_editing && selected != null) {
-                  _balance.text = selected.balance.abs().toStringAsFixed(2);
-                }
-              });
+              if (selected != null) {
+                _useLinkedAccount(selected);
+              } else {
+                setState(() => _linkedAccountId = '');
+              }
             },
             validator: (value) => value == null || value.isEmpty
                 ? 'Choose the linked credit-card account.'
                 : null,
           ),
+          const SizedBox(height: 16),
         ],
-        if (const ['AMORTIZED', 'INSTALLMENT'].contains(_model)) ...[
+        if (_linkedCardEmi) ...[
+          InputDecorator(
+            decoration: const InputDecoration(
+              labelText: 'Linked credit-card account',
+              helperText:
+                  'This EMI stays linked to its original card purchase.',
+            ),
+            child: Text(
+              _accounts
+                      .where((account) => '${account.id}' == _linkedAccountId)
+                      .map((account) => account.name)
+                      .firstOrNull ??
+                  _linkedAccountId,
+              style: _style(14, weight: FontWeight.w600),
+            ),
+          ),
+          const SizedBox(height: 16),
+        ],
+        TextFormField(
+          controller: _name,
+          textCapitalization: TextCapitalization.words,
+          textInputAction: TextInputAction.next,
+          decoration: const InputDecoration(
+            labelText: 'Name',
+            hintText: 'e.g. Home loan or GST due',
+          ),
+          validator: (value) => value == null || value.trim().isEmpty
+              ? 'Liability name is required.'
+              : null,
+        ),
+        const SizedBox(height: 16),
+        TextFormField(
+          controller: _lender,
+          textCapitalization: TextCapitalization.words,
+          textInputAction: TextInputAction.next,
+          decoration: const InputDecoration(
+            labelText: 'Lender or person owed',
+            hintText: 'Optional',
+          ),
+        ),
+        if (_editing) ...[
           const SizedBox(height: 16),
           TextFormField(
+            controller: _accountLastFour,
+            keyboardType: TextInputType.number,
+            inputFormatters: [
+              FilteringTextInputFormatter.digitsOnly,
+              LengthLimitingTextInputFormatter(4),
+            ],
+            decoration: const InputDecoration(
+              labelText: 'Account last four (optional)',
+              hintText: '1234',
+            ),
+          ),
+        ],
+      ],
+    ),
+  );
+
+  Widget _balanceFields() => Padding(
+    padding: const EdgeInsets.all(18),
+    child: Column(
+      children: [
+        if (const ['AMORTIZED', 'INSTALLMENT'].contains(_model)) ...[
+          TextFormField(
             controller: _originalAmount,
+            enabled: !_linkedCardEmi,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             decoration: const InputDecoration(
               labelText: 'Original amount',
@@ -628,6 +969,20 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
                   ? 'Original amount cannot be below the balance.'
                   : null;
             },
+          ),
+        ],
+        if (_model == 'REVOLVING') ...[
+          TextFormField(
+            controller: _creditLimit,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: const InputDecoration(
+              labelText: 'Credit limit',
+              prefixText: '₹ ',
+            ),
+            validator: (value) => _validateOptionalPositiveNumber(
+              value,
+              fieldName: 'credit limit',
+            ),
           ),
         ],
         if (_model != 'BALANCE_ONLY') ...[
@@ -646,21 +1001,6 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
             ),
           ),
         ],
-        if (_model == 'REVOLVING') ...[
-          const SizedBox(height: 16),
-          TextFormField(
-            controller: _creditLimit,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: const InputDecoration(
-              labelText: 'Credit limit',
-              prefixText: '₹ ',
-            ),
-            validator: (value) => _validateOptionalPositiveNumber(
-              value,
-              fieldName: 'credit limit',
-            ),
-          ),
-        ],
       ],
     ),
   );
@@ -669,6 +1009,46 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
     padding: const EdgeInsets.all(18),
     child: Column(
       children: [
+        Align(
+          alignment: Alignment.centerLeft,
+          child: Text(
+            'Payment schedule',
+            style: _style(13, weight: FontWeight.w700),
+          ),
+        ),
+        const SizedBox(height: 10),
+        if (!_linkedCardEmi)
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final option in [
+                const ('FLEXIBLE', 'Flexible'),
+                const ('MONTHLY', 'Monthly'),
+                const ('YEARLY', 'Yearly'),
+              ])
+                AppFilterChoice(
+                  label: option.$2,
+                  selected: _paymentFrequency == option.$1,
+                  onSelected: () => setState(() {
+                    _paymentFrequency = option.$1;
+                    if (_paymentFrequency == 'FLEXIBLE') _schedule = 'NONE';
+                  }),
+                ),
+            ],
+          )
+        else
+          Text('Monthly', style: _style(14, weight: FontWeight.w600)),
+        const SizedBox(height: 8),
+        Text(
+          _paymentFrequency == 'FLEXIBLE'
+              ? 'Record payments whenever they happen.'
+              : _paymentFrequency == 'MONTHLY'
+              ? 'Payment is expected each month.'
+              : 'Payment is expected each year. Set the next due date below.',
+          style: _style(11, color: AppColors.muted),
+        ),
+        const SizedBox(height: 16),
         if (_model == 'REVOLVING') ...[
           TextFormField(
             controller: _minimumPayment,
@@ -684,25 +1064,44 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
           ),
           const SizedBox(height: 16),
         ],
-        if (_editing) ...[
-          _paymentAmountField(scheduled: false),
-          const SizedBox(height: 16),
-        ],
-        InkWell(
-          onTap: _pickDueDate,
-          borderRadius: BorderRadius.circular(14),
-          child: InputDecorator(
-            decoration: const InputDecoration(
-              labelText: 'Next due date (optional)',
-              suffixIcon: Icon(Icons.calendar_today_outlined),
-            ),
-            child: Text(
-              _nextDueDate == null
-                  ? 'Not set'
-                  : DateFormat('EEE, d MMM yyyy').format(_nextDueDate!),
-              style: _style(14, weight: FontWeight.w600),
-            ),
+        _paymentAmountField(
+          scheduled:
+              !_editing &&
+              _paymentFrequency != 'FLEXIBLE' &&
+              _schedule != 'NONE',
+        ),
+        const SizedBox(height: 16),
+        TextFormField(
+          controller: _tenureMonths,
+          keyboardType: TextInputType.number,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          decoration: const InputDecoration(
+            labelText: 'Tenure (months, optional)',
+            helperText: 'Planned term; does not change the payment schedule.',
           ),
+          validator: (value) {
+            final text = value?.trim() ?? '';
+            if (text.isEmpty) {
+              return _linkedCardEmi ? 'Enter the EMI tenure.' : null;
+            }
+            final months = int.tryParse(text);
+            final minimum = _linkedCardEmi
+                ? widget.liability!.installmentsPaid +
+                      (widget.liability!.currentBalance > 0 ? 1 : 0)
+                : 1;
+            return months == null ||
+                    months < minimum ||
+                    months > _maxTenureMonths
+                ? 'Use $minimum–$_maxTenureMonths months.'
+                : null;
+          },
+        ),
+        const SizedBox(height: 16),
+        _dateField(
+          label: 'Next due date (optional)',
+          value: _nextDueDate,
+          onPick: _pickDueDate,
+          onClear: () => setState(() => _nextDueDate = null),
         ),
         const SizedBox(height: 16),
         TextFormField(
@@ -720,7 +1119,57 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
                 : null;
           },
         ),
+        if (_editing && !_linkedCardEmi) ...[
+          const SizedBox(height: 16),
+          _dateField(
+            label: 'Start date (optional)',
+            value: _startDate,
+            onPick: () => _pickDate(
+              current: _startDate,
+              onChanged: (value) => _startDate = value,
+            ),
+            onClear: () => setState(() => _startDate = null),
+          ),
+        ],
+        if (_editing) ...[
+          const SizedBox(height: 16),
+          _dateField(
+            label: 'Expected end date (optional)',
+            value: _expectedEndDate,
+            onPick: () => _pickDate(
+              current: _expectedEndDate,
+              onChanged: (value) => _expectedEndDate = value,
+            ),
+            onClear: () => setState(() => _expectedEndDate = null),
+          ),
+        ],
       ],
+    ),
+  );
+
+  Widget _dateField({
+    required String label,
+    required DateTime? value,
+    required VoidCallback onPick,
+    required VoidCallback onClear,
+  }) => InkWell(
+    onTap: onPick,
+    borderRadius: BorderRadius.circular(14),
+    child: InputDecorator(
+      decoration: InputDecoration(
+        labelText: label,
+        suffixIcon: value == null
+            ? const Icon(Icons.calendar_today_outlined)
+            : IconButton(
+                tooltip: 'Clear date',
+                onPressed: onClear,
+                icon: const Icon(Icons.close_rounded),
+              ),
+      ),
+      child: Text(
+        value == null ? 'Not set' : DateFormat('EEE, d MMM yyyy').format(value),
+        style: _style(14, weight: FontWeight.w600),
+      ),
     ),
   );
 
@@ -729,15 +1178,15 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
     keyboardType: const TextInputType.numberWithOptions(decimal: true),
     decoration: InputDecoration(
       labelText: scheduled
-          ? 'Monthly payment amount'
-          : 'Monthly payment amount (optional)',
-      helperText: scheduled ? 'Required for the monthly schedule.' : null,
+          ? 'Expected payment amount'
+          : 'Expected payment amount (optional)',
+      helperText: scheduled ? 'Required for the recurring payment.' : null,
       prefixText: '₹ ',
     ),
     validator: (value) {
       final text = value?.trim() ?? '';
       if (text.isEmpty) {
-        return scheduled ? 'Enter the monthly payment amount.' : null;
+        return scheduled ? 'Enter the expected payment amount.' : null;
       }
       return _validateOptionalPositiveNumber(text, fieldName: 'payment amount');
     },
@@ -766,7 +1215,7 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            'How should Finora help each month?',
+            'How should Finora help with ${_paymentFrequency.toLowerCase()} payments?',
             style: _style(14, weight: FontWeight.w700),
           ),
           const SizedBox(height: 6),
@@ -799,8 +1248,6 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
               style: _style(11, color: AppColors.muted),
             ),
           ],
-          const SizedBox(height: 16),
-          _paymentAmountField(scheduled: _schedule != 'NONE'),
           if (_schedule != 'NONE') ...[
             const SizedBox(height: 16),
             DropdownButtonFormField<String>(
@@ -808,7 +1255,7 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
               isExpanded: true,
               decoration: const InputDecoration(
                 labelText: 'Pay from',
-                helperText: 'Required for the monthly reminder.',
+                helperText: 'Required for the recurring payment.',
               ),
               items: [
                 const DropdownMenuItem(

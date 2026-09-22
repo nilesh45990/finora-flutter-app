@@ -64,6 +64,13 @@ const List<LiabilityTypeOption> liabilityTypeOptions = [
     model: 'REVOLVING',
   ),
   (
+    group: 'Installments',
+    value: 'CREDIT_CARD_EMI',
+    label: 'Credit-card EMI',
+    icon: '💳',
+    model: 'INSTALLMENT',
+  ),
+  (
     group: 'Credit and overdraft',
     value: 'LINE_OF_CREDIT',
     label: 'Line of credit',
@@ -140,3 +147,7 @@ LiabilityTypeOption liabilityTypeFor(String value) =>
       (option) => option.value == value,
       orElse: () => liabilityTypeOptions.last,
     );
+
+bool isLinkedCreditCardEmi(String liabilityType, int? linkedAccountId) =>
+    linkedAccountId != null &&
+    const ['CREDIT_CARD_EMI', 'NO_COST_EMI'].contains(liabilityType);

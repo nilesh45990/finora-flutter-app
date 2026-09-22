@@ -64,7 +64,8 @@ class FinoraApp extends StatelessWidget {
         '/verify-email': (context) {
           final args = ModalRoute.of(context)?.settings.arguments;
           final email = args is Map ? args['email']?.toString() ?? '' : '';
-          return VerifyEmailPage(email: email);
+          final token = args is Map ? args['token']?.toString() ?? '' : '';
+          return VerifyEmailPage(email: email, token: token);
         },
         '/dashboard': (_) => const DashboardPage(),
         '/accounts': (_) => const AccountsPage(),

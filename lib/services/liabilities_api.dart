@@ -23,6 +23,7 @@ class Liability {
   final String name;
   final String liabilityType;
   final String repaymentModel;
+  final String paymentFrequency;
   final double? originalAmount;
   final double currentBalance;
   final String currencyCode;
@@ -38,6 +39,9 @@ class Liability {
   final double? creditLimit;
   final String status;
   final int? linkedAccountId;
+  final int? sourceTransactionId;
+  final int? tenureMonths;
+  final int installmentsPaid;
   final int? recurringTemplateId;
   final String? notes;
   final bool isAccountProjection;
@@ -49,6 +53,7 @@ class Liability {
     required this.name,
     required this.liabilityType,
     required this.repaymentModel,
+    required this.paymentFrequency,
     required this.originalAmount,
     required this.currentBalance,
     required this.currencyCode,
@@ -64,6 +69,9 @@ class Liability {
     required this.creditLimit,
     required this.status,
     required this.linkedAccountId,
+    required this.sourceTransactionId,
+    required this.tenureMonths,
+    required this.installmentsPaid,
     required this.recurringTemplateId,
     required this.notes,
     required this.isAccountProjection,
@@ -76,6 +84,7 @@ class Liability {
     name: json['name']?.toString() ?? '',
     liabilityType: json['liability_type']?.toString() ?? 'OTHER_LIABILITY',
     repaymentModel: json['repayment_model']?.toString() ?? 'BALANCE_ONLY',
+    paymentFrequency: json['payment_frequency']?.toString() ?? 'FLEXIBLE',
     originalAmount: _optionalNumber(json['original_amount']),
     currentBalance: _number(json['current_balance']),
     currencyCode: json['currency_code']?.toString() ?? 'INR',
@@ -91,6 +100,9 @@ class Liability {
     creditLimit: _optionalNumber(json['credit_limit']),
     status: json['status']?.toString() ?? 'ACTIVE',
     linkedAccountId: _optionalInt(json['linked_account_id']),
+    sourceTransactionId: _optionalInt(json['source_transaction_id']),
+    tenureMonths: _optionalInt(json['tenure_months']),
+    installmentsPaid: _optionalInt(json['installments_paid']) ?? 0,
     recurringTemplateId: _optionalInt(json['recurring_template_id']),
     notes: json['notes']?.toString(),
     isAccountProjection: json['is_account_projection'] == true,

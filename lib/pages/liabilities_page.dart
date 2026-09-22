@@ -41,7 +41,15 @@ DateTime? _parseDate(String? value) {
 DateTime? _effectiveDueDate(Liability item) {
   final explicit = _parseDate(item.nextDueDate);
   if (explicit != null) {
-    return DateTime(explicit.year, explicit.month, explicit.day, 23, 59, 59);
+    var due = DateTime(explicit.year, explicit.month, explicit.day, 23, 59, 59);
+    final now = DateTime.now();
+    while (due.isBefore(now) && item.paymentFrequency != 'FLEXIBLE') {
+      final year = due.year + (item.paymentFrequency == 'YEARLY' ? 1 : 0);
+      final month = due.month + (item.paymentFrequency == 'MONTHLY' ? 1 : 0);
+      final lastDay = DateTime(year, month + 1, 0).day;
+      due = DateTime(year, month, explicit.day.clamp(1, lastDay), 23, 59, 59);
+    }
+    return due;
   }
   final day = item.dueDay;
   if (day == null) return null;
@@ -282,18 +290,31 @@ class _LiabilitiesPageState extends State<LiabilitiesPage> {
 
   Future<void> _openPayment(Liability item) async {
     final linkedAccountId = item.linkedAccountId;
+    final paymentAmount = item.regularPaymentAmount ?? item.minimumPayment;
     final changed = await Navigator.of(context).pushNamed(
       '/transaction-add',
-      arguments: linkedAccountId == null
+      arguments: isLinkedCreditCardEmi(item.liabilityType, item.linkedAccountId)
           ? {
               'type': 'expense',
               'destinationType': 'LIABILITY',
               'destinationId': item.id,
+              if (paymentAmount != null && paymentAmount > 0)
+                'amount': paymentAmount,
+            }
+          : linkedAccountId == null
+          ? {
+              'type': 'expense',
+              'destinationType': 'LIABILITY',
+              'destinationId': item.id,
+              if (paymentAmount != null && paymentAmount > 0)
+                'amount': paymentAmount,
             }
           : {
               'type': 'transfer',
               'destinationType': 'ACCOUNT',
               'destinationId': linkedAccountId,
+              if (paymentAmount != null && paymentAmount > 0)
+                'amount': paymentAmount,
             },
     );
     if (changed == true && mounted) await _load();
@@ -441,15 +462,22 @@ class _LiabilitiesPageState extends State<LiabilitiesPage> {
     final now = DateTime.now();
     final outstanding = active.fold<double>(
       0,
-      (sum, item) => sum + item.currentBalance,
-    );
-    final committed = active.fold<double>(
-      0,
       (sum, item) =>
-          sum + (item.regularPaymentAmount ?? item.minimumPayment ?? 0),
+          sum +
+          (isLinkedCreditCardEmi(item.liabilityType, item.linkedAccountId)
+              ? 0
+              : item.currentBalance),
     );
+    final committed = active
+        .where((item) => item.paymentFrequency == 'MONTHLY')
+        .fold<double>(
+          0,
+          (sum, item) =>
+              sum + (item.regularPaymentAmount ?? item.minimumPayment ?? 0),
+        );
     final dueThisMonth = active
         .where((item) {
+          if (item.paymentFrequency == 'FLEXIBLE') return false;
           final due = _effectiveDueDate(item);
           return due != null && due.year == now.year && due.month == now.month;
         })
@@ -827,7 +855,14 @@ class _LiabilityCard extends StatelessWidget {
               Expanded(
                 child: _CardFact(
                   label: 'Next due',
-                  value: due == null ? 'Not set' : _shortDate.format(due),
+                  value: due == null
+                      ? isLinkedCreditCardEmi(
+                              item.liabilityType,
+                              item.linkedAccountId,
+                            )
+                            ? 'Awaiting statement'
+                            : 'Not set'
+                      : _shortDate.format(due),
                 ),
               ),
               Expanded(
@@ -838,8 +873,21 @@ class _LiabilityCard extends StatelessWidget {
               ),
               Expanded(
                 child: _CardFact(
-                  label: 'Status',
-                  value: item.isAccountProjection
+                  label:
+                      isLinkedCreditCardEmi(
+                        item.liabilityType,
+                        item.linkedAccountId,
+                      )
+                      ? 'Instalments'
+                      : 'Status',
+                  value:
+                      isLinkedCreditCardEmi(
+                            item.liabilityType,
+                            item.linkedAccountId,
+                          ) &&
+                          item.tenureMonths != null
+                      ? '${item.installmentsPaid}/${item.tenureMonths} paid'
+                      : item.isAccountProjection
                       ? 'Linked card'
                       : item.status.replaceAll('_', ' ').toLowerCase(),
                 ),
@@ -860,7 +908,12 @@ class _LiabilityCard extends StatelessWidget {
                       size: 18,
                     ),
                     label: Text(
-                      item.linkedAccountId != null
+                      isLinkedCreditCardEmi(
+                            item.liabilityType,
+                            item.linkedAccountId,
+                          )
+                          ? 'Pay EMI'
+                          : item.linkedAccountId != null
                           ? 'Pay card'
                           : 'Record payment',
                       maxLines: 1,
@@ -958,6 +1011,7 @@ class _LiabilityDetailsSheet extends StatelessWidget {
   bool get _canFinish =>
       !item.isAccountProjection &&
       item.liabilityType != 'CREDIT_CARD' &&
+      !isLinkedCreditCardEmi(item.liabilityType, item.linkedAccountId) &&
       item.status == 'ACTIVE';
   @override
   Widget build(BuildContext context) => DraggableScrollableSheet(
@@ -1298,6 +1352,11 @@ class _LiabilityDetailsSheet extends StatelessWidget {
         value: _readable(item.repaymentModel),
       ),
       (
+        icon: Icons.event_repeat_outlined,
+        label: 'Payment schedule',
+        value: _readable(item.paymentFrequency),
+      ),
+      (
         icon: Icons.account_balance_outlined,
         label: 'Lender',
         value: item.lenderName?.isNotEmpty == true
@@ -1319,9 +1378,20 @@ class _LiabilityDetailsSheet extends StatelessWidget {
             : 'Flexible',
       ),
       (
+        icon: Icons.calendar_view_month_rounded,
+        label: 'Tenure',
+        value: item.tenureMonths == null
+            ? 'Not set'
+            : '${item.tenureMonths} months',
+      ),
+      (
         icon: Icons.event_outlined,
         label: 'Next due',
-        value: due == null ? 'Not set' : DateFormat('d MMM y').format(due),
+        value: due == null
+            ? isLinkedCreditCardEmi(item.liabilityType, item.linkedAccountId)
+                  ? 'Awaiting statement'
+                  : 'Not set'
+            : DateFormat('d MMM y').format(due),
       ),
     ];
     return LayoutBuilder(
@@ -1549,7 +1619,12 @@ class _LiabilityDetailsSheet extends StatelessWidget {
                         size: 18,
                       ),
                       label: Text(
-                        item.linkedAccountId != null
+                        isLinkedCreditCardEmi(
+                              item.liabilityType,
+                              item.linkedAccountId,
+                            )
+                            ? 'Pay EMI'
+                            : item.linkedAccountId != null
                             ? 'Pay card'
                             : 'Record payment',
                       ),

@@ -19,6 +19,9 @@ class TransactionAddPage extends StatelessWidget {
       initialDestinationId: arguments is Map
           ? int.tryParse('${arguments['destinationId'] ?? ''}')
           : null,
+      initialAmount: arguments is Map
+          ? double.tryParse('${arguments['amount'] ?? ''}')
+          : null,
     );
   }
 }

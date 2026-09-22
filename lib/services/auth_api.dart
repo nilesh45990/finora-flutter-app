@@ -84,6 +84,16 @@ Future<void> setPendingVerificationEmail(String email) async {
   await prefs.setString(_pendingVerificationEmailKey, email);
 }
 
+Future<String> getPendingVerificationEmail() async {
+  final prefs = await SharedPreferences.getInstance();
+  return prefs.getString(_pendingVerificationEmailKey) ?? '';
+}
+
+Future<void> clearPendingVerificationEmail() async {
+  final prefs = await SharedPreferences.getInstance();
+  await prefs.remove(_pendingVerificationEmailKey);
+}
+
 Future<String?> getToken() async {
   final prefs = await SharedPreferences.getInstance();
   return prefs.getString(_tokenKey);
@@ -499,4 +509,62 @@ Future<void> changePassword({
       'new_password': newPasswordHash,
     },
   );
+}
+
+/// Mirrors `verifyEmailToken()` in finora-web/src/api/auth.ts.
+Future<void> verifyEmailToken(String token) async {
+  final url =
+      Uri.parse('${ApiConfig.apiBase}/api/v1/auth/email/verify?token=$token');
+  final response = await http.get(url);
+
+  Map<String, dynamic>? body;
+  try {
+    final decoded = jsonDecode(response.body);
+    if (decoded is Map<String, dynamic>) body = decoded;
+  } catch (_) {
+    body = null;
+  }
+
+  if (response.statusCode < 200 || response.statusCode >= 300) {
+    throw ApiException(
+      body?['message']?.toString() ?? 'Email verification failed',
+      response.statusCode,
+      code: body?['error']?.toString(),
+      details: body?['details'] is Map<String, dynamic>
+          ? body!['details'] as Map<String, dynamic>
+          : null,
+    );
+  }
+
+  await clearPendingVerificationEmail();
+}
+
+/// Mirrors `resendVerificationEmail()` in finora-web/src/api/auth.ts.
+Future<void> resendVerificationEmail(String email) async {
+  final response = await http.post(
+    Uri.parse('${ApiConfig.apiBase}/api/v1/auth/email/resend'),
+    headers: {'Content-Type': 'application/json'},
+    body: jsonEncode({'email': email}),
+  );
+
+  Map<String, dynamic>? body;
+  try {
+    final decoded = jsonDecode(response.body);
+    if (decoded is Map<String, dynamic>) body = decoded;
+  } catch (_) {
+    body = null;
+  }
+
+  if (response.statusCode < 200 || response.statusCode >= 300) {
+    throw ApiException(
+      body?['message']?.toString() ?? 'Could not resend verification email',
+      response.statusCode,
+      code: body?['error']?.toString(),
+      details: body?['details'] is Map<String, dynamic>
+          ? body!['details'] as Map<String, dynamic>
+          : null,
+    );
+  }
+
+  await setPendingVerificationEmail(email);
 }
