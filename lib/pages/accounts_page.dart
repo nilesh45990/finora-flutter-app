@@ -572,14 +572,14 @@ class _AccountsPageState extends State<AccountsPage> {
                 Expanded(
                   child: _metricColumn(
                     _MetricData(
-                      'Income',
-                      currentIncome,
-                      previousIncome,
-                      false,
-                      Icons.south_west_rounded,
-                      AppColors.successInk,
-                      AppColors.successSoft,
-                    ),
+'Inflow',
+      currentIncome,
+      previousIncome,
+      false,
+      Icons.south_west_rounded,
+      AppColors.successInk,
+      AppColors.successSoft,
+    ),
                   ),
                 ),
                 const VerticalDivider(
@@ -590,11 +590,11 @@ class _AccountsPageState extends State<AccountsPage> {
                 Expanded(
                   child: _metricColumn(
                     _MetricData(
-                      'Expenses',
-                      currentExpense,
-                      previousExpense,
-                      true,
-                      Icons.north_east_rounded,
+'Outflow',
+      currentExpense,
+      previousExpense,
+      true,
+      Icons.north_east_rounded,
                       AppColors.dangerInk,
                       AppColors.dangerSoft,
                     ),
@@ -932,7 +932,7 @@ class _AccountsPageState extends State<AccountsPage> {
         false,
       ),
       _AccountMetricData(
-        'Income',
+        'Inflow',
         row.currentIncome,
         row.previousIncome,
         row.incomeDifference,
@@ -941,7 +941,7 @@ class _AccountsPageState extends State<AccountsPage> {
         false,
       ),
       _AccountMetricData(
-        'Expenses',
+        'Outflow',
         row.currentExpense,
         row.previousExpense,
         row.expenseDifference,

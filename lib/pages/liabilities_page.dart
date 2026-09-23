@@ -97,6 +97,15 @@ String _groupName(Liability item) {
   };
 }
 
+bool _isLinkedCard(Liability item) =>
+    item.liabilityType == 'CREDIT_CARD' && item.linkedAccountId != null;
+
+String _paymentActionLabel(Liability item) =>
+    _isLinkedCard(item) ? 'Pay card' : 'Record payment';
+
+IconData _paymentActionIcon(Liability item) =>
+    _isLinkedCard(item) ? Icons.credit_card_outlined : Icons.create_rounded;
+
 class LiabilitiesPage extends StatefulWidget {
   const LiabilitiesPage({super.key});
 
@@ -293,15 +302,7 @@ class _LiabilitiesPageState extends State<LiabilitiesPage> {
     final paymentAmount = item.regularPaymentAmount ?? item.minimumPayment;
     final changed = await Navigator.of(context).pushNamed(
       '/transaction-add',
-      arguments: isLinkedCreditCardEmi(item.liabilityType, item.linkedAccountId)
-          ? {
-              'type': 'expense',
-              'destinationType': 'LIABILITY',
-              'destinationId': item.id,
-              if (paymentAmount != null && paymentAmount > 0)
-                'amount': paymentAmount,
-            }
-          : linkedAccountId == null
+      arguments: linkedAccountId == null
           ? {
               'type': 'expense',
               'destinationType': 'LIABILITY',
@@ -825,6 +826,7 @@ class _LiabilityCard extends StatelessWidget {
               child: LinearProgressIndicator(
                 value: progress,
                 minHeight: 7,
+                backgroundColor: AppColors.trackBackground,
                 color: utilization ? AppColors.warning : AppColors.success,
               ),
             ),
@@ -901,21 +903,9 @@ class _LiabilityCard extends StatelessWidget {
                 Expanded(
                   child: FilledButton.icon(
                     onPressed: onPayment,
-                    icon: Icon(
-                      item.linkedAccountId != null
-                          ? Icons.credit_card_outlined
-                          : Icons.add_card_outlined,
-                      size: 18,
-                    ),
+                    icon: Icon(_paymentActionIcon(item), size: 18),
                     label: Text(
-                      isLinkedCreditCardEmi(
-                            item.liabilityType,
-                            item.linkedAccountId,
-                          )
-                          ? 'Pay EMI'
-                          : item.linkedAccountId != null
-                          ? 'Pay card'
-                          : 'Record payment',
+                      _paymentActionLabel(item),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -1612,21 +1602,11 @@ class _LiabilityDetailsSheet extends StatelessWidget {
                     child: FilledButton.icon(
                       onPressed: () =>
                           Navigator.pop(context, _DetailAction.payment),
-                      icon: Icon(
-                        item.linkedAccountId != null
-                            ? Icons.credit_card_outlined
-                            : Icons.add_card_outlined,
-                        size: 18,
-                      ),
+                      icon: Icon(_paymentActionIcon(item), size: 18),
                       label: Text(
-                        isLinkedCreditCardEmi(
-                              item.liabilityType,
-                              item.linkedAccountId,
-                            )
-                            ? 'Pay EMI'
-                            : item.linkedAccountId != null
-                            ? 'Pay card'
-                            : 'Record payment',
+                        _paymentActionLabel(item),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                       style: FilledButton.styleFrom(
                         minimumSize: const Size.fromHeight(50),

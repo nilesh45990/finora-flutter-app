@@ -371,6 +371,12 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
       _saveError = null;
     });
     if (!_formKey.currentState!.validate()) return;
+    if (_paymentFrequency == 'MONTHLY' && _dueDay.text.trim().isEmpty) {
+      setState(
+        () => _saveError = 'Choose the usual due day for monthly payments.',
+      );
+      return;
+    }
     if (_paymentFrequency == 'YEARLY' && _nextDueDate == null) {
       setState(
         () => _saveError = 'Choose the next due date for yearly payments.',
@@ -399,9 +405,13 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
       'interest_rate': _optionalValue(_interestRate),
       'minimum_payment': _optionalValue(_minimumPayment),
       'regular_payment_amount': _optionalValue(_paymentAmount),
-      'due_day': int.tryParse(_dueDay.text.trim()),
+      'due_day': _paymentFrequency == 'MONTHLY'
+          ? int.tryParse(_dueDay.text.trim())
+          : null,
       'tenure_months': int.tryParse(_tenureMonths.text.trim()),
-      'next_due_date': _formattedDate(_nextDueDate),
+      'next_due_date': _paymentFrequency == 'MONTHLY'
+          ? null
+          : _formattedDate(_nextDueDate),
       'lender_name': _lender.text.trim().isEmpty ? null : _lender.text.trim(),
       'account_number_last_four': _accountLastFour.text.trim().isEmpty
           ? null
@@ -1033,6 +1043,11 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
                   onSelected: () => setState(() {
                     _paymentFrequency = option.$1;
                     if (_paymentFrequency == 'FLEXIBLE') _schedule = 'NONE';
+                    if (_paymentFrequency == 'MONTHLY') {
+                      _nextDueDate = null;
+                    } else {
+                      _dueDay.clear();
+                    }
                   }),
                 ),
             ],
@@ -1097,28 +1112,34 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
           },
         ),
         const SizedBox(height: 16),
-        _dateField(
-          label: 'Next due date (optional)',
-          value: _nextDueDate,
-          onPick: _pickDueDate,
-          onClear: () => setState(() => _nextDueDate = null),
-        ),
-        const SizedBox(height: 16),
-        TextFormField(
-          controller: _dueDay,
-          keyboardType: TextInputType.number,
-          decoration: const InputDecoration(
-            labelText: 'Usual due day (optional)',
-            hintText: '1–31',
+        if (_paymentFrequency == 'MONTHLY')
+          TextFormField(
+            controller: _dueDay,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(
+              labelText: 'Usual due day',
+              hintText: '1–31',
+              helperText: 'The next due date is calculated automatically.',
+            ),
+            validator: (value) {
+              if (value == null || value.trim().isEmpty) {
+                return 'Choose the usual due day.';
+              }
+              final day = int.tryParse(value);
+              return day == null || day < 1 || day > 31
+                  ? 'Use a day from 1 to 31.'
+                  : null;
+            },
+          )
+        else
+          _dateField(
+            label: _paymentFrequency == 'YEARLY'
+                ? 'Next due date'
+                : 'Due date (optional)',
+            value: _nextDueDate,
+            onPick: _pickDueDate,
+            onClear: () => setState(() => _nextDueDate = null),
           ),
-          validator: (value) {
-            if (value == null || value.trim().isEmpty) return null;
-            final day = int.tryParse(value);
-            return day == null || day < 1 || day > 31
-                ? 'Use a day from 1 to 31.'
-                : null;
-          },
-        ),
         if (_editing && !_linkedCardEmi) ...[
           const SizedBox(height: 16),
           _dateField(

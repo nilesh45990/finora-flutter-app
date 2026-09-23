@@ -315,6 +315,38 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
     }
   }
 
+  Future<void> _startLinkedCardEmiTransfer(
+    ChatLiabilityOption liability,
+  ) async {
+    if (_sending || liability.linkedAccountId == null) return;
+    final previousFlow = _quickFlow;
+    setState(() {
+      _sending = true;
+      _quickFlow = null;
+    });
+    try {
+      final options = await getChatQuickOptions('transfer');
+      if (!mounted) return;
+      final flow = _QuickFlow(options: options)
+        ..destinationType = 'ACCOUNT'
+        ..destinationId = liability.linkedAccountId;
+      setState(() {
+        _quickAmountController.text = _amountInputValue(
+          liability.regularPaymentAmount,
+        );
+        _quickFlow = flow;
+      });
+      _scrollToBottom();
+    } catch (error) {
+      if (mounted) {
+        setState(() => _quickFlow = previousFlow);
+        _addAssistantError(error);
+      }
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
   Future<void> _submitQuickFlow() async {
     final flow = _quickFlow;
     if (flow == null || _sending) return;
@@ -623,16 +655,22 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
                   (liability) => _quickChoice(
                     '${liability.name} · ${_money.format(liability.currentBalance)} outstanding',
                     Icons.credit_card_outlined,
-                    () => update(() {
-                      flow.liabilityId = liability.id;
-                      _quickAmountController.text = _amountInputValue(
-                        liability.regularPaymentAmount,
-                      );
-                      flow.sourceAccountId = null;
-                      flow.paymentMethodId = null;
-                      flow.paymentMethodChosen = false;
-                      flow.date = null;
-                    }),
+                    () {
+                      if (liability.isLinkedCardEmi) {
+                        _startLinkedCardEmiTransfer(liability);
+                        return;
+                      }
+                      update(() {
+                        flow.liabilityId = liability.id;
+                        _quickAmountController.text = _amountInputValue(
+                          liability.regularPaymentAmount,
+                        );
+                        flow.sourceAccountId = null;
+                        flow.paymentMethodId = null;
+                        flow.paymentMethodChosen = false;
+                        flow.date = null;
+                      });
+                    },
                     selected: flow.liabilityId == liability.id,
                   ),
                 )
@@ -664,7 +702,9 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
                 Icons.account_balance_wallet_outlined,
                 () => update(() {
                   flow.sourceAccountId = account.id;
-                  flow.destinationId = null;
+                  if (flow.destinationId == account.id) {
+                    flow.destinationId = null;
+                  }
                   flow.paymentMethodId = null;
                   flow.paymentMethodChosen =
                       account.type.toLowerCase() == 'cash';

@@ -197,22 +197,40 @@ class ChatAccountOption extends ChatOption {
 }
 
 class ChatLiabilityOption extends ChatOption {
+  final String liabilityType;
   final double currentBalance;
   final double regularPaymentAmount;
+  final int? linkedAccountId;
+  final int? sourceTransactionId;
 
   const ChatLiabilityOption({
     required super.id,
     required super.name,
+    required this.liabilityType,
     required this.currentBalance,
     required this.regularPaymentAmount,
+    required this.linkedAccountId,
+    required this.sourceTransactionId,
   });
+
+  bool get isLinkedCardEmi =>
+      linkedAccountId != null &&
+      sourceTransactionId != null &&
+      const ['CREDIT_CARD_EMI', 'NO_COST_EMI'].contains(liabilityType);
 
   factory ChatLiabilityOption.fromJson(Map<String, dynamic> json) =>
       ChatLiabilityOption(
         id: _integer(json['id']),
         name: json['name']?.toString() ?? '',
+        liabilityType: json['liability_type']?.toString() ?? '',
         currentBalance: _number(json['current_balance']),
         regularPaymentAmount: _number(json['regular_payment_amount']),
+        linkedAccountId: json['linked_account_id'] == null
+            ? null
+            : _integer(json['linked_account_id']),
+        sourceTransactionId: json['source_transaction_id'] == null
+            ? null
+            : _integer(json['source_transaction_id']),
       );
 }
 
