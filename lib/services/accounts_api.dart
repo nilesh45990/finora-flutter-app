@@ -15,7 +15,14 @@ double _number(dynamic value) {
   return double.tryParse('${value ?? ''}'.trim()) ?? 0;
 }
 
-bool? _optionalBool(dynamic value) => value is bool ? value : null;
+bool? _optionalBool(dynamic value) {
+  if (value is bool) return value;
+  if (value is num) return value != 0;
+  final normalized = value?.toString().trim().toLowerCase();
+  if (normalized == 'true' || normalized == '1') return true;
+  if (normalized == 'false' || normalized == '0') return false;
+  return null;
+}
 
 int? _optionalInt(dynamic value) {
   if (value is num) return value.toInt();
@@ -51,6 +58,7 @@ class AccountSummaryRow {
   final String name;
   final String type;
   final bool? isSystem;
+  final bool? isGlobal;
   final bool? isManual;
   final bool? editable;
   final String? sourceType;
@@ -86,6 +94,7 @@ class AccountSummaryRow {
     required this.name,
     required this.type,
     this.isSystem,
+    this.isGlobal,
     this.isManual,
     this.editable,
     this.sourceType,
@@ -127,6 +136,7 @@ class AccountSummaryRow {
       name: json['name']?.toString() ?? '',
       type: json['type']?.toString() ?? '',
       isSystem: _optionalBool(json['is_system']),
+      isGlobal: _optionalBool(json['is_global']),
       isManual: _optionalBool(json['is_manual']),
       editable: _optionalBool(json['editable']),
       sourceType: json['source_type']?.toString(),
@@ -166,19 +176,24 @@ class AccountSummaryRow {
   }
 
   bool get isVisible {
-    if (isSystem != null) return true;
+    if (type == 'cash') return true;
+    if (isSystem == true || isGlobal == true) return false;
+    final normalized = (sourceType ?? source ?? '').trim().toLowerCase();
+    if (const ['system', 'global'].contains(normalized)) return false;
+    if (isSystem == false || isGlobal == false) return true;
     if (editable != null) return editable!;
     if (isManual != null) return isManual!;
-    final normalized = (sourceType ?? source ?? '').trim().toLowerCase();
     return normalized.isEmpty ||
         const ['manual', 'user', 'custom'].contains(normalized);
   }
 
   bool get canEdit {
-    if (isSystem != null) return !isSystem!;
+    if (isSystem == true || isGlobal == true) return false;
+    final normalized = (sourceType ?? source ?? '').trim().toLowerCase();
+    if (const ['system', 'global'].contains(normalized)) return false;
+    if (!isVisible) return false;
     if (editable != null) return editable!;
     if (isManual != null) return isManual!;
-    final normalized = (sourceType ?? source ?? '').trim().toLowerCase();
     return normalized.isEmpty ||
         const ['manual', 'user', 'custom'].contains(normalized);
   }

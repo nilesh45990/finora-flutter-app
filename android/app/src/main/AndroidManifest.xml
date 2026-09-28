@@ -1,6 +1,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- Required for all API calls (auth, dashboard, notifications). -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Restricted permissions: used only after an explicit user opt-in to import
+         bank and payment SMS messages. Require Google Play declaration approval. -->
+    <uses-permission android:name="android.permission.READ_SMS"/>
+    <uses-permission android:name="android.permission.RECEIVE_SMS"/>
     <!-- Dev API runs over plain http (see API_BASE). Production builds
          should switch API_BASE to https and remove this flag. -->
     <application
@@ -35,6 +39,15 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+        <receiver
+            android:name=".FinancialSmsReceiver"
+            android:enabled="true"
+            android:exported="true"
+            android:permission="android.permission.BROADCAST_SMS">
+            <intent-filter>
+                <action android:name="android.provider.Telephony.SMS_RECEIVED" />
+            </intent-filter>
+        </receiver>
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and

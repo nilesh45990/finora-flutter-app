@@ -19,6 +19,14 @@ const _liabilityDestination = 'LIABILITY';
 const _liabilityPaymentCategoryId = 10;
 const _editorWidth = 560.0;
 const _firstTransactionYear = 2020;
+const _autoCreate = 'AUTO_CREATE';
+const _reminder = 'REMINDER';
+const _recurringFrequencies = [
+  (id: 1, name: 'Daily'),
+  (id: 2, name: 'Weekly'),
+  (id: 3, name: 'Monthly'),
+  (id: 4, name: 'Yearly'),
+];
 const _types = [
   (value: _expense, label: 'Expense', icon: Icons.north_east_rounded),
   (value: _income, label: 'Income', icon: Icons.south_west_rounded),
@@ -33,6 +41,7 @@ class TransactionEditor extends StatefulWidget {
   final String? initialDestinationType;
   final int? initialDestinationId;
   final double? initialAmount;
+  final bool initialRecurring;
 
   const TransactionEditor({
     super.key,
@@ -41,6 +50,7 @@ class TransactionEditor extends StatefulWidget {
     this.initialDestinationType,
     this.initialDestinationId,
     this.initialAmount,
+    this.initialRecurring = false,
   });
 
   @override
@@ -58,6 +68,7 @@ class _TransactionEditorState extends State<TransactionEditor> {
   late final TextEditingController _emiTenure;
   late final TextEditingController _emiInstallmentAmount;
   late final TextEditingController _emiInterestRate;
+  late final TextEditingController _recurringInterval;
   late String _type;
   late DateTime _date;
   int? _categoryId;
@@ -70,6 +81,11 @@ class _TransactionEditorState extends State<TransactionEditor> {
   List<LiabilityOption> _liabilities = [];
   int? _liabilityId;
   bool _emiEnabled = false;
+  late bool _recurring;
+  int? _recurringFrequencyId;
+  DateTime _recurringStartDate = DateTime.now();
+  DateTime? _recurringEndDate;
+  String _recurringCreateMode = _autoCreate;
   bool _loading = true;
   bool _saving = false;
   bool _submitted = false;
@@ -78,13 +94,61 @@ class _TransactionEditorState extends State<TransactionEditor> {
 
   bool get _editing => widget.transaction != null;
   bool get _isTransfer => _type == _transfer;
+  bool get _isDebtPayment =>
+      _type == _expense && _categoryId == _liabilityPaymentCategoryId;
   Color get _accent =>
       _type == _income ? AppColors.successInk : AppColors.primary;
   List<CategoryOption> get _typeCategories =>
       _categories.where((c) => c.type == _type).toList();
   LiabilityOption? get _selectedLiability =>
       _liabilities.where((item) => item.id == _liabilityId).firstOrNull;
+  List<LiabilityOption> get _liabilityPaymentOptions =>
+      _liabilities.where((item) {
+        if (isLinkedCreditCardEmi(item.liabilityType, item.linkedAccountId)) {
+          return false;
+        }
+        if (item.liabilityType != 'CREDIT_CARD') return item.status == 'ACTIVE';
+        final hasActiveEmi = _liabilities.any(
+          (candidate) =>
+              candidate.status == 'ACTIVE' &&
+              isLinkedCreditCardEmi(
+                candidate.liabilityType,
+                candidate.linkedAccountId,
+              ) &&
+              candidate.linkedAccountId == item.linkedAccountId,
+        );
+        return item.currentBalance > 0 || hasActiveEmi;
+      }).toList();
+  bool get _isConsolidatedCardPayment =>
+      _selectedLiability?.liabilityType == 'CREDIT_CARD' &&
+      _selectedLiability?.linkedAccountId != null;
+  List<LiabilityOption> _activeCardEmis(LiabilityOption card) => _liabilities
+      .where(
+        (item) =>
+            item.status == 'ACTIVE' &&
+            isLinkedCreditCardEmi(item.liabilityType, item.linkedAccountId) &&
+            item.linkedAccountId == card.linkedAccountId,
+      )
+      .toList();
+  double _cardMonthlyEmi(LiabilityOption card) => _activeCardEmis(card).fold(
+    0,
+    (sum, item) =>
+        sum +
+        item.currentInstallmentDue.clamp(0, item.currentBalance).toDouble(),
+  );
+  double _cardStatementDue(LiabilityOption card) => creditCardStatementTotalDue(
+    revolvingBalance: card.currentBalance,
+    monthlyInstallments: [_cardMonthlyEmi(card)],
+  );
+  List<LiabilityOption> get _selectedCardEmis => !_isConsolidatedCardPayment
+      ? const []
+      : _activeCardEmis(_selectedLiability!);
+  double get _selectedCardMonthlyEmi =>
+      !_isConsolidatedCardPayment ? 0 : _cardMonthlyEmi(_selectedLiability!);
+  double get _selectedCardStatementDue =>
+      !_isConsolidatedCardPayment ? 0 : _cardStatementDue(_selectedLiability!);
   bool get _needsLiabilitySplit =>
+      !_isConsolidatedCardPayment &&
       _selectedLiability?.repaymentModel == 'REVOLVING';
   AccountOption? get _selectedAccount =>
       _accounts.where((account) => account.id == _accountId).firstOrNull;
@@ -125,13 +189,15 @@ class _TransactionEditorState extends State<TransactionEditor> {
           widget.initialAmount?.toStringAsFixed(2) ??
           '',
     );
-    _interestAmount = TextEditingController();
-    _feeAmount = TextEditingController();
+    _interestAmount = TextEditingController(text: '0');
+    _feeAmount = TextEditingController(text: '0');
     _note = TextEditingController(text: transaction?.note ?? '');
     _description = TextEditingController(text: transaction?.description ?? '');
     _emiTenure = TextEditingController(text: '3');
     _emiInstallmentAmount = TextEditingController();
     _emiInterestRate = TextEditingController(text: '0');
+    _recurringInterval = TextEditingController(text: '1');
+    _recurring = !_editing && widget.initialRecurring && _type != _transfer;
     _date = transaction != null && transaction.date > 0
         ? DateTime.fromMillisecondsSinceEpoch(transaction.date)
         : DateTime.now();
@@ -153,6 +219,7 @@ class _TransactionEditorState extends State<TransactionEditor> {
     _emiTenure.dispose();
     _emiInstallmentAmount.dispose();
     _emiInterestRate.dispose();
+    _recurringInterval.dispose();
     _scrollController.dispose();
     super.dispose();
   }
@@ -216,14 +283,32 @@ class _TransactionEditorState extends State<TransactionEditor> {
                 requestedDestinationId,
               )
             : null;
+        final requestedLiability = _liabilities
+            .where((item) => item.id == _liabilityId)
+            .firstOrNull;
+        if (requestedLiability != null &&
+            isLinkedCreditCardEmi(
+              requestedLiability.liabilityType,
+              requestedLiability.linkedAccountId,
+            )) {
+          _liabilityId = _liabilities
+              .where(
+                (item) =>
+                    item.liabilityType == 'CREDIT_CARD' &&
+                    item.linkedAccountId == requestedLiability.linkedAccountId,
+              )
+              .firstOrNull
+              ?.id;
+        }
         final selectedLiability = _liabilities
             .where((item) => item.id == _liabilityId)
             .firstOrNull;
         if (selectedLiability != null &&
-            isLinkedCreditCardEmi(
-              selectedLiability.liabilityType,
-              selectedLiability.linkedAccountId,
-            ) &&
+            (isLinkedCreditCardEmi(
+                  selectedLiability.liabilityType,
+                  selectedLiability.linkedAccountId,
+                ) ||
+                selectedLiability.liabilityType == 'CREDIT_CARD') &&
             selectedLiability.linkedAccountId == _accountId) {
           final fundingAccounts = _accounts.where(
             (account) => account.type != 'credit_card',
@@ -234,6 +319,9 @@ class _TransactionEditorState extends State<TransactionEditor> {
                   .firstOrNull
                   ?.id ??
               fundingAccounts.firstOrNull?.id;
+        }
+        if (selectedLiability?.liabilityType == 'CREDIT_CARD') {
+          _amount.text = _selectedCardStatementDue.toStringAsFixed(2);
         }
         _loading = false;
       });
@@ -252,7 +340,7 @@ class _TransactionEditorState extends State<TransactionEditor> {
   }
 
   void _changeType(String type) {
-    if (_type == type) return;
+    if (_type == type && !_isDebtPayment) return;
     FocusScope.of(context).unfocus();
     setState(() {
       _type = type;
@@ -260,6 +348,22 @@ class _TransactionEditorState extends State<TransactionEditor> {
       _destinationId = null;
       _liabilityId = null;
       _emiEnabled = false;
+      if (type == _transfer) _recurring = false;
+      _submitted = false;
+      _saveError = null;
+    });
+  }
+
+  void _activateDebtPayment() {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _type = _expense;
+      _categoryId = _liabilityPaymentCategoryId;
+      _destinationType = _liabilityDestination;
+      _destinationId = null;
+      _liabilityId = null;
+      _emiEnabled = false;
+      _recurring = false;
       _submitted = false;
       _saveError = null;
     });
@@ -336,10 +440,11 @@ class _TransactionEditorState extends State<TransactionEditor> {
     final linkedEmiCardId =
         !destination &&
             _selectedLiability != null &&
-            isLinkedCreditCardEmi(
-              _selectedLiability!.liabilityType,
-              _selectedLiability!.linkedAccountId,
-            )
+            (isLinkedCreditCardEmi(
+                  _selectedLiability!.liabilityType,
+                  _selectedLiability!.linkedAccountId,
+                ) ||
+                _isConsolidatedCardPayment)
         ? _selectedLiability?.linkedAccountId
         : null;
     return [
@@ -381,40 +486,50 @@ class _TransactionEditorState extends State<TransactionEditor> {
         : null;
     setState(() => _saving = true);
     try {
-      final hasLiability =
-          _liabilityId != null && _categoryId == _liabilityPaymentCategoryId;
+      final hasLiability = _liabilityId != null && _isDebtPayment;
+      final recordsCardStatement = hasLiability && _isConsolidatedCardPayment;
       if (_editing) {
         await updateTransaction(
           widget.transaction!.id,
           amount: amount,
-          type: _type,
+          type: hasLiability ? _transfer : _type,
           note: _note.text.trim(),
           description: _description.text.trim(),
           date: _date.millisecondsSinceEpoch,
-          categoryId: _isTransfer ? null : _categoryId,
+          categoryId: hasLiability || _isTransfer ? null : _categoryId,
           sourceAccountId: _accountId,
-          destinationId: hasLiability
+          destinationId: recordsCardStatement
+              ? _selectedLiability!.linkedAccountId
+              : hasLiability
               ? _liabilityId
               : (_isTransfer ? _destinationId : null),
-          destinationType: hasLiability
+          destinationType: recordsCardStatement
+              ? _accountDestination
+              : hasLiability
               ? 'LIABILITY'
               : (_isTransfer ? _destinationType : null),
         );
       } else {
         await createTransactionApi(
           amount: amount,
-          type: _type,
+          type: hasLiability ? _transfer : _type,
           note: _note.text.trim(),
           description: _description.text.trim().isEmpty
-              ? null
+              ? recordsCardStatement
+                    ? 'Credit card statement payment to ${_selectedLiability!.name}'
+                    : null
               : _description.text.trim(),
           date: _date.millisecondsSinceEpoch,
-          categoryId: _isTransfer ? null : _categoryId,
+          categoryId: hasLiability || _isTransfer ? null : _categoryId,
           sourceAccountId: _accountId,
-          destinationId: hasLiability
+          destinationId: recordsCardStatement
+              ? _selectedLiability!.linkedAccountId
+              : hasLiability
               ? _liabilityId
               : (_isTransfer ? _destinationId : null),
-          destinationType: hasLiability
+          destinationType: recordsCardStatement
+              ? _accountDestination
+              : hasLiability
               ? 'LIABILITY'
               : (_isTransfer ? _destinationType : null),
           interestAmount: interestAmount,
@@ -433,6 +548,21 @@ class _TransactionEditorState extends State<TransactionEditor> {
                       double.tryParse(_emiInterestRate.text.trim()) ?? 0,
                 }
               : null,
+          isRecurring: _recurring,
+          recurringFrequencyId: _recurring ? _recurringFrequencyId : null,
+          intervalCount: _recurring
+              ? int.parse(_recurringInterval.text.trim())
+              : null,
+          startDate: _recurring
+              ? DateFormat('yyyy-MM-dd').format(_recurringStartDate)
+              : null,
+          endDate: _recurring && _recurringEndDate != null
+              ? DateFormat('yyyy-MM-dd').format(_recurringEndDate!)
+              : null,
+          createMode: _recurring ? _recurringCreateMode : null,
+          reminderEnabled: _recurring
+              ? _recurringCreateMode == _reminder
+              : null,
         );
       }
       if (!mounted) return;
@@ -441,7 +571,13 @@ class _TransactionEditorState extends State<TransactionEditor> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(_editing ? 'Transaction updated' : 'Transaction added'),
+          content: Text(
+            _editing
+                ? 'Transaction updated'
+                : hasLiability
+                ? 'Payment recorded'
+                : 'Transaction added',
+          ),
         ),
       );
       Navigator.of(context).pop(true);
@@ -479,7 +615,11 @@ class _TransactionEditorState extends State<TransactionEditor> {
             icon: const Icon(Icons.arrow_back_rounded),
           ),
           title: Text(
-            _editing ? 'Edit transaction' : 'New transaction',
+            _editing
+                ? 'Edit transaction'
+                : _isDebtPayment
+                ? 'Record debt payment'
+                : 'New transaction',
             style: _style(18, weight: FontWeight.w700),
           ),
         ),
@@ -531,7 +671,9 @@ class _TransactionEditorState extends State<TransactionEditor> {
                         _dateTimeCard(),
                         const SizedBox(height: 20),
                         _sectionLabel(
-                          _isTransfer
+                          _isDebtPayment
+                              ? 'PAYMENT DETAILS'
+                              : _isTransfer
                               ? 'TRANSFER DETAILS'
                               : 'TRANSACTION DETAILS',
                         ),
@@ -545,14 +687,14 @@ class _TransactionEditorState extends State<TransactionEditor> {
                                 indent: 62,
                                 color: AppColors.line,
                               ),
-                              if (_isTransfer)
+                              if (_isTransfer && !_isDebtPayment)
                                 _destinationFields()
-                              else
+                              else if (!_isDebtPayment)
                                 _categoryField(),
-                              if (!_isTransfer &&
-                                  _categoryId == _liabilityPaymentCategoryId)
-                                _buildLiabilityField(),
-                              if (!_editing && _needsLiabilitySplit)
+                              if (_isDebtPayment) _buildLiabilityField(),
+                              if (!_editing &&
+                                  _isDebtPayment &&
+                                  _selectedLiability != null)
                                 _liabilitySplitFields(),
                             ],
                           ),
@@ -562,6 +704,10 @@ class _TransactionEditorState extends State<TransactionEditor> {
                         if (!_editing && _isCreditCardPurchase) ...[
                           const SizedBox(height: 16),
                           _emiCard(),
+                        ],
+                        if (!_editing && !_isTransfer && !_isDebtPayment) ...[
+                          const SizedBox(height: 16),
+                          _recurringCard(),
                         ],
                         const SizedBox(height: 24),
                         _sectionLabel('A LITTLE CONTEXT'),
@@ -579,7 +725,9 @@ class _TransactionEditorState extends State<TransactionEditor> {
                                   textInputAction: TextInputAction.next,
                                   style: _style(14),
                                   validator: (value) =>
-                                      value == null || value.trim().isEmpty
+                                      !_isDebtPayment &&
+                                          (value == null ||
+                                              value.trim().isEmpty)
                                       ? 'Add a short note for this transaction.'
                                       : null,
                                   decoration: _decoration(
@@ -621,59 +769,80 @@ class _TransactionEditorState extends State<TransactionEditor> {
     );
   }
 
-  Widget _typeSelector() => _whiteCard(
-    Padding(
-      padding: const EdgeInsets.all(5),
-      child: Row(
-        children: [
-          for (final type in _types)
-            Expanded(
-              child: Semantics(
-                selected: _type == type.value,
-                child: Material(
-                  color: _type == type.value ? _accent : Colors.transparent,
-                  borderRadius: BorderRadius.circular(16),
-                  child: InkWell(
-                    onTap: () => _changeType(type.value),
-                    borderRadius: BorderRadius.circular(16),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        vertical: 14,
-                        horizontal: 4,
-                      ),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            type.icon,
-                            size: 20,
-                            color: _type == type.value
-                                ? Colors.white
-                                : AppColors.bodyText,
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            type.label,
-                            textAlign: TextAlign.center,
-                            style: _style(
-                              12,
-                              weight: FontWeight.w600,
-                              color: _type == type.value
-                                  ? Colors.white
-                                  : AppColors.bodyText,
+  Widget _typeSelector() {
+    final modes = [
+      ..._types,
+      (
+        value: 'debt_payment',
+        label: 'Debt payment',
+        icon: Icons.receipt_long_rounded,
+      ),
+    ];
+    return _whiteCard(
+      Padding(
+        padding: const EdgeInsets.all(5),
+        child: Row(
+          children: [
+            for (final type in modes)
+              Expanded(
+                child: Builder(
+                  builder: (context) {
+                    final selected = type.value == 'debt_payment'
+                        ? _isDebtPayment
+                        : _type == type.value && !_isDebtPayment;
+                    return Semantics(
+                      selected: selected,
+                      child: Material(
+                        color: selected ? _accent : Colors.transparent,
+                        borderRadius: BorderRadius.circular(16),
+                        child: InkWell(
+                          onTap: () => type.value == 'debt_payment'
+                              ? _activateDebtPayment()
+                              : _changeType(type.value),
+                          borderRadius: BorderRadius.circular(16),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              vertical: 14,
+                              horizontal: 2,
+                            ),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  type.icon,
+                                  size: 20,
+                                  color: selected
+                                      ? Colors.white
+                                      : AppColors.bodyText,
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  type.label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  textAlign: TextAlign.center,
+                                  style: _style(
+                                    11,
+                                    weight: FontWeight.w600,
+                                    color: selected
+                                        ? Colors.white
+                                        : AppColors.bodyText,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                        ],
+                        ),
                       ),
-                    ),
-                  ),
+                    );
+                  },
                 ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 
   Widget _amountCard() => Container(
     padding: const EdgeInsets.fromLTRB(24, 24, 24, 20),
@@ -686,7 +855,9 @@ class _TransactionEditorState extends State<TransactionEditor> {
     child: Column(
       children: [
         Text(
-          _isTransfer
+          _isDebtPayment
+              ? 'Amount paid'
+              : _isTransfer
               ? 'Amount to transfer'
               : _type == _income
               ? 'Amount received'
@@ -696,6 +867,9 @@ class _TransactionEditorState extends State<TransactionEditor> {
         const SizedBox(height: 8),
         TextFormField(
           controller: _amount,
+          onChanged: (_) {
+            if (_isDebtPayment) setState(() {});
+          },
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           textInputAction: TextInputAction.done,
           textAlign: TextAlign.center,
@@ -765,6 +939,7 @@ class _TransactionEditorState extends State<TransactionEditor> {
             onChanged: (value) {
               setState(() {
                 _emiEnabled = value;
+                if (value) _recurring = false;
                 if (value && _emiInstallmentAmount.text.trim().isEmpty) {
                   final purchaseAmount = double.tryParse(_amount.text.trim());
                   final tenure = int.tryParse(_emiTenure.text.trim()) ?? 1;
@@ -840,9 +1015,167 @@ class _TransactionEditorState extends State<TransactionEditor> {
     ),
   );
 
+  Widget _recurringCard() => _whiteCard(
+    Padding(
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SwitchListTile.adaptive(
+            contentPadding: EdgeInsets.zero,
+            title: Text(
+              'Recurring payment',
+              style: _style(14, weight: FontWeight.w700),
+            ),
+            subtitle: Text(
+              'Repeat this payment automatically or receive a reminder.',
+              style: _style(11, color: AppColors.muted),
+            ),
+            value: _recurring,
+            onChanged: (value) {
+              setState(() {
+                _recurring = value;
+                if (value) _emiEnabled = false;
+              });
+            },
+          ),
+          if (_recurring) ...[
+            const SizedBox(height: 14),
+            DropdownButtonFormField<int>(
+              initialValue: _recurringFrequencyId,
+              decoration: const InputDecoration(labelText: 'Frequency'),
+              items: [
+                for (final frequency in _recurringFrequencies)
+                  DropdownMenuItem(
+                    value: frequency.id,
+                    child: Text(frequency.name),
+                  ),
+              ],
+              onChanged: (value) =>
+                  setState(() => _recurringFrequencyId = value),
+              validator: (value) => _recurring && value == null
+                  ? 'Choose how often this payment repeats.'
+                  : null,
+            ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _recurringInterval,
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              decoration: const InputDecoration(
+                labelText: 'Repeat every',
+                helperText: 'Number of frequency periods',
+              ),
+              validator: (value) {
+                if (!_recurring) return null;
+                final interval = int.tryParse(value?.trim() ?? '');
+                return interval == null || interval <= 0
+                    ? 'Enter a number greater than zero.'
+                    : null;
+              },
+            ),
+            const SizedBox(height: 14),
+            _recurringDateField(
+              label: 'Start date',
+              value: _recurringStartDate,
+              onTap: _pickRecurringStartDate,
+            ),
+            const SizedBox(height: 14),
+            _recurringDateField(
+              label: 'End date (optional)',
+              value: _recurringEndDate,
+              onTap: _pickRecurringEndDate,
+              onClear: _recurringEndDate == null
+                  ? null
+                  : () => setState(() => _recurringEndDate = null),
+            ),
+            const SizedBox(height: 14),
+            DropdownButtonFormField<String>(
+              initialValue: _recurringCreateMode,
+              decoration: const InputDecoration(labelText: 'Create mode'),
+              items: const [
+                DropdownMenuItem(
+                  value: _autoCreate,
+                  child: Text('Auto create'),
+                ),
+                DropdownMenuItem(value: _reminder, child: Text('Reminder')),
+              ],
+              onChanged: (value) {
+                if (value != null) {
+                  setState(() => _recurringCreateMode = value);
+                }
+              },
+            ),
+          ],
+        ],
+      ),
+    ),
+  );
+
+  Widget _recurringDateField({
+    required String label,
+    required DateTime? value,
+    required VoidCallback onTap,
+    VoidCallback? onClear,
+  }) => InkWell(
+    onTap: onTap,
+    borderRadius: BorderRadius.circular(12),
+    child: InputDecorator(
+      decoration: InputDecoration(
+        labelText: label,
+        suffixIcon: onClear == null
+            ? const Icon(Icons.calendar_month_outlined)
+            : IconButton(
+                onPressed: onClear,
+                tooltip: 'Clear end date',
+                icon: const Icon(Icons.close_rounded),
+              ),
+      ),
+      child: Text(
+        value == null ? 'No end date' : DateFormat('dd MMM yyyy').format(value),
+        style: _style(
+          14,
+          color: value == null ? AppColors.muted : AppColors.ink,
+        ),
+      ),
+    ),
+  );
+
+  Future<void> _pickRecurringStartDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _recurringStartDate,
+      firstDate: DateTime(_firstTransactionYear),
+      lastDate: DateTime.now().add(const Duration(days: 3650)),
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _recurringStartDate = picked;
+      if (_recurringEndDate?.isBefore(picked) == true) {
+        _recurringEndDate = null;
+      }
+    });
+  }
+
+  Future<void> _pickRecurringEndDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _recurringEndDate ?? _recurringStartDate,
+      firstDate: _recurringStartDate,
+      lastDate: DateTime.now().add(const Duration(days: 3650)),
+    );
+    if (picked != null && mounted) {
+      setState(() => _recurringEndDate = picked);
+    }
+  }
+
   Widget _accountField() {
     final account = _accounts.where((a) => a.id == _accountId).firstOrNull;
-    final title = _type == _income ? 'To account' : 'From account';
+    final title = _isDebtPayment
+        ? 'Paid from'
+        : _type == _income
+        ? 'To account'
+        : 'From account';
     return _selectionField(
       fieldKey: '$_type-source-$_accountId',
       title: title,
@@ -895,7 +1228,10 @@ class _TransactionEditorState extends State<TransactionEditor> {
         ],
         selected: _categoryId,
         emptyMessage: 'No categories available for this transaction type.',
-        onSelected: (id) => _categoryId = id,
+        onSelected: (id) {
+          _categoryId = id;
+          if (id != _liabilityPaymentCategoryId) _liabilityId = null;
+        },
       ),
     );
   }
@@ -926,7 +1262,9 @@ class _TransactionEditorState extends State<TransactionEditor> {
             title: 'Liability',
             value: liability?.name ?? 'Select a liability',
             subtitle: liability != null
-                ? '${formatCurrency(liability.currentBalance)} outstanding'
+                ? liability.liabilityType == 'CREDIT_CARD'
+                      ? '${formatCurrency(_cardStatementDue(liability))} statement due'
+                      : '${formatCurrency(liability.currentBalance)} outstanding'
                 : null,
             icon: Icons.credit_card_rounded,
             glyph: liabilityIcon,
@@ -934,12 +1272,13 @@ class _TransactionEditorState extends State<TransactionEditor> {
             onTap: () => _pick(
               title: 'Choose liability',
               options: [
-                for (final l in _liabilities)
+                for (final l in _liabilityPaymentOptions)
                   _Option(
                     l.id,
                     l.name,
-                    subtitle:
-                        '${formatCurrency(l.currentBalance)} outstanding',
+                    subtitle: l.liabilityType == 'CREDIT_CARD'
+                        ? '${formatCurrency(_cardStatementDue(l))} statement due · ${formatCurrency(l.currentBalance)} purchases + ${formatCurrency(_cardMonthlyEmi(l))} EMI'
+                        : '${formatCurrency(l.currentBalance)} outstanding',
                     icon: Icons.credit_card_rounded,
                     glyph: liabilityTypeFor(l.liabilityType).icon,
                   ),
@@ -948,14 +1287,19 @@ class _TransactionEditorState extends State<TransactionEditor> {
               emptyMessage: 'No liabilities found. Add a liability first.',
               onSelected: (id) {
                 _liabilityId = id;
-                final selected = _liabilities
+                final selected = _liabilityPaymentOptions
                     .where((item) => item.id == id)
                     .firstOrNull;
                 if (selected != null &&
-                    isLinkedCreditCardEmi(
-                      selected.liabilityType,
-                      selected.linkedAccountId,
-                    ) &&
+                    selected.liabilityType == 'CREDIT_CARD') {
+                  _amount.text = _cardStatementDue(selected).toStringAsFixed(2);
+                }
+                if (selected != null &&
+                    (isLinkedCreditCardEmi(
+                          selected.liabilityType,
+                          selected.linkedAccountId,
+                        ) ||
+                        selected.liabilityType == 'CREDIT_CARD') &&
                     selected.linkedAccountId == _accountId) {
                   final fundingAccounts = _accounts.where(
                     (account) => account.type != 'credit_card',
@@ -971,6 +1315,14 @@ class _TransactionEditorState extends State<TransactionEditor> {
               },
             ),
           ),
+          if (_isConsolidatedCardPayment)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 0, 18, 14),
+              child: Text(
+                'Currently due: ${formatCurrency(_selectedLiability!.currentBalance)} in purchases and ${formatCurrency(_selectedCardMonthlyEmi)} across ${_selectedCardEmis.length} EMI${_selectedCardEmis.length == 1 ? '' : 's'}. Full or partial payment is supported.',
+                style: _style(11, color: AppColors.muted),
+              ),
+            ),
           if (field.hasError)
             Padding(
               padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
@@ -984,76 +1336,128 @@ class _TransactionEditorState extends State<TransactionEditor> {
     );
   }
 
-  Widget _liabilitySplitFields() => Padding(
-    padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+  Widget _liabilitySplitFields() => Theme(
+    data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+    child: ExpansionTile(
+      tilePadding: const EdgeInsets.symmetric(horizontal: 18),
+      childrenPadding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
+      title: Text(
+        'Payment breakdown',
+        style: _style(13, weight: FontWeight.w700),
+      ),
+      subtitle: Text(
+        'Optional accounting details',
+        style: _style(11, color: AppColors.muted),
+      ),
       children: [
-        const Divider(height: 1, color: AppColors.line),
-        const SizedBox(height: 16),
-        Text(
-          'STATEMENT ALLOCATION',
-          style: _style(
-            11,
-            weight: FontWeight.w800,
-            color: AppColors.muted,
-          ).copyWith(letterSpacing: .8),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          'Confirm how much of this payment is interest or fees. The rest reduces the balance.',
-          style: _style(11, color: AppColors.muted),
-        ),
-        const SizedBox(height: 14),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: TextFormField(
-                controller: _interestAmount,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                decoration: const InputDecoration(
-                  labelText: 'Interest portion',
-                  prefixText: '₹ ',
-                  hintText: '0.00',
-                ),
-                validator: (value) =>
-                    _validateAllocationAmount(value, label: 'interest amount'),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: TextFormField(
-                controller: _feeAmount,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                decoration: const InputDecoration(
-                  labelText: 'Fee portion',
-                  prefixText: '₹ ',
-                  hintText: '0.00',
-                ),
-                validator: (value) {
-                  final error = _validateAllocationAmount(
+        if (_isConsolidatedCardPayment) ...[
+          _allocationRow('Card purchases', _cardPurchaseAllocation()),
+          _allocationRow('Current EMI dues', _cardEmiAllocation()),
+          if (_cardCreditAllocation() > 0)
+            _allocationRow('Card credit', _cardCreditAllocation()),
+          const SizedBox(height: 8),
+          Text(
+            'Applied automatically to purchases first, then linked EMIs from oldest to newest.',
+            style: _style(11, color: AppColors.muted),
+          ),
+        ] else if (_needsLiabilitySplit) ...[
+          Text(
+            'Enter any interest or fees from the statement. The remaining amount reduces principal.',
+            style: _style(11, color: AppColors.muted),
+          ),
+          const SizedBox(height: 14),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: TextFormField(
+                  controller: _interestAmount,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: const InputDecoration(
+                    labelText: 'Interest portion',
+                    prefixText: '₹ ',
+                  ),
+                  validator: (value) => _validateAllocationAmount(
                     value,
-                    label: 'fee amount',
-                  );
-                  if (error != null) return error;
-                  final payment = double.tryParse(_amount.text.trim());
-                  final interest = double.tryParse(_interestAmount.text.trim());
-                  final fee = double.tryParse(value!.trim());
-                  return payment != null &&
-                          interest != null &&
-                          fee != null &&
-                          interest + fee >= payment
-                      ? 'Interest and fees must be below the payment.'
-                      : null;
-                },
+                    label: 'interest amount',
+                  ),
+                ),
               ),
-            ),
-          ],
+              const SizedBox(width: 12),
+              Expanded(
+                child: TextFormField(
+                  controller: _feeAmount,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: const InputDecoration(
+                    labelText: 'Fee portion',
+                    prefixText: '₹ ',
+                  ),
+                  validator: (value) {
+                    final error = _validateAllocationAmount(
+                      value,
+                      label: 'fee amount',
+                    );
+                    if (error != null) return error;
+                    final payment = double.tryParse(_amount.text.trim());
+                    final interest = double.tryParse(
+                      _interestAmount.text.trim(),
+                    );
+                    final fee = double.tryParse(value!.trim());
+                    return payment != null &&
+                            interest != null &&
+                            fee != null &&
+                            interest + fee >= payment
+                        ? 'Interest and fees must be below the payment.'
+                        : null;
+                  },
+                ),
+              ),
+            ],
+          ),
+        ] else
+          Text(
+            'Finora calculates the principal and interest allocation when this payment is recorded. You can inspect the saved breakdown in liability details.',
+            style: _style(11, color: AppColors.muted),
+          ),
+      ],
+    ),
+  );
+
+  double _enteredPaymentAmount() => double.tryParse(_amount.text.trim()) ?? 0;
+
+  double _cardPurchaseAllocation() => !_isConsolidatedCardPayment
+      ? 0
+      : _enteredPaymentAmount()
+            .clamp(0, _selectedLiability!.currentBalance)
+            .toDouble();
+
+  double _cardEmiAllocation() => !_isConsolidatedCardPayment
+      ? 0
+      : (_enteredPaymentAmount() - _cardPurchaseAllocation())
+            .clamp(0, _selectedCardMonthlyEmi)
+            .toDouble();
+
+  double _cardCreditAllocation() => !_isConsolidatedCardPayment
+      ? 0
+      : (_enteredPaymentAmount() -
+                _cardPurchaseAllocation() -
+                _cardEmiAllocation())
+            .clamp(0, double.infinity)
+            .toDouble();
+
+  Widget _allocationRow(String label, double amount) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 4),
+    child: Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text(label, style: _style(12, color: AppColors.bodyText)),
+        Text(
+          formatCurrency(amount),
+          style: _style(12, weight: FontWeight.w700),
         ),
       ],
     ),
@@ -1274,6 +1678,8 @@ class _TransactionEditorState extends State<TransactionEditor> {
                         ? 'Saving…'
                         : _editing
                         ? 'Save changes'
+                        : _isDebtPayment
+                        ? 'Record payment'
                         : _isTransfer
                         ? _isCreditCardPayment
                               ? 'Pay credit card'

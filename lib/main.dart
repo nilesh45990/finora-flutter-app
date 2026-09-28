@@ -16,11 +16,16 @@ import 'pages/goal_add_page.dart';
 import 'pages/goal_edit_page.dart';
 import 'pages/goals_page.dart';
 import 'pages/insights_page.dart';
+import 'pages/imported_transactions_page.dart';
+import 'pages/investments_page.dart';
 import 'pages/login_page.dart';
 import 'pages/liabilities_page.dart';
 import 'pages/liability_add_page.dart';
 import 'pages/liability_edit_page.dart';
 import 'pages/notifications_page.dart';
+import 'pages/premium_page.dart';
+import 'pages/recurring_payments_page.dart';
+import 'pages/reports_page.dart';
 import 'pages/settings_page.dart';
 import 'pages/signup_page.dart';
 import 'pages/transaction_add_page.dart';
@@ -95,7 +100,10 @@ class FinoraApp extends StatelessWidget {
         },
         '/transactions': (_) => const TransactionsPage(),
         '/notifications': (_) => const NotificationsPage(),
+        '/premium': (_) => const PremiumPage(),
+        '/recurring-payments': (_) => const RecurringPaymentsPage(),
         '/settings': (_) => const SettingsPage(),
+        '/message-imports': (_) => const ImportedTransactionsPage(),
         '/edit-profile': (_) => const EditProfilePage(),
         '/change-password': (_) => const ChangePasswordPage(),
         '/transaction-add': (_) => const TransactionAddPage(),
@@ -109,6 +117,8 @@ class FinoraApp extends StatelessWidget {
           return GoalsPage(initialGoalId: goalId);
         },
         '/insights': (_) => const InsightsPage(),
+        '/investments': (_) => const InvestmentsPage(),
+        '/reports': (_) => const ReportsPage(),
         '/goal-add': (_) => const GoalAddPage(),
         '/goal-edit': (context) {
           final goal = ModalRoute.of(context)?.settings.arguments;

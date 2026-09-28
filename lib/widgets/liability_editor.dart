@@ -44,8 +44,9 @@ const _repaymentModelOptions = [
 
 class LiabilityEditor extends StatefulWidget {
   final Liability? liability;
+  final String? presetId;
 
-  const LiabilityEditor({super.key, this.liability});
+  const LiabilityEditor({super.key, this.liability, this.presetId});
 
   @override
   State<LiabilityEditor> createState() => _LiabilityEditorState();
@@ -101,11 +102,13 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
   void initState() {
     super.initState();
     final item = widget.liability;
-    _setupComplete = item != null;
-    _type = item?.liabilityType ?? 'HOME_LOAN';
-    _model = item?.repaymentModel ?? 'AMORTIZED';
-    _paymentFrequency = item?.paymentFrequency ?? 'FLEXIBLE';
-    _name = TextEditingController(text: item?.name ?? '');
+    final preset = item == null ? liabilityPresetById(widget.presetId) : null;
+    _setupComplete = item != null || preset != null;
+    _type = item?.liabilityType ?? preset?.liabilityType ?? 'HOME_LOAN';
+    _model = item?.repaymentModel ?? preset?.repaymentModel ?? 'AMORTIZED';
+    _paymentFrequency =
+        item?.paymentFrequency ?? preset?.paymentFrequency ?? 'FLEXIBLE';
+    _name = TextEditingController(text: item?.name ?? preset?.name ?? '');
     _balance = TextEditingController(
       text: item == null ? '' : item.currentBalance.toStringAsFixed(2),
     );
@@ -484,7 +487,9 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
             onPressed: _saving
                 ? null
                 : () {
-                    if (!_editing && _setupComplete) {
+                    if (!_editing &&
+                        _setupComplete &&
+                        widget.presetId == null) {
                       setState(() => _setupComplete = false);
                       return;
                     }

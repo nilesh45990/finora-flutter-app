@@ -225,7 +225,7 @@ class _InsightsPageState extends State<InsightsPage> {
   }
 
   void _upgrade() {
-    Navigator.of(context).pushNamed('/settings');
+    Navigator.of(context).pushNamed('/premium');
   }
 
   @override
@@ -274,29 +274,21 @@ class _InsightsPageState extends State<InsightsPage> {
           })
         >[
           (
-            label: 'Income',
-            value: summary?.totalIncome.value,
-            change: summary?.totalIncome.changePercent,
-            color: AppColors.success,
-            icon: Icons.south_west_rounded,
+            label: 'Available balance',
+            value: summary?.totalBalance.value,
+            change: summary?.totalBalance.changePercent,
+            color: AppColors.primary,
+            icon: Icons.account_balance_wallet_outlined,
             percent: false,
           ),
           (
-            label: 'Spent',
-            value: summary?.totalExpenses.value,
-            change: summary?.totalExpenses.changePercent,
-            color: AppColors.danger,
-            icon: Icons.north_east_rounded,
-            percent: false,
-          ),
-          (
-            label: 'Net savings',
-            value: summary?.totalSavings.value,
-            change: summary?.totalSavings.changePercent,
-            color: (summary?.totalSavings.value ?? 0) < 0
+            label: 'Cash-flow change',
+            value: summary?.netCashFlow.value,
+            change: summary?.netCashFlow.changePercent,
+            color: (summary?.netCashFlow.value ?? 0) < 0
                 ? AppColors.danger
-                : AppColors.primary,
-            icon: Icons.savings_outlined,
+                : AppColors.success,
+            icon: Icons.swap_vert_rounded,
             percent: false,
           ),
           (
@@ -306,6 +298,14 @@ class _InsightsPageState extends State<InsightsPage> {
             color: AppColors.info,
             icon: Icons.percent_rounded,
             percent: true,
+          ),
+          (
+            label: 'Debt still owed',
+            value: summary?.totalLiabilities.value,
+            change: summary?.totalLiabilities.changePercent,
+            color: AppColors.warning,
+            icon: Icons.credit_card_outlined,
+            percent: false,
           ),
         ];
     return Column(
@@ -382,13 +382,14 @@ class _InsightsPageState extends State<InsightsPage> {
         gradient: const LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [AppColors.showcaseStart, AppColors.primaryStrong],
+          colors: [AppColors.primarySoft, AppColors.card],
         ),
+        border: Border.all(color: AppColors.cardBorder),
         boxShadow: const [
           BoxShadow(
-            color: Color(0x2926203F),
-            blurRadius: 28,
-            offset: Offset(0, 12),
+            color: Color(0x0D211D35),
+            blurRadius: 20,
+            offset: Offset(0, 7),
           ),
         ],
       ),
@@ -404,10 +405,10 @@ class _InsightsPageState extends State<InsightsPage> {
                   vertical: 6,
                 ),
                 decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.1),
+                  color: AppColors.primary.withValues(alpha: 0.08),
                   borderRadius: BorderRadius.circular(999),
                   border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.12),
+                    color: AppColors.primary.withValues(alpha: 0.12),
                   ),
                 ),
                 child: Text(
@@ -416,7 +417,7 @@ class _InsightsPageState extends State<InsightsPage> {
                     fontSize: 9,
                     fontWeight: FontWeight.w800,
                     letterSpacing: 0.7,
-                    color: AppColors.showcaseKicker,
+                    color: AppColors.primaryStrong,
                   ),
                 ),
               ),
@@ -428,7 +429,7 @@ class _InsightsPageState extends State<InsightsPage> {
                   height: 1.12,
                   letterSpacing: -0.7,
                   fontWeight: FontWeight.w800,
-                  color: Colors.white,
+                  color: AppColors.ink,
                 ),
               ),
               const SizedBox(height: 9),
@@ -437,7 +438,7 @@ class _InsightsPageState extends State<InsightsPage> {
                 style: GoogleFonts.inter(
                   fontSize: 12.5,
                   height: 1.55,
-                  color: Colors.white.withValues(alpha: 0.72),
+                  color: AppColors.bodyText,
                 ),
               ),
               if (focus?.action?.isNotEmpty == true) ...[
@@ -445,11 +446,9 @@ class _InsightsPageState extends State<InsightsPage> {
                 Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.09),
+                    color: AppColors.card,
                     borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.12),
-                    ),
+                    border: Border.all(color: AppColors.cardBorder),
                   ),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -457,7 +456,7 @@ class _InsightsPageState extends State<InsightsPage> {
                       const Icon(
                         Icons.bolt_rounded,
                         size: 18,
-                        color: Color(0xFFFFD166),
+                        color: AppColors.warning,
                       ),
                       const SizedBox(width: 9),
                       Expanded(
@@ -470,7 +469,7 @@ class _InsightsPageState extends State<InsightsPage> {
                                 fontSize: 9,
                                 fontWeight: FontWeight.w800,
                                 letterSpacing: 0.7,
-                                color: const Color(0xFFFFDFA0),
+                                color: AppColors.warning,
                               ),
                             ),
                             const SizedBox(height: 4),
@@ -480,7 +479,7 @@ class _InsightsPageState extends State<InsightsPage> {
                                 fontSize: 12,
                                 height: 1.45,
                                 fontWeight: FontWeight.w600,
-                                color: Colors.white,
+                                color: AppColors.ink,
                               ),
                             ),
                           ],
@@ -952,12 +951,26 @@ class _CoachScore extends StatelessWidget {
   Widget build(BuildContext context) {
     final value = score ?? savingsRate.clamp(0, 100).toDouble();
     final hasScore = score != null;
+    final scoreColor = !hasScore
+        ? AppColors.primary
+        : value >= 75
+        ? AppColors.success
+        : value >= 50
+        ? AppColors.warning
+        : AppColors.danger;
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.09),
+        color: AppColors.card,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+        border: Border.all(color: AppColors.cardBorder),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.primary.withValues(alpha: .08),
+            blurRadius: 18,
+            offset: const Offset(0, 7),
+          ),
+        ],
       ),
       child: Row(
         children: [
@@ -972,8 +985,8 @@ class _CoachScore extends StatelessWidget {
                     value: loading ? null : value / 100,
                     strokeWidth: 7,
                     strokeCap: StrokeCap.round,
-                    color: const Color(0xFFBFF5D2),
-                    backgroundColor: Colors.white.withValues(alpha: 0.14),
+                    color: scoreColor,
+                    backgroundColor: AppColors.trackBackground,
                   ),
                 ),
                 Text(
@@ -981,7 +994,7 @@ class _CoachScore extends StatelessWidget {
                   style: GoogleFonts.inter(
                     fontSize: 22,
                     fontWeight: FontWeight.w800,
-                    color: Colors.white,
+                    color: AppColors.ink,
                   ),
                 ),
               ],
@@ -997,7 +1010,7 @@ class _CoachScore extends StatelessWidget {
                   style: GoogleFonts.inter(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
-                    color: Colors.white,
+                    color: AppColors.ink,
                   ),
                 ),
                 const SizedBox(height: 7),
@@ -1038,7 +1051,7 @@ class _HeroStat extends StatelessWidget {
       Expanded(
         child: Text(
           label,
-          style: GoogleFonts.inter(fontSize: 10, color: Colors.white60),
+          style: GoogleFonts.inter(fontSize: 10, color: AppColors.muted),
         ),
       ),
       Text(
@@ -1046,7 +1059,7 @@ class _HeroStat extends StatelessWidget {
         style: GoogleFonts.inter(
           fontSize: 11,
           fontWeight: FontWeight.w700,
-          color: Colors.white,
+          color: AppColors.ink,
         ),
       ),
     ],

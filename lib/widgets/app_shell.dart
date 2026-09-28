@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import '../constants/branding.dart';
 import '../services/auth_api.dart';
 import '../services/notifications_api.dart';
+import '../services/payments_api.dart';
 import '../state/period.dart';
 import '../theme/app_colors.dart';
 import '../utils/navigation.dart';
@@ -73,9 +74,9 @@ const List<NavDestination> appDestinations = [
     icon: Icons.trending_up,
   ),
   NavDestination(
-    id: 'bills',
-    label: 'Bills & Subscriptions',
-    icon: Icons.description_outlined,
+    id: 'recurring-payments',
+    label: 'Recurring Payments',
+    icon: Icons.event_repeat_outlined,
   ),
   NavDestination(
     id: 'insights',
@@ -125,6 +126,7 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   UserProfile? _user;
+  AccessSnapshot? _premiumAccess;
   int _unreadCount = 0;
 
   @override
@@ -132,20 +134,27 @@ class _AppShellState extends State<AppShell> {
     super.initState();
     _unreadCount = notificationUnreadCount.value;
     notificationUnreadCount.addListener(_syncUnreadCount);
+    premiumAccess.addListener(_syncPremiumAccess);
     getCurrentUserProfile().then((profile) {
       if (mounted) setState(() => _user = profile);
     });
     _refreshUnread();
+    _refreshPremiumAccess();
   }
 
   @override
   void dispose() {
     notificationUnreadCount.removeListener(_syncUnreadCount);
+    premiumAccess.removeListener(_syncPremiumAccess);
     super.dispose();
   }
 
   void _syncUnreadCount() {
     if (mounted) setState(() => _unreadCount = notificationUnreadCount.value);
+  }
+
+  void _syncPremiumAccess() {
+    if (mounted) setState(() => _premiumAccess = premiumAccess.value);
   }
 
   Future<void> _refreshUnread() async {
@@ -154,6 +163,20 @@ class _AppShellState extends State<AppShell> {
       if (mounted) setState(() => _unreadCount = count);
     } catch (_) {
       // Navigation remains usable without an unread badge.
+    }
+  }
+
+  Future<void> _refreshPremiumAccess() async {
+    if (widget.selectedId == 'premium') return;
+    try {
+      final cached = await getCachedPremiumAccess();
+      if (cached != null) {
+        if (mounted) setState(() => _premiumAccess = cached);
+        return;
+      }
+      await getAccessSnapshot();
+    } catch (_) {
+      // The rest of the shell remains usable when subscription status fails.
     }
   }
 
@@ -198,8 +221,20 @@ class _AppShellState extends State<AppShell> {
       Navigator.of(context).pushNamed('/goals');
       return;
     }
+    if (id == 'investments') {
+      Navigator.of(context).pushNamed('/investments');
+      return;
+    }
+    if (id == 'recurring-payments') {
+      Navigator.of(context).pushNamed('/recurring-payments');
+      return;
+    }
     if (id == 'insights') {
       Navigator.of(context).pushNamed('/insights');
+      return;
+    }
+    if (id == 'reports') {
+      Navigator.of(context).pushNamed('/reports');
       return;
     }
     if (id == 'notifications') {
@@ -208,6 +243,10 @@ class _AppShellState extends State<AppShell> {
     }
     if (id == 'settings') {
       Navigator.of(context).pushNamed('/settings');
+      return;
+    }
+    if (id == 'premium') {
+      Navigator.of(context).pushNamed('/premium');
       return;
     }
     final dest = appDestinations.where((d) => d.id == id).firstOrNull;
@@ -223,6 +262,7 @@ class _AppShellState extends State<AppShell> {
 
   Future<void> _signOut() async {
     await clearAuth();
+    clearPremiumAccess();
     if (!mounted) return;
     Navigator.of(context).pushNamedAndRemoveUntil('/login', (_) => false);
   }
@@ -411,6 +451,7 @@ class _AppShellState extends State<AppShell> {
                   child: _Sidebar(
                     selectedId: widget.selectedId,
                     user: _user,
+                    access: _premiumAccess,
                     unreadCount: _unreadCount,
                     onSelect: _go,
                     onSignOut: _signOut,
@@ -442,6 +483,7 @@ class _AppShellState extends State<AppShell> {
               child: _Sidebar(
                 selectedId: widget.selectedId,
                 user: _user,
+                access: _premiumAccess,
                 unreadCount: _unreadCount,
                 showClose: true,
                 onSignOut: _signOut,
@@ -546,6 +588,7 @@ class _AppShellState extends State<AppShell> {
 class _Sidebar extends StatelessWidget {
   final String selectedId;
   final UserProfile? user;
+  final AccessSnapshot? access;
   final int unreadCount;
   final bool showClose;
   final Future<void> Function(String id) onSelect;
@@ -554,6 +597,7 @@ class _Sidebar extends StatelessWidget {
   const _Sidebar({
     required this.selectedId,
     required this.user,
+    required this.access,
     required this.unreadCount,
     required this.onSelect,
     required this.onSignOut,
@@ -621,56 +665,70 @@ class _Sidebar extends StatelessWidget {
                       badgeCount: dest.id == 'notifications' ? unreadCount : 0,
                       onTap: () => onSelect(dest.id),
                     ),
+                  if (access?.active == true)
+                    _NavTile(
+                      dest: const NavDestination(
+                        id: 'premium',
+                        label: 'Plan & Payments',
+                        icon: Icons.workspace_premium_outlined,
+                      ),
+                      active: selectedId == 'premium',
+                      badgeCount: 0,
+                      onTap: () => onSelect('premium'),
+                    ),
                   const SizedBox(height: 12),
-                  Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: AppColors.upgradeCardBackground,
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: AppColors.upgradeCardBorder),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '⭐ Upgrade to Premium',
-                          style: GoogleFonts.inter(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.ink,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          'Unlock AI insights, forecasts and reports.',
-                          style: GoogleFonts.inter(
-                            fontSize: 11,
-                            color: AppColors.bodyText,
-                            height: 1.5,
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        SizedBox(
-                          width: double.infinity,
-                          child: ElevatedButton(
-                            onPressed: () => onSelect('settings'),
-                            style: ElevatedButton.styleFrom(
-                              minimumSize: const Size.fromHeight(36),
-                              padding: const EdgeInsets.symmetric(vertical: 9),
-                              textStyle: GoogleFonts.inter(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                              ),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(9),
-                              ),
+                  if (access?.active == false)
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: AppColors.upgradeCardBackground,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: AppColors.upgradeCardBorder),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '⭐ Upgrade to Premium',
+                            style: GoogleFonts.inter(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.ink,
                             ),
-                            child: const Text('Upgrade Now'),
                           ),
-                        ),
-                      ],
+                          const SizedBox(height: 8),
+                          Text(
+                            'Unlock AI insights, forecasts and reports.',
+                            style: GoogleFonts.inter(
+                              fontSize: 11,
+                              color: AppColors.bodyText,
+                              height: 1.5,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          SizedBox(
+                            width: double.infinity,
+                            child: ElevatedButton(
+                              onPressed: () => onSelect('premium'),
+                              style: ElevatedButton.styleFrom(
+                                minimumSize: const Size.fromHeight(36),
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 9,
+                                ),
+                                textStyle: GoogleFonts.inter(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(9),
+                                ),
+                              ),
+                              child: const Text('Upgrade Now'),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
                 ],
               ),
             ),

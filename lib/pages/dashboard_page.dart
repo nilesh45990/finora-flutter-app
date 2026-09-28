@@ -6,6 +6,7 @@ import '../services/auth_api.dart';
 import '../services/dashboard_api.dart';
 import '../state/period.dart';
 import '../theme/app_colors.dart';
+import '../widgets/app_detail_dialog.dart';
 import '../widgets/app_shell.dart';
 import '../widgets/dashboard_widgets.dart';
 import '../widgets/home_dashboard.dart';
@@ -46,7 +47,7 @@ class _DashboardPageState extends State<DashboardPage> {
   CategoryData? _categories;
   List<InsightItem> _insights = const [];
   List<TxnItem> _recentTxns = const [];
-  List<BillItem>? _bills;
+  List<RecurringPaymentItem>? _bills;
   List<BudgetRow> _budgets = const [];
   List<GoalRow> _goals = const [];
   HealthScore? _health;
@@ -64,7 +65,6 @@ class _DashboardPageState extends State<DashboardPage> {
   String? _loadedPeriodKey;
 
   bool _alive = true;
-  bool _showSavings = true;
 
   @override
   void initState() {
@@ -142,7 +142,7 @@ class _DashboardPageState extends State<DashboardPage> {
         capture(fetchSummary(period: period)),
         capture(fetchExpenseCategories(period: period)),
         capture(fetchInsights(period: period)),
-        capture(fetchUpcomingBills()),
+        capture(fetchUpcomingPayments()),
         capture(fetchBudgets(period: period)),
         capture(fetchGoals()),
         capture(fetchHealthScore(period: period)),
@@ -171,7 +171,7 @@ class _DashboardPageState extends State<DashboardPage> {
           _insightsError = messageOf(insights);
         }
         final bills = results[3];
-        if (bills is List<BillItem>) {
+        if (bills is List<RecurringPaymentItem>) {
           _bills = bills;
         } else if (bills != null) {
           _bills = const [];
@@ -315,6 +315,10 @@ class _DashboardPageState extends State<DashboardPage> {
       Navigator.of(context).pushNamed('/budget');
       return;
     }
+    if (id == 'recurring-payments') {
+      Navigator.of(context).pushNamed('/recurring-payments');
+      return;
+    }
     if (id == 'insights') {
       Navigator.of(context).pushNamed('/insights');
       return;
@@ -327,217 +331,326 @@ class _DashboardPageState extends State<DashboardPage> {
   }
 
   void _showHealthDetails() {
-    final components = [
-      (
-        'Savings rate',
-        'How much of your income remains after expenses.',
-        _health?.savingsRate,
-        30,
-      ),
-      (
-        'Budget discipline',
-        'How consistently your spending stays within active budgets.',
-        _health?.budgetDiscipline,
-        25,
-      ),
-      (
-        'Goal progress',
-        'How regularly you contribute toward active goals.',
-        _health?.goalProgress,
-        20,
-      ),
-      (
-        'Spending stability',
-        'How steady your spending is throughout the selected period.',
-        _health?.spendingStability,
-        15,
-      ),
-      (
-        'Financial habits',
-        'How consistently you record financial activity.',
-        _health?.financialHabits,
-        10,
-      ),
-    ];
-    showDialog(
+    final components =
+        <
+          ({
+            String title,
+            String description,
+            double? value,
+            double maximum,
+            IconData icon,
+          })
+        >[
+          (
+            title: 'Savings rate',
+            description: 'Income left after your expenses are paid.',
+            value: _health?.savingsRate,
+            maximum: 30,
+            icon: Icons.savings_outlined,
+          ),
+          (
+            title: 'Budget discipline',
+            description: 'How well spending stays within active budgets.',
+            value: _health?.budgetDiscipline,
+            maximum: 25,
+            icon: Icons.account_balance_wallet_outlined,
+          ),
+          (
+            title: 'Goal progress',
+            description: 'Consistency in contributing toward active goals.',
+            value: _health?.goalProgress,
+            maximum: 20,
+            icon: Icons.flag_outlined,
+          ),
+          (
+            title: 'Spending stability',
+            description: 'How predictable spending is across the period.',
+            value: _health?.spendingStability,
+            maximum: 15,
+            icon: Icons.show_chart_rounded,
+          ),
+          (
+            title: 'Financial habits',
+            description: 'Consistency in recording financial activity.',
+            value: _health?.financialHabits,
+            maximum: 10,
+            icon: Icons.event_available_outlined,
+          ),
+        ];
+
+    final score = _healthValue;
+    final scoreColor = score == null
+        ? AppColors.muted
+        : score >= 75
+        ? AppColors.success
+        : score >= 50
+        ? AppColors.warning
+        : AppColors.danger;
+
+    showAppDetailDialog<void>(
       context: context,
-      builder: (context) => Dialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        child: Container(
-          constraints: const BoxConstraints(maxWidth: 560),
-          padding: const EdgeInsets.all(22),
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'YOUR PERIOD SNAPSHOT',
-                            style: GoogleFonts.inter(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 1.0,
-                              color: AppColors.primary,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            'Financial Health Score',
-                            style: GoogleFonts.inter(
-                              fontSize: 20,
-                              color: AppColors.ink,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    InkWell(
-                      onTap: () => Navigator.of(context).pop(),
-                      borderRadius: BorderRadius.circular(10),
-                      child: Container(
-                        width: 32,
-                        height: 32,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: AppColors.line),
-                        ),
-                        child: const Icon(
-                          Icons.close,
-                          size: 20,
-                          color: AppColors.muted,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                Text(
-                  'This score shows how your savings, budgets, goals, spending consistency, and financial habits work together. It is not a credit score.',
-                  style: GoogleFonts.inter(
-                    fontSize: 13,
-                    height: 1.55,
-                    color: AppColors.muted,
+      builder: (context) => AppDetailDialog(
+        eyebrow: 'Financial health',
+        title: 'Your money, at a glance',
+        summary: Row(
+          children: [
+            Container(
+              width: 104,
+              height: 104,
+              padding: const EdgeInsets.all(7),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: AppColors.card,
+                boxShadow: [
+                  BoxShadow(
+                    color: AppColors.primary.withValues(alpha: .12),
+                    blurRadius: 20,
+                    offset: const Offset(0, 8),
                   ),
-                ),
-                const SizedBox(height: 14),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 15,
-                    vertical: 13,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.primarySoft,
-                    borderRadius: BorderRadius.circular(13),
-                    border: Border.all(
-                      color: AppColors.primary.withValues(alpha: 0.14),
+                ],
+              ),
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  SizedBox.expand(
+                    child: CircularProgressIndicator(
+                      value: score == null ? 0 : score / 100,
+                      strokeWidth: 7,
+                      strokeCap: StrokeCap.round,
+                      color: scoreColor,
+                      backgroundColor: AppColors.trackBackground,
                     ),
                   ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.baseline,
-                    textBaseline: TextBaseline.alphabetic,
+                  Column(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        _healthValue == null ? '—' : '${_healthValue!.round()}',
+                        score == null ? '—' : '${score.round()}',
                         style: GoogleFonts.inter(
-                          fontSize: 28,
+                          fontSize: 30,
+                          height: 1,
+                          fontWeight: FontWeight.w800,
                           color: AppColors.ink,
                         ),
                       ),
-                      Text('/100', style: muted(11)),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Text(
-                          _healthLoading
-                              ? 'Calculating your score…'
-                              : _healthLabel,
-                          style: GoogleFonts.inter(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w800,
+                      const SizedBox(height: 3),
+                      Text(
+                        'OUT OF 100',
+                        style: GoogleFonts.inter(
+                          fontSize: 8,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: .6,
+                          color: AppColors.muted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 20),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _healthLoading ? 'Calculating your score…' : _healthLabel,
+                    style: GoogleFonts.inter(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.ink,
+                    ),
+                  ),
+                  const SizedBox(height: 7),
+                  Text(
+                    'A combined view of your savings, budgets, goals, and everyday money habits.',
+                    style: GoogleFonts.inter(
+                      fontSize: 11,
+                      height: 1.45,
+                      color: AppColors.bodyText,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.primary.withValues(alpha: .08),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Text(
+                      'Selected period',
+                      style: GoogleFonts.inter(
+                        fontSize: 9,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.primaryStrong,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'What shapes your score',
+              style: GoogleFonts.inter(
+                fontSize: 15,
+                fontWeight: FontWeight.w800,
+                color: AppColors.ink,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Each driver contributes a different number of points.',
+              style: GoogleFonts.inter(fontSize: 11, color: AppColors.muted),
+            ),
+            const SizedBox(height: 14),
+            for (final component in components) ...[
+              Container(
+                padding: const EdgeInsets.all(13),
+                decoration: BoxDecoration(
+                  color: AppColors.statBackground,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppColors.line),
+                ),
+                child: Column(
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          width: 36,
+                          height: 36,
+                          decoration: BoxDecoration(
+                            color: AppColors.primarySoft,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Icon(
+                            component.icon,
+                            size: 18,
                             color: AppColors.primary,
                           ),
                         ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 18),
-                for (final c in components) ...[
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              c.$1,
+                        const SizedBox(width: 11),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                component.title,
+                                style: GoogleFonts.inter(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.ink,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                component.description,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.inter(
+                                  fontSize: 9.5,
+                                  height: 1.35,
+                                  color: AppColors.muted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(9),
+                            border: Border.all(color: AppColors.line),
+                          ),
+                          child: RichText(
+                            text: TextSpan(
                               style: GoogleFonts.inter(
                                 fontSize: 12,
+                                fontWeight: FontWeight.w800,
                                 color: AppColors.ink,
                               ),
+                              children: [
+                                TextSpan(
+                                  text: component.value == null
+                                      ? '—'
+                                      : component.value!.toStringAsFixed(1),
+                                ),
+                                TextSpan(
+                                  text: ' / ${component.maximum.round()}',
+                                  style: GoogleFonts.inter(
+                                    fontSize: 9,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.muted,
+                                  ),
+                                ),
+                              ],
                             ),
-                            const SizedBox(height: 2),
-                            Text(c.$2, style: muted(10)),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 14),
-                      RichText(
-                        text: TextSpan(
-                          style: GoogleFonts.inter(
-                            fontSize: 13,
-                            color: AppColors.ink,
                           ),
-                          children: [
-                            TextSpan(
-                              text: c.$3 == null
-                                  ? '—'
-                                  : c.$3!.toStringAsFixed(1),
-                            ),
-                            TextSpan(
-                              text: '/${c.$4}',
-                              style: GoogleFonts.inter(
-                                fontSize: 11,
-                                color: AppColors.muted,
-                              ),
-                            ),
-                          ],
                         ),
+                      ],
+                    ),
+                    const SizedBox(height: 11),
+                    ProgressTrack(
+                      fraction: component.value == null
+                          ? 0
+                          : (component.value! / component.maximum),
+                      fill: AppColors.primary,
+                      height: 6,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 9),
+            ],
+            const SizedBox(height: 5),
+            Container(
+              padding: const EdgeInsets.all(13),
+              decoration: BoxDecoration(
+                color: AppColors.primarySoft.withValues(alpha: .55),
+                borderRadius: BorderRadius.circular(13),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(
+                    Icons.info_outline_rounded,
+                    size: 17,
+                    color: AppColors.primary,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'No active budget or goal? That area won’t count against you. More activity simply makes your score more representative.',
+                      style: GoogleFonts.inter(
+                        fontSize: 10,
+                        height: 1.45,
+                        color: AppColors.bodyText,
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  ProgressTrack(
-                    fraction: c.$3 == null ? 0 : (c.$3! / c.$4),
-                    fill: AppColors.primary,
-                    height: 6,
-                  ),
-                  const SizedBox(height: 15),
-                ],
-                Container(
-                  padding: const EdgeInsets.only(top: 13),
-                  decoration: const BoxDecoration(
-                    border: Border(top: BorderSide(color: AppColors.line)),
-                  ),
-                  child: Text(
-                    'Months without active budgets or goals are not penalized. Add more activity to make your score more representative.',
-                    style: GoogleFonts.inter(
-                      fontSize: 10,
-                      height: 1.5,
-                      color: AppColors.muted,
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
+            const SizedBox(height: 12),
+            Center(
+              child: Text(
+                'A financial wellness indicator — not a credit score.',
+                style: GoogleFonts.inter(fontSize: 9, color: AppColors.muted),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -669,13 +782,10 @@ class _DashboardPageState extends State<DashboardPage> {
     healthScore: _healthValue,
     healthLoading: _healthLoading,
     insightsLoading: _loadedPeriodKey == null,
-    showSavings: _showSavings,
-    previousLabel: _previousLabel,
     summaryError: _summaryError,
     categoriesError: _categoriesError,
     insightsError: _insightsError,
     onRefresh: _load,
-    onToggleSavings: () => setState(() => _showSavings = !_showSavings),
     onHealth: _showHealthDetails,
     onNavigate: _goPlaceholder,
   );
@@ -696,6 +806,9 @@ class _DashboardPageState extends State<DashboardPage> {
         (_summary?.totalExpenses.value ?? 0) != 0 ||
         (_summary?.totalExpenses.previousValue ?? 0) != 0;
     final hasCashFlow = hasIncome || hasExpenses;
+    final hasLiabilities =
+        (_summary?.totalLiabilities.value ?? 0) != 0 ||
+        (_summary?.totalLiabilities.previousValue ?? 0) != 0;
     final savingsRate = _summary?.savingsRate.value;
 
     return ResponsiveGrid(
@@ -828,6 +941,40 @@ class _DashboardPageState extends State<DashboardPage> {
         ),
         FinCard(
           padding: const EdgeInsets.all(16),
+          child: _kpiBody(
+            label: 'Total Liabilities',
+            empty: _summary != null && !hasLiabilities,
+            emptyIcon: Icons.credit_card_outlined,
+            emptyTitle: 'No liabilities',
+            emptyDesc:
+                'Outstanding loans and credit balances will appear here.',
+            emptyActionLabel: 'Add liability',
+            onEmptyAction: () => _goPlaceholder('liabilities', 'Liabilities'),
+            value: formatCurrency(_summary?.totalLiabilities.value),
+            delta: _summary == null
+                ? 'Loading summary…'
+                : formatChangeLabel(
+                    _summary?.totalLiabilities.changePercent,
+                    'vs $_previousLabel',
+                  ),
+            deltaColor: _deltaColor(
+              _summary?.totalLiabilities.changePercent == null
+                  ? null
+                  : -_summary!.totalLiabilities.changePercent!,
+            ),
+            spark: Sparkline(
+              values: _summary == null
+                  ? const []
+                  : [
+                      _summary!.totalLiabilities.previousValue,
+                      _summary!.totalLiabilities.value,
+                    ],
+              tone: 'red',
+            ),
+          ),
+        ),
+        FinCard(
+          padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -899,6 +1046,8 @@ class _DashboardPageState extends State<DashboardPage> {
     required IconData emptyIcon,
     required String emptyTitle,
     required String emptyDesc,
+    String emptyActionLabel = 'Add transaction',
+    VoidCallback? onEmptyAction,
     required String value,
     required String delta,
     required Color deltaColor,
@@ -914,9 +1063,10 @@ class _DashboardPageState extends State<DashboardPage> {
             icon: emptyIcon,
             title: emptyTitle,
             description: emptyDesc,
-            actionLabel: 'Add transaction',
-            onAction: () =>
-                _goPlaceholder('transactions/add', 'Add Transaction'),
+            actionLabel: emptyActionLabel,
+            onAction:
+                onEmptyAction ??
+                () => _goPlaceholder('transactions/add', 'Add Transaction'),
           ),
         ],
       );
@@ -1846,9 +1996,10 @@ class _DashboardPageState extends State<DashboardPage> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           CardTitleRow(
-            title: 'Upcoming Bills',
+            title: 'Upcoming Payments',
             linkLabel: (_bills?.isNotEmpty == true) ? 'View all' : null,
-            onLink: () => _goPlaceholder('bills', 'Bills'),
+            onLink: () =>
+                _goPlaceholder('recurring-payments', 'Recurring Payments'),
           ),
           if (_billsError != null)
             Text(
@@ -1856,16 +2007,16 @@ class _DashboardPageState extends State<DashboardPage> {
               style: GoogleFonts.inter(fontSize: 13, color: AppColors.danger),
             )
           else if (_bills == null)
-            Text('Loading upcoming bills…', style: muted(13))
+            Text('Loading upcoming payments…', style: muted(13))
           else if (_bills!.isEmpty)
             DashboardEmpty(
               compact: true,
               icon: Icons.receipt_long_outlined,
-              title: 'No upcoming bills',
-              description:
-                  'Add recurring bills to keep due dates and payments in view.',
-              actionLabel: 'Add a bill',
-              onAction: () => _goPlaceholder('bills', 'Bills'),
+              title: 'No upcoming payments',
+              description: 'Add a recurring payment to keep due dates and automatic entries in view.',
+              actionLabel: 'Add recurring payment',
+              onAction: () =>
+                  _goPlaceholder('recurring-payments', 'Recurring Payments'),
             )
           else
             Column(

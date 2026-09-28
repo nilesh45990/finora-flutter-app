@@ -293,7 +293,10 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
     });
   }
 
-  Future<void> _openQuickAction(String intent) async {
+  Future<void> _openQuickAction(
+    String intent, {
+    bool debtPayment = false,
+  }) async {
     if (_sending) return;
     setState(() {
       _sending = true;
@@ -305,43 +308,12 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
       setState(() {
         _quickAmountController.clear();
         _quickNoteController.clear();
-        _quickFlow = _QuickFlow(options: options);
+        _quickFlow = _QuickFlow(options: options)
+          ..categoryId = debtPayment ? _liabilityPaymentCategoryId : null;
       });
       _scrollToBottom();
     } catch (error) {
       if (mounted) _addAssistantError(error);
-    } finally {
-      if (mounted) setState(() => _sending = false);
-    }
-  }
-
-  Future<void> _startLinkedCardEmiTransfer(
-    ChatLiabilityOption liability,
-  ) async {
-    if (_sending || liability.linkedAccountId == null) return;
-    final previousFlow = _quickFlow;
-    setState(() {
-      _sending = true;
-      _quickFlow = null;
-    });
-    try {
-      final options = await getChatQuickOptions('transfer');
-      if (!mounted) return;
-      final flow = _QuickFlow(options: options)
-        ..destinationType = 'ACCOUNT'
-        ..destinationId = liability.linkedAccountId;
-      setState(() {
-        _quickAmountController.text = _amountInputValue(
-          liability.regularPaymentAmount,
-        );
-        _quickFlow = flow;
-      });
-      _scrollToBottom();
-    } catch (error) {
-      if (mounted) {
-        setState(() => _quickFlow = previousFlow);
-        _addAssistantError(error);
-      }
     } finally {
       if (mounted) setState(() => _sending = false);
     }
@@ -483,6 +455,27 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
               _quickChip('expense', Icons.north_east_rounded, 'Expense'),
               _quickChip('income', Icons.south_west_rounded, 'Income'),
               _quickChip('transfer', Icons.swap_horiz_rounded, 'Transfer'),
+              ActionChip(
+                onPressed: _sending
+                    ? null
+                    : () => _openQuickAction('expense', debtPayment: true),
+                avatar: const Icon(
+                  Icons.receipt_long_rounded,
+                  size: 17,
+                  color: AppColors.primary,
+                ),
+                label: const Text('Debt payment'),
+                labelStyle: GoogleFonts.inter(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.ink,
+                ),
+                backgroundColor: Colors.white,
+                side: const BorderSide(color: AppColors.cardBorder),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
             ],
           ),
         ],
@@ -556,6 +549,44 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
     ),
   );
 
+  List<ChatLiabilityOption> _liabilityPaymentOptions(_QuickFlow flow) =>
+      flow.options.liabilities.where((liability) {
+        if (liability.isLinkedCardEmi) return false;
+        if (liability.liabilityType != 'CREDIT_CARD') return true;
+        return liability.currentBalance > 0 ||
+            flow.options.liabilities.any(
+              (candidate) =>
+                  candidate.isLinkedCardEmi &&
+                  candidate.linkedAccountId == liability.linkedAccountId,
+            );
+      }).toList();
+
+  List<ChatLiabilityOption> _linkedCardEmis(
+    _QuickFlow flow,
+    ChatLiabilityOption card,
+  ) => flow.options.liabilities
+      .where(
+        (liability) =>
+            liability.isLinkedCardEmi &&
+            liability.linkedAccountId == card.linkedAccountId,
+      )
+      .toList();
+
+  double _liabilityDue(_QuickFlow flow, ChatLiabilityOption liability) {
+    if (liability.liabilityType != 'CREDIT_CARD') {
+      return liability.regularPaymentAmount > 0
+          ? liability.regularPaymentAmount
+          : liability.currentBalance;
+    }
+    final emiDue = _linkedCardEmis(flow, liability).fold<double>(
+      0,
+      (sum, emi) =>
+          sum +
+          emi.currentInstallmentDue.clamp(0, emi.currentBalance).toDouble(),
+    );
+    return liability.currentBalance + emiDue;
+  }
+
   Widget _quickConversation(_QuickFlow flow) {
     void update(VoidCallback change) {
       setState(change);
@@ -615,62 +646,63 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
         ),
       );
     } else {
-      children.add(
-        _quickPrompt(
-          flow.intent == 'income'
-              ? 'What kind of income was it?'
-              : 'What was the expense for?',
-          'Pick the closest category.',
-          flow.options.categories
-              .map(
-                (category) => _quickChoice(
-                  category.name,
-                  Icons.local_offer_outlined,
-                  () => update(() {
-                    flow.categoryId = category.id;
-                    flow.liabilityId = null;
-                    flow.sourceAccountId = null;
-                    flow.paymentMethodId = null;
-                    flow.paymentMethodChosen = false;
-                    flow.date = null;
-                  }),
-                  selected: flow.categoryId == category.id,
-                ),
-              )
-              .toList(),
-        ),
-      );
+      if (!flow.isLiabilityPayment) {
+        children.add(
+          _quickPrompt(
+            flow.intent == 'income'
+                ? 'What kind of income was it?'
+                : 'What was the expense for?',
+            'Pick the closest category.',
+            flow.options.categories
+                .map(
+                  (category) => _quickChoice(
+                    category.name,
+                    Icons.local_offer_outlined,
+                    () => update(() {
+                      flow.categoryId = category.id;
+                      flow.liabilityId = null;
+                      flow.sourceAccountId = null;
+                      flow.paymentMethodId = null;
+                      flow.paymentMethodChosen = false;
+                      flow.date = null;
+                    }),
+                    selected: flow.categoryId == category.id,
+                  ),
+                )
+                .toList(),
+          ),
+        );
+      }
       if (flow.categoryId == null) return Column(children: children);
       children.add(
-        _quickAnswer(_optionName(flow.options.categories, flow.categoryId)),
+        _quickAnswer(
+          flow.isLiabilityPayment
+              ? 'Debt payment'
+              : _optionName(flow.options.categories, flow.categoryId),
+        ),
       );
 
       if (flow.isLiabilityPayment) {
+        final liabilityOptions = _liabilityPaymentOptions(flow);
         children.add(
           _quickPrompt(
             'Which liability are you paying?',
-            'I’ll link the expense to its outstanding balance.',
-            flow.options.liabilities
+            'Choose one debt. Full and partial payments are supported.',
+            liabilityOptions
                 .map(
                   (liability) => _quickChoice(
-                    '${liability.name} · ${_money.format(liability.currentBalance)} outstanding',
+                    '${liability.name} · ${_money.format(_liabilityDue(flow, liability))} due',
                     Icons.credit_card_outlined,
-                    () {
-                      if (liability.isLinkedCardEmi) {
-                        _startLinkedCardEmiTransfer(liability);
-                        return;
-                      }
-                      update(() {
-                        flow.liabilityId = liability.id;
-                        _quickAmountController.text = _amountInputValue(
-                          liability.regularPaymentAmount,
-                        );
-                        flow.sourceAccountId = null;
-                        flow.paymentMethodId = null;
-                        flow.paymentMethodChosen = false;
-                        flow.date = null;
-                      });
-                    },
+                    () => update(() {
+                      flow.liabilityId = liability.id;
+                      _quickAmountController.text = _amountInputValue(
+                        _liabilityDue(flow, liability),
+                      );
+                      flow.sourceAccountId = null;
+                      flow.paymentMethodId = null;
+                      flow.paymentMethodChosen = false;
+                      flow.date = null;
+                    }),
                     selected: flow.liabilityId == liability.id,
                   ),
                 )
@@ -678,12 +710,12 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
           ),
         );
         if (flow.liabilityId == null) return Column(children: children);
-        final liability = flow.options.liabilities.firstWhere(
+        final liability = liabilityOptions.firstWhere(
           (item) => item.id == flow.liabilityId,
         );
         children.add(
           _quickAnswer(
-            'Liability: ${liability.name} · EMI ${_money.format(liability.regularPaymentAmount)}',
+            '${liability.name} · ${_money.format(_liabilityDue(flow, liability))} due',
           ),
         );
       }
@@ -691,11 +723,22 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
 
     children.add(
       _quickPrompt(
-        flow.intent == 'income'
+        flow.isLiabilityPayment
+            ? 'Which account did you pay from?'
+            : flow.intent == 'income'
             ? 'Which account received it?'
             : 'Which account was it from?',
         'Choose one of your accounts.',
         flow.options.accounts
+            .where((account) {
+              if (!flow.isLiabilityPayment || flow.liabilityId == null) {
+                return true;
+              }
+              final liability = _liabilityPaymentOptions(flow)
+                  .firstWhere((item) => item.id == flow.liabilityId);
+              return liability.linkedAccountId == null ||
+                  account.id != liability.linkedAccountId;
+            })
             .map(
               (account) => _quickChoice(
                 '${account.name}${account.isDefault ? ' · Default' : ''}',
@@ -754,7 +797,7 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
       );
       if (flow.destinationId == null) return Column(children: children);
       children.add(_quickAnswer(_optionName(destinations, flow.destinationId)));
-    } else {
+    } else if (!flow.isLiabilityPayment) {
       final account = _account(flow.options.accounts, flow.sourceAccountId);
       final isCashAccount = account?.type.toLowerCase() == 'cash';
       if (!isCashAccount) {
@@ -997,6 +1040,45 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
   );
 
   Widget _quickDetails(_QuickFlow flow) {
+    final liability = flow.isLiabilityPayment && flow.liabilityId != null
+        ? _liabilityPaymentOptions(flow)
+              .where((item) => item.id == flow.liabilityId)
+              .firstOrNull
+        : null;
+    final paymentAmount =
+        double.tryParse(_quickAmountController.text.trim()) ?? 0;
+    final double cardEmiDue = liability?.liabilityType == 'CREDIT_CARD'
+        ? _linkedCardEmis(flow, liability!).fold<double>(
+            0,
+            (sum, emi) =>
+                sum +
+                emi.currentInstallmentDue
+                    .clamp(0, emi.currentBalance)
+                    .toDouble(),
+          )
+        : 0;
+    final double cardPurchases = liability?.liabilityType == 'CREDIT_CARD'
+        ? paymentAmount.clamp(0, liability!.currentBalance).toDouble()
+        : 0;
+    final double cardEmi = liability?.liabilityType == 'CREDIT_CARD'
+        ? (paymentAmount - cardPurchases).clamp(0, cardEmiDue).toDouble()
+        : 0;
+    final double cardCredit = liability?.liabilityType == 'CREDIT_CARD'
+        ? (paymentAmount - cardPurchases - cardEmi)
+              .clamp(0, double.infinity)
+              .toDouble()
+        : 0;
+    final double estimatedInterest =
+        liability == null || liability.liabilityType == 'CREDIT_CARD'
+        ? 0
+        : (liability.currentBalance * liability.interestRate / 1200)
+              .clamp(0, paymentAmount)
+              .toDouble();
+    final double estimatedPrincipal = liability == null
+        ? 0
+        : (paymentAmount - estimatedInterest)
+              .clamp(0, liability.currentBalance)
+              .toDouble();
     return Align(
       alignment: Alignment.centerLeft,
       child: Container(
@@ -1012,7 +1094,7 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'How much was it?',
+              flow.isLiabilityPayment ? 'Record payment' : 'How much was it?',
               style: GoogleFonts.inter(
                 fontSize: 14,
                 fontWeight: FontWeight.w700,
@@ -1021,23 +1103,70 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
             ),
             const SizedBox(height: 4),
             Text(
-              'Add an optional note, then I’ll prepare it for review.',
+              flow.isLiabilityPayment
+                  ? 'The expected amount is prefilled. Full and partial payments are supported and won’t count as new spending.'
+                  : 'Add an optional note, then I’ll prepare it for review.',
               style: GoogleFonts.inter(fontSize: 11, color: AppColors.muted),
             ),
             const SizedBox(height: 12),
             TextField(
               controller: _quickAmountController,
+              onChanged: (_) {
+                if (flow.isLiabilityPayment) setState(() {});
+              },
               autofocus: true,
               keyboardType: const TextInputType.numberWithOptions(
                 decimal: true,
               ),
-              decoration: const InputDecoration(
-                labelText: 'Amount',
+              decoration: InputDecoration(
+                labelText: flow.isLiabilityPayment ? 'Amount paid' : 'Amount',
                 prefixText: '₹ ',
                 filled: true,
                 fillColor: Colors.white,
               ),
             ),
+            if (liability != null) ...[
+              const SizedBox(height: 8),
+              Theme(
+                data: Theme.of(context)
+                    .copyWith(dividerColor: Colors.transparent),
+                child: ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  childrenPadding: const EdgeInsets.only(bottom: 8),
+                  title: Text(
+                    'Payment breakdown',
+                    style: GoogleFonts.inter(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  subtitle: Text(
+                    'Optional accounting details',
+                    style: GoogleFonts.inter(
+                      fontSize: 10,
+                      color: AppColors.muted,
+                    ),
+                  ),
+                  children: liability.liabilityType == 'CREDIT_CARD'
+                      ? [
+                          _chatAllocationRow('Card purchases', cardPurchases),
+                          _chatAllocationRow('Current EMI dues', cardEmi),
+                          if (cardCredit > 0)
+                            _chatAllocationRow('Card credit', cardCredit),
+                        ]
+                      : [
+                          _chatAllocationRow(
+                            'Estimated principal',
+                            estimatedPrincipal,
+                          ),
+                          _chatAllocationRow(
+                            'Estimated interest',
+                            estimatedInterest,
+                          ),
+                        ],
+                ),
+              ),
+            ],
             const SizedBox(height: 10),
             TextField(
               controller: _quickNoteController,
@@ -1081,6 +1210,23 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
       ),
     );
   }
+
+  Widget _chatAllocationRow(String label, double amount) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 4),
+    child: Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text(
+          label,
+          style: GoogleFonts.inter(fontSize: 11, color: AppColors.bodyText),
+        ),
+        Text(
+          _money.format(amount),
+          style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700),
+        ),
+      ],
+    ),
+  );
 
   Widget _message(_ChatMessage message) {
     if (message.kind == _MessageKind.transaction && message.draft != null) {

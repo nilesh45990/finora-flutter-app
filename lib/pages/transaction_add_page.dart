@@ -22,6 +22,7 @@ class TransactionAddPage extends StatelessWidget {
       initialAmount: arguments is Map
           ? double.tryParse('${arguments['amount'] ?? ''}')
           : null,
+      initialRecurring: arguments is Map && arguments['recurring'] == true,
     );
   }
 }

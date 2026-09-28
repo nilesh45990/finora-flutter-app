@@ -11,6 +11,498 @@ const _strongHealthScore = 75;
 const _moderateHealthScore = 50;
 const _cardRadius = 24.0;
 
+class FinancialSnapshot extends StatelessWidget {
+  final DashboardSummary? summary;
+  final double? healthScore;
+  final bool healthLoading;
+  final bool wide;
+  final VoidCallback onHealth;
+  final void Function(String id, String title) onNavigate;
+
+  const FinancialSnapshot({
+    super.key,
+    required this.summary,
+    required this.healthScore,
+    required this.healthLoading,
+    required this.onHealth,
+    required this.onNavigate,
+    this.wide = false,
+  });
+
+  double get _income => summary?.totalIncome.value ?? 0;
+  double get _spending => summary?.totalExpenses.value ?? 0;
+  double get _available => summary?.totalBalance.value ?? 0;
+  double get _cashChange => summary?.netCashFlow.value ?? 0;
+  double get _startingBalance => _available - _cashChange;
+
+  String get _healthLabel {
+    if (healthLoading) return 'Calculating…';
+    if (healthScore == null) return 'Score unavailable';
+    if (healthScore! >= _strongHealthScore) return 'Strong financial position';
+    if (healthScore! >= _moderateHealthScore) return 'Room to improve';
+    return 'Needs attention';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 2),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'YOUR FINANCIAL SNAPSHOT',
+                style: _text(
+                  10,
+                  weight: FontWeight.w800,
+                  color: AppColors.primary,
+                ).copyWith(letterSpacing: .9),
+              ),
+              const SizedBox(height: 5),
+              Text(
+                'Your money at a glance',
+                style: _text(
+                  22,
+                  weight: FontWeight.w800,
+                ).copyWith(letterSpacing: -.55),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        _availableCard(),
+        const SizedBox(height: 10),
+        _debtCard(),
+        const SizedBox(height: 16),
+        _moneyStory(),
+      ],
+    );
+  }
+
+  Widget _availableCard() {
+    final positive = _cashChange >= 0;
+    return Semantics(
+      container: true,
+      label:
+          'Available to use now, ${summary == null ? 'loading' : formatCurrency(_available)}',
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(20, 20, 20, 18),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(24),
+          gradient: const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xFF5B54E8), Color(0xFF7569F4)],
+          ),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x29635BFF),
+              blurRadius: 26,
+              offset: Offset(0, 12),
+            ),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Available to use now',
+              style: _text(
+                12,
+                weight: FontWeight.w700,
+                color: const Color(0xFFDCD9FF),
+              ),
+            ),
+            const SizedBox(height: 7),
+            Text(
+              summary == null ? '—' : formatCurrency(_available),
+              style: _text(
+                32,
+                weight: FontWeight.w800,
+                color: Colors.white,
+              ).copyWith(letterSpacing: -.7),
+            ),
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: .14),
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(color: Colors.white.withValues(alpha: .12)),
+              ),
+              child: Text(
+                '${positive ? '↑' : '↓'} ${formatCurrency(_cashChange.abs())} ${positive ? 'added' : 'used'} this period',
+                style: _text(
+                  10.5,
+                  weight: FontWeight.w700,
+                  color: Colors.white,
+                ),
+              ),
+            ),
+            if (summary != null && _startingBalance < 0) ...[
+              const SizedBox(height: 9),
+              InkWell(
+                onTap: () => onNavigate('accounts', 'Accounts'),
+                child: Text(
+                  'Your accounts started at ${formatCurrency(_startingBalance)}. Review opening balances if this looks wrong.',
+                  style: _text(
+                    10,
+                    weight: FontWeight.w600,
+                    color: const Color(0xFFFFE9A8),
+                  ).copyWith(height: 1.4),
+                ),
+              ),
+            ],
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 16),
+              child: Divider(height: 1, color: Color(0x38FFFFFF)),
+            ),
+            Row(
+              children: [
+                Expanded(
+                  child: _heroMetric(
+                    label: 'Money in',
+                    value: _income,
+                    icon: Icons.south_west_rounded,
+                  ),
+                ),
+                Container(width: 1, height: 38, color: const Color(0x38FFFFFF)),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: _heroMetric(
+                    label: 'Spent',
+                    value: _spending,
+                    icon: Icons.north_east_rounded,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _heroMetric({
+    required String label,
+    required double value,
+    required IconData icon,
+  }) {
+    return Row(
+      children: [
+        Container(
+          width: 30,
+          height: 30,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: .14),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Icon(icon, size: 16, color: Colors.white),
+        ),
+        const SizedBox(width: 9),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(label, style: _text(10, color: const Color(0xFFDCD9FF))),
+              const SizedBox(height: 2),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  summary == null ? '—' : formatCurrency(value),
+                  style: _text(
+                    14,
+                    weight: FontWeight.w800,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _debtCard() {
+    final value = summary?.totalLiabilities.value ?? 0;
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        onTap: () => onNavigate('liabilities', 'Liabilities'),
+        borderRadius: BorderRadius.circular(18),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: AppColors.line),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: AppColors.warningSoft,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Icon(
+                  Icons.credit_card_outlined,
+                  size: 20,
+                  color: AppColors.warning,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Debt still owed',
+                      style: _text(10.5, color: AppColors.bodyText),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      summary == null ? '—' : formatCurrency(value),
+                      style: _text(17, weight: FontWeight.w800),
+                    ),
+                  ],
+                ),
+              ),
+              Text(
+                'View details',
+                style: _text(
+                  10.5,
+                  weight: FontWeight.w700,
+                  color: AppColors.primary,
+                ),
+              ),
+              const SizedBox(width: 3),
+              const Icon(
+                Icons.chevron_right_rounded,
+                size: 19,
+                color: AppColors.primary,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _moneyStory() {
+    final rows = <(String, double, bool)>[
+      ('Money received', _income, true),
+      ('Paid for everyday spending', summary?.cashSpending.value ?? 0, false),
+      ('Paid toward debt', summary?.debtPayments.value ?? 0, false),
+      if ((summary?.otherOutflow.value ?? 0) > 0)
+        ('Other money paid out', summary!.otherOutflow.value, false),
+    ];
+    final main = Padding(
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'WHAT CHANGED?',
+            style: _text(
+              9,
+              weight: FontWeight.w800,
+              color: AppColors.primary,
+            ).copyWith(letterSpacing: .8),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'How your available money moved',
+            style: _text(
+              17,
+              weight: FontWeight.w800,
+            ).copyWith(letterSpacing: -.3),
+          ),
+          const SizedBox(height: 12),
+          for (final row in rows)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 7),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      row.$1,
+                      style: _text(11, color: AppColors.bodyText),
+                    ),
+                  ),
+                  Text(
+                    '${row.$3 ? '+' : '−'}${formatCurrency(row.$2)}',
+                    style: _text(
+                      12,
+                      weight: FontWeight.w700,
+                      color: row.$3 ? AppColors.successInk : AppColors.ink,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          const SizedBox(height: 5),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+            decoration: BoxDecoration(
+              color: _cashChange >= 0
+                  ? AppColors.successSoft
+                  : AppColors.dangerSoft,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    _cashChange >= 0
+                        ? 'Added to available money'
+                        : 'Reduced from available money',
+                    style: _text(10.5, weight: FontWeight.w800),
+                  ),
+                ),
+                Text(
+                  formatCurrency(_cashChange),
+                  style: _text(
+                    16,
+                    weight: FontWeight.w800,
+                    color: _cashChange >= 0
+                        ? AppColors.successInk
+                        : AppColors.dangerInk,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+    final notes = Container(
+      padding: const EdgeInsets.all(18),
+      color: const Color(0xFFFAFAFE),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _note(
+            Icons.swap_horiz_rounded,
+            '${formatCurrency(summary?.internalTransfers.value)} moved between your accounts',
+            'This only changes where your money is kept, not how much you have.',
+          ),
+          const SizedBox(height: 12),
+          _note(
+            Icons.schedule_rounded,
+            '${formatCurrency(summary?.creditSpending.value)} spent on credit cards',
+            'This is spending now, but cash leaves your bank when you record the card payment.',
+          ),
+          const Divider(height: 24, color: AppColors.line),
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'FINANCIAL HEALTH',
+                      style: _text(
+                        9,
+                        weight: FontWeight.w700,
+                        color: AppColors.muted,
+                      ).copyWith(letterSpacing: .6),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      healthLoading
+                          ? '—'
+                          : healthScore == null
+                          ? '—'
+                          : '${healthScore!.round()}/100',
+                      style: _text(20, weight: FontWeight.w800),
+                    ),
+                    Text(
+                      _healthLabel,
+                      style: _text(
+                        10,
+                        weight: FontWeight.w600,
+                        color: AppColors.bodyText,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              TextButton(
+                onPressed: onHealth,
+                child: const Text('See calculation'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(20),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: Colors.white,
+          border: Border.all(color: AppColors.line),
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: wide
+            ? Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(flex: 5, child: main),
+                  Expanded(flex: 4, child: notes),
+                ],
+              )
+            : Column(
+                children: [
+                  main,
+                  const Divider(height: 1, color: AppColors.line),
+                  notes,
+                ],
+              ),
+      ),
+    );
+  }
+
+  Widget _note(IconData icon, String title, String body) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        CircleAvatar(
+          radius: 15,
+          backgroundColor: AppColors.primarySoft,
+          child: Icon(icon, size: 17, color: AppColors.primary),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title, style: _text(11, weight: FontWeight.w700)),
+              const SizedBox(height: 2),
+              Text(
+                body,
+                style: _text(
+                  10,
+                  color: AppColors.bodyText,
+                ).copyWith(height: 1.45),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 /// Mobile home presentation. All amounts and insights come from the existing
 /// dashboard response; the design reference's sample figures are never used.
 class HomeDashboard extends StatelessWidget {
@@ -21,13 +513,10 @@ class HomeDashboard extends StatelessWidget {
   final double? healthScore;
   final bool healthLoading;
   final bool insightsLoading;
-  final bool showSavings;
-  final String previousLabel;
   final String? summaryError;
   final String? categoriesError;
   final String? insightsError;
   final Future<void> Function() onRefresh;
-  final VoidCallback onToggleSavings;
   final VoidCallback onHealth;
   final void Function(String id, String title) onNavigate;
 
@@ -40,10 +529,7 @@ class HomeDashboard extends StatelessWidget {
     required this.healthScore,
     required this.healthLoading,
     required this.insightsLoading,
-    required this.showSavings,
-    required this.previousLabel,
     required this.onRefresh,
-    required this.onToggleSavings,
     required this.onHealth,
     required this.onNavigate,
     this.summaryError,
@@ -71,46 +557,15 @@ class HomeDashboard extends StatelessWidget {
             ),
             const SizedBox(height: 12),
           ],
-          _savingsCard(),
-          const SizedBox(height: 14),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final tiles = [
-                _stat(
-                  label: 'Income',
-                  metric: summary?.totalIncome,
-                  icon: Icons.arrow_upward_rounded,
-                  color: AppColors.successInk,
-                  soft: AppColors.successSoft,
-                ),
-                _stat(
-                  label: 'Spent',
-                  metric: summary?.totalExpenses,
-                  icon: Icons.arrow_downward_rounded,
-                  color: AppColors.dangerInk,
-                  soft: AppColors.dangerSoft,
-                  lowerIsBetter: true,
-                ),
-              ];
-              if (constraints.maxWidth < 300 ||
-                  MediaQuery.textScalerOf(context).scale(14) > 20) {
-                return Column(
-                  children: [tiles[0], const SizedBox(height: 12), tiles[1]],
-                );
-              }
-              return Row(
-                children: [
-                  Expanded(child: tiles[0]),
-                  const SizedBox(width: 12),
-                  Expanded(child: tiles[1]),
-                ],
-              );
-            },
+          FinancialSnapshot(
+            summary: summary,
+            healthScore: healthScore,
+            healthLoading: healthLoading,
+            onHealth: onHealth,
+            onNavigate: onNavigate,
           ),
           const SizedBox(height: 14),
           _quickActions(),
-          const SizedBox(height: 16),
-          _healthCard(),
           const SizedBox(height: 16),
           _HomeCard(
             child: Column(
@@ -171,287 +626,6 @@ class HomeDashboard extends StatelessWidget {
     );
   }
 
-  Widget _savingsCard() {
-    final change = summary?.totalSavings.changePercent;
-    final savingsRate = summary?.savingsRate.value;
-    final decreased = change != null && change < 0;
-    final negativeRate = savingsRate != null && savingsRate < 0;
-    final changeColor = decreased
-        ? AppColors.balanceNegative
-        : AppColors.balancePositive;
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(_cardRadius),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.primary.withValues(alpha: .12),
-            blurRadius: 18,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(_cardRadius),
-        child: DecoratedBox(
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                AppColors.balanceGradientStart,
-                AppColors.balanceGradientEnd,
-              ],
-            ),
-          ),
-          child: CustomPaint(
-            painter: const _SavingsWaves(),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 16, 20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          'Net savings this period',
-                          style: _text(
-                            14,
-                            weight: FontWeight.w600,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ),
-                      IconButton(
-                        onPressed: onToggleSavings,
-                        tooltip: showSavings
-                            ? 'Hide net savings'
-                            : 'Show net savings',
-                        color: Colors.white,
-                        icon: Icon(
-                          showSavings
-                              ? Icons.visibility_outlined
-                              : Icons.visibility_off_outlined,
-                        ),
-                      ),
-                    ],
-                  ),
-                  Text(
-                    showSavings
-                        ? formatCurrency(summary?.totalSavings.value)
-                        : '••••••',
-                    style: _text(
-                      34,
-                      weight: FontWeight.w800,
-                      color: Colors.white,
-                    ).copyWith(letterSpacing: -1, height: 1.2),
-                  ),
-                  const SizedBox(height: 18),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 12,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: .12),
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: .14),
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Savings rate',
-                                style: _text(
-                                  11,
-                                  color: Colors.white.withValues(alpha: .78),
-                                ),
-                              ),
-                              const SizedBox(height: 3),
-                              Text(
-                                formatPercent(savingsRate),
-                                style: _text(
-                                  20,
-                                  weight: FontWeight.w800,
-                                  color: negativeRate
-                                      ? AppColors.balanceNegative
-                                      : AppColors.balancePositive,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Container(
-                          width: 1,
-                          height: 38,
-                          color: Colors.white.withValues(alpha: .18),
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Icon(
-                                    decreased
-                                        ? Icons.trending_down_rounded
-                                        : Icons.trending_up_rounded,
-                                    color: changeColor,
-                                    size: 18,
-                                  ),
-                                  const SizedBox(width: 4),
-                                  Flexible(
-                                    child: Text(
-                                      formatSignedPercent(change),
-                                      style: _text(
-                                        12,
-                                        weight: FontWeight.w700,
-                                        color: changeColor,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                'vs $previousLabel',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: _text(
-                                  10,
-                                  color: Colors.white.withValues(alpha: .78),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _stat({
-    required String label,
-    required DashboardMetric? metric,
-    required IconData icon,
-    required Color color,
-    required Color soft,
-    bool lowerIsBetter = false,
-  }) {
-    final change = metric?.changePercent;
-    final hasChange = change != null && !change.isNaN;
-    final favorable = hasChange && (lowerIsBetter ? change <= 0 : change >= 0);
-    final changeColor = !hasChange
-        ? AppColors.bodyText
-        : favorable
-        ? AppColors.successInk
-        : AppColors.dangerInk;
-    final changeBackground = !hasChange
-        ? AppColors.line
-        : favorable
-        ? AppColors.successSoft
-        : AppColors.dangerSoft;
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: color.withValues(alpha: .12)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 34,
-                height: 34,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(color: soft, shape: BoxShape.circle),
-                child: Icon(icon, color: color, size: 20),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  label,
-                  style: _text(
-                    12,
-                    weight: FontWeight.w600,
-                    color: AppColors.bodyText,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(
-              formatCurrency(metric?.value),
-              style: _text(20, weight: FontWeight.w800, color: color),
-            ),
-          ),
-          const SizedBox(height: 14),
-          const Divider(height: 1, color: AppColors.line),
-          const SizedBox(height: 11),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'vs $previousLabel',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: _text(9.5, color: AppColors.bodyText),
-                    ),
-                    const SizedBox(height: 3),
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        formatCurrency(metric?.previousValue),
-                        style: _text(11, weight: FontWeight.w600),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
-                decoration: BoxDecoration(
-                  color: changeBackground,
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  formatSignedPercent(metric?.changePercent),
-                  style: _text(10, weight: FontWeight.w700, color: changeColor),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _quickActions() {
     const actions = [
       (Icons.add_rounded, 'Transaction', 'transactions/add', 'Add Transaction'),
@@ -471,124 +645,77 @@ class HomeDashboard extends StatelessWidget {
                 MediaQuery.textScalerOf(context).scale(12) > 18
             ? 2
             : 4;
-        const gap = 10.0;
-        final width = (constraints.maxWidth - gap * (columns - 1)) / columns;
-        return Wrap(
-          spacing: gap,
-          runSpacing: gap,
-          children: [
-            for (final action in actions)
-              SizedBox(
-                width: width,
-                child: Material(
-                  color: AppColors.card,
-                  borderRadius: BorderRadius.circular(20),
-                  child: InkWell(
-                    onTap: () => onNavigate(action.$3, action.$4),
-                    borderRadius: BorderRadius.circular(20),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        vertical: 16,
-                        horizontal: 4,
+        final content = columns == 4
+            ? Row(
+                children: [
+                  for (var i = 0; i < actions.length; i++) ...[
+                    Expanded(child: _quickActionTile(actions[i])),
+                    if (i < actions.length - 1)
+                      const SizedBox(
+                        height: 42,
+                        child: VerticalDivider(width: 1, color: AppColors.line),
                       ),
-                      child: Column(
-                        children: [
-                          CircleAvatar(
-                            radius: 22,
-                            backgroundColor: action.$3 == 'transactions/add'
-                                ? AppColors.primary
-                                : AppColors.primarySoft,
-                            child: Icon(
-                              action.$1,
-                              size: 25,
-                              color: action.$3 == 'transactions/add'
-                                  ? Colors.white
-                                  : AppColors.primary,
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                          Text(
-                            action.$2,
-                            textAlign: TextAlign.center,
-                            style: _text(12, weight: FontWeight.w500),
-                          ),
-                        ],
-                      ),
+                  ],
+                ],
+              )
+            : Wrap(
+                children: [
+                  for (final action in actions)
+                    SizedBox(
+                      width: constraints.maxWidth / 2 - 1,
+                      child: _quickActionTile(action),
                     ),
-                  ),
-                ),
-              ),
-          ],
+                ],
+              );
+        return Material(
+          color: AppColors.card,
+          borderRadius: BorderRadius.circular(20),
+          child: Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: AppColors.line),
+            ),
+            child: content,
+          ),
         );
       },
     );
   }
 
-  Widget _healthCard() {
-    final strong = healthScore != null && healthScore! >= _strongHealthScore;
-    final moderate =
-        healthScore != null && healthScore! >= _moderateHealthScore;
-    final label = healthLoading
-        ? 'Calculating your score…'
-        : healthScore == null
-        ? 'Score unavailable'
-        : strong
-        ? 'Strong financial position'
-        : moderate
-        ? 'Room to improve'
-        : 'Needs attention';
-    final color = healthScore == null
-        ? AppColors.bodyText
-        : strong
-        ? AppColors.successInk
-        : moderate
-        ? AppColors.bodyText
-        : AppColors.dangerInk;
-    return _HomeCard(
-      onTap: onHealth,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _SectionHeading('Financial health'),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              HealthRing(
-                score: healthScore,
-                size: 82,
-                color: strong
-                    ? AppColors.success
-                    : moderate
-                    ? AppColors.warning
-                    : AppColors.danger,
+  Widget _quickActionTile((IconData, String, String, String) action) {
+    final primary = action.$3 == 'transactions/add';
+    return InkWell(
+      onTap: () => onNavigate(action.$3, action.$4),
+      borderRadius: BorderRadius.circular(18),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 3),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: primary ? AppColors.primary : AppColors.primarySoft,
+                borderRadius: BorderRadius.circular(12),
               ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      label,
-                      style: _text(14, weight: FontWeight.w700, color: color),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      healthScore == null
-                          ? 'Based on your recorded activity.'
-                          : strong
-                          ? 'You’re on track! Keep up the good habits.'
-                          : 'View your breakdown for the next step.',
-                      style: _text(
-                        12,
-                        color: AppColors.bodyText,
-                      ).copyWith(height: 1.5),
-                    ),
-                  ],
-                ),
+              child: Icon(
+                action.$1,
+                size: 20,
+                color: primary ? Colors.white : AppColors.primary,
               ),
-            ],
-          ),
-        ],
+            ),
+            const SizedBox(height: 7),
+            Text(
+              action.$2,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: _text(10.5, weight: FontWeight.w600),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -777,7 +904,14 @@ class _HomeCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Material(
     color: color,
-    borderRadius: BorderRadius.circular(_cardRadius),
+    elevation: color == AppColors.card ? .5 : 0,
+    shadowColor: const Color(0x24211D35),
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(_cardRadius),
+      side: BorderSide(
+        color: color == AppColors.card ? AppColors.line : Colors.transparent,
+      ),
+    ),
     child: InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(_cardRadius),
@@ -849,48 +983,4 @@ class _SectionMessage extends StatelessWidget {
       ).copyWith(height: 1.5),
     ),
   );
-}
-
-class _SavingsWaves extends CustomPainter {
-  const _SavingsWaves();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final wave = Path()
-      ..moveTo(0, size.height * .65)
-      ..cubicTo(
-        size.width * .3,
-        size.height * .05,
-        size.width * .65,
-        size.height * 1.05,
-        size.width,
-        size.height * .55,
-      )
-      ..lineTo(size.width, size.height)
-      ..lineTo(0, size.height)
-      ..close();
-    canvas.drawPath(
-      wave,
-      Paint()..color = Colors.white.withValues(alpha: .045),
-    );
-    final lower = Path()
-      ..moveTo(0, size.height)
-      ..cubicTo(
-        size.width * .45,
-        size.height,
-        size.width * .65,
-        size.height * .3,
-        size.width,
-        size.height * .5,
-      )
-      ..lineTo(size.width, size.height)
-      ..close();
-    canvas.drawPath(
-      lower,
-      Paint()..color = AppColors.primaryStrong.withValues(alpha: .3),
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant _SavingsWaves oldDelegate) => false;
 }

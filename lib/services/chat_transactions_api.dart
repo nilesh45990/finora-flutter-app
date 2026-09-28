@@ -16,6 +16,13 @@ double _number(dynamic value) {
   return double.tryParse('${value ?? ''}') ?? 0;
 }
 
+bool _flag(dynamic value) {
+  if (value is bool) return value;
+  if (value is num) return value != 0;
+  final normalized = value?.toString().trim().toLowerCase();
+  return normalized == 'true' || normalized == '1';
+}
+
 class ChatUsage {
   final bool enabled;
   final double used;
@@ -173,6 +180,10 @@ class ChatOption {
 class ChatAccountOption extends ChatOption {
   final String type;
   final bool isDefault;
+  final bool isSystem;
+  final bool isGlobal;
+  final String? sourceType;
+  final String? source;
   final List<ChatOption> paymentMethods;
 
   const ChatAccountOption({
@@ -180,6 +191,10 @@ class ChatAccountOption extends ChatOption {
     required super.name,
     required this.type,
     required this.isDefault,
+    this.isSystem = false,
+    this.isGlobal = false,
+    this.sourceType,
+    this.source,
     required this.paymentMethods,
   });
 
@@ -189,17 +204,30 @@ class ChatAccountOption extends ChatOption {
         name: json['name']?.toString() ?? '',
         type: json['type']?.toString() ?? 'bank',
         isDefault: json['is_default'] == true,
+        isSystem: _flag(json['is_system']),
+        isGlobal: _flag(json['is_global']),
+        sourceType: json['source_type']?.toString(),
+        source: json['source']?.toString(),
         paymentMethods: (json['payment_methods'] as List? ?? const [])
             .whereType<Map<String, dynamic>>()
             .map(ChatOption.fromJson)
             .toList(),
       );
+
+  bool get isSelectable {
+    if (isSystem || isGlobal) return false;
+    final normalized = (sourceType ?? source ?? '').trim().toLowerCase();
+    return normalized != 'system' && normalized != 'global';
+  }
 }
 
 class ChatLiabilityOption extends ChatOption {
   final String liabilityType;
+  final String repaymentModel;
   final double currentBalance;
+  final double interestRate;
   final double regularPaymentAmount;
+  final double currentInstallmentDue;
   final int? linkedAccountId;
   final int? sourceTransactionId;
 
@@ -207,15 +235,17 @@ class ChatLiabilityOption extends ChatOption {
     required super.id,
     required super.name,
     required this.liabilityType,
+    required this.repaymentModel,
     required this.currentBalance,
+    required this.interestRate,
     required this.regularPaymentAmount,
+    required this.currentInstallmentDue,
     required this.linkedAccountId,
     required this.sourceTransactionId,
   });
 
   bool get isLinkedCardEmi =>
       linkedAccountId != null &&
-      sourceTransactionId != null &&
       const ['CREDIT_CARD_EMI', 'NO_COST_EMI'].contains(liabilityType);
 
   factory ChatLiabilityOption.fromJson(Map<String, dynamic> json) =>
@@ -223,8 +253,13 @@ class ChatLiabilityOption extends ChatOption {
         id: _integer(json['id']),
         name: json['name']?.toString() ?? '',
         liabilityType: json['liability_type']?.toString() ?? '',
+        repaymentModel: json['repayment_model']?.toString() ?? '',
         currentBalance: _number(json['current_balance']),
+        interestRate: _number(json['interest_rate']),
         regularPaymentAmount: _number(json['regular_payment_amount']),
+        currentInstallmentDue: json['current_installment_due'] == null
+            ? _number(json['regular_payment_amount'])
+            : _number(json['current_installment_due']),
         linkedAccountId: json['linked_account_id'] == null
             ? null
             : _integer(json['linked_account_id']),
@@ -255,6 +290,7 @@ class ChatQuickOptions {
         accounts: (json['accounts'] as List? ?? const [])
             .whereType<Map<String, dynamic>>()
             .map(ChatAccountOption.fromJson)
+            .where((account) => account.isSelectable)
             .toList(),
         categories: (json['categories'] as List? ?? const [])
             .whereType<Map<String, dynamic>>()

@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -11,6 +11,9 @@ import '../main.dart' show navigatorKey;
 const String _tokenKey = 'finora.token';
 const String _userKey = 'finora.user';
 const String _pendingVerificationEmailKey = 'finora.pendingVerificationEmail';
+const MethodChannel _messageSyncChannel = MethodChannel(
+  'com.finora.finora_app/message_sync',
+);
 
 /// Mirrors `ApiError` in finora-web/src/api/auth.ts.
 class ApiException implements Exception {
@@ -29,9 +32,9 @@ class ApiException implements Exception {
 /// Uses [navigatorKey] so it works without a BuildContext.
 Future<void> handleUnauthorized() async {
   await clearAuth();
-  final ctx = navigatorKey.currentContext;
-  if (ctx != null) {
-    Navigator.of(ctx).pushNamedAndRemoveUntil('/login', (_) => false);
+  final navigator = navigatorKey.currentState;
+  if (navigator != null) {
+    navigator.pushNamedAndRemoveUntil('/login', (_) => false);
   }
 }
 
@@ -111,6 +114,14 @@ Future<Map<String, dynamic>?> getStoredUser() async {
 }
 
 Future<void> clearAuth() async {
+  try {
+    await _messageSyncChannel.invokeMethod<bool>(
+      'setAutomaticMessageSyncEnabled',
+      {'enabled': false},
+    );
+  } on MissingPluginException {
+    // Non-Android builds do not register the native message-sync channel.
+  }
   final prefs = await SharedPreferences.getInstance();
   await prefs.remove(_tokenKey);
   await prefs.remove(_userKey);
@@ -502,19 +513,17 @@ Future<void> changePassword({
     newPassword,
     ApiConfig.authSaltBase64,
   );
-  await apiPatch(
-    '${ApiConfig.apiBase}/api/v1/auth/password',
-    {
-      'current_password': currentPasswordHash,
-      'new_password': newPasswordHash,
-    },
-  );
+  await apiPatch('${ApiConfig.apiBase}/api/v1/auth/password', {
+    'current_password': currentPasswordHash,
+    'new_password': newPasswordHash,
+  });
 }
 
 /// Mirrors `verifyEmailToken()` in finora-web/src/api/auth.ts.
 Future<void> verifyEmailToken(String token) async {
-  final url =
-      Uri.parse('${ApiConfig.apiBase}/api/v1/auth/email/verify?token=$token');
+  final url = Uri.parse(
+    '${ApiConfig.apiBase}/api/v1/auth/email/verify?token=$token',
+  );
   final response = await http.get(url);
 
   Map<String, dynamic>? body;

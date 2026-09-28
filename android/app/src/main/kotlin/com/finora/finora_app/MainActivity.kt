@@ -1,5 +1,141 @@
 package com.finora.finora_app
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.database.Cursor
+import android.provider.Telephony
 import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
+import java.util.concurrent.TimeUnit
 
-class MainActivity : FlutterActivity()
+class MainActivity : FlutterActivity() {
+    private val channelName = "com.finora.finora_app/message_sync"
+    private val permissionRequestCode = 7301
+    private val messageSyncWindowMillis = TimeUnit.DAYS.toMillis(7)
+    private var pendingResult: MethodChannel.Result? = null
+    private var pendingPermissionAction: (() -> Unit)? = null
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "readFinancialMessages" -> requirePermissions(
+                    arrayOf(Manifest.permission.READ_SMS),
+                    result
+                ) { readMessages(call, result) }
+                "getAutomaticMessageSyncEnabled" -> {
+                    val enabled = FinancialSmsSync.isEnabled(this) && FinancialSmsSync.hasRequiredPermissions(this)
+                    if (!enabled && FinancialSmsSync.isEnabled(this)) {
+                        FinancialSmsSync.configure(this, false, null, null, null)
+                    }
+                    result.success(enabled)
+                }
+                "setAutomaticMessageSyncEnabled" -> configureAutomaticSync(call, result)
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != permissionRequestCode) return
+        val result = pendingResult
+        val action = pendingPermissionAction
+        pendingResult = null
+        pendingPermissionAction = null
+        if (action == null || result == null) return
+        if (grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }) {
+            action()
+        } else {
+            result.error("SMS_PERMISSION_DENIED", "Message access was not granted.", null)
+        }
+    }
+
+    private fun configureAutomaticSync(call: MethodCall, result: MethodChannel.Result) {
+        val enabled = call.argument<Boolean>("enabled") == true
+        if (!enabled) {
+            FinancialSmsSync.configure(this, false, null, null, null)
+            result.success(false)
+            return
+        }
+        val apiBase = call.argument<String>("api_base")
+        val token = call.argument<String>("token")
+        val deviceId = call.argument<String>("device_id")
+        if (apiBase.isNullOrBlank() || token.isNullOrBlank() || deviceId.isNullOrBlank()) {
+            result.error("MESSAGE_SYNC_CONFIGURATION_REQUIRED", "Sign in again before enabling automatic sync.", null)
+            return
+        }
+        requirePermissions(
+            arrayOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS),
+            result
+        ) {
+            FinancialSmsSync.configure(this, true, apiBase, token, deviceId)
+            result.success(true)
+        }
+    }
+
+    private fun requirePermissions(
+        permissions: Array<String>,
+        result: MethodChannel.Result,
+        action: () -> Unit
+    ) {
+        val missing = permissions.filter {
+            checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED
+        }
+        if (missing.isEmpty()) {
+            action()
+            return
+        }
+        if (pendingResult != null) {
+            result.error("SMS_PERMISSION_BUSY", "Another message permission request is already open.", null)
+            return
+        }
+        pendingResult = result
+        pendingPermissionAction = action
+        requestPermissions(missing.toTypedArray(), permissionRequestCode)
+    }
+
+    private fun readMessages(call: MethodCall, result: MethodChannel.Result) {
+        val earliestAllowed = System.currentTimeMillis() - messageSyncWindowMillis
+        val requestedSince = call.argument<Number>("since")?.toLong() ?: earliestAllowed
+        val since = maxOf(requestedSince, earliestAllowed)
+        val limit = (call.argument<Number>("limit")?.toInt() ?: 200).coerceIn(1, 500)
+        val messages = mutableListOf<Map<String, Any>>()
+        var cursor: Cursor? = null
+        try {
+            cursor = contentResolver.query(
+                Telephony.Sms.Inbox.CONTENT_URI,
+                arrayOf(Telephony.Sms._ID, Telephony.Sms.ADDRESS, Telephony.Sms.DATE, Telephony.Sms.BODY),
+                "${Telephony.Sms.DATE} >= ?",
+                arrayOf(since.toString()),
+                "${Telephony.Sms.DATE} DESC"
+            )
+            if (cursor != null) {
+                val idIndex = cursor.getColumnIndexOrThrow(Telephony.Sms._ID)
+                val addressIndex = cursor.getColumnIndexOrThrow(Telephony.Sms.ADDRESS)
+                val dateIndex = cursor.getColumnIndexOrThrow(Telephony.Sms.DATE)
+                val bodyIndex = cursor.getColumnIndexOrThrow(Telephony.Sms.BODY)
+                while (cursor.moveToNext() && messages.size < limit) {
+                    val body = cursor.getString(bodyIndex)?.trim().orEmpty()
+                    if (!FinancialSmsSync.isProbableFinancialMessage(body)) continue
+                    messages.add(mapOf(
+                        "client_message_id" to cursor.getString(idIndex),
+                        "sender" to (cursor.getString(addressIndex) ?: "Unknown"),
+                        "received_at" to cursor.getLong(dateIndex),
+                        "body" to body
+                    ))
+                }
+            }
+            result.success(messages)
+        } catch (error: SecurityException) {
+            result.error("SMS_PERMISSION_DENIED", "Message access is unavailable.", null)
+        } catch (error: Exception) {
+            result.error("SMS_READ_FAILED", "Could not read financial messages.", null)
+        } finally {
+            cursor?.close()
+        }
+    }
+
+}

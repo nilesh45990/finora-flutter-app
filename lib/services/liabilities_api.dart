@@ -30,6 +30,7 @@ class Liability {
   final double? interestRate;
   final double? minimumPayment;
   final double? regularPaymentAmount;
+  final double currentInstallmentDue;
   final int? dueDay;
   final String? nextDueDate;
   final String? lenderName;
@@ -39,6 +40,7 @@ class Liability {
   final double? creditLimit;
   final String status;
   final int? linkedAccountId;
+  final String? linkedAccountName;
   final int? sourceTransactionId;
   final int? tenureMonths;
   final int installmentsPaid;
@@ -60,6 +62,7 @@ class Liability {
     required this.interestRate,
     required this.minimumPayment,
     required this.regularPaymentAmount,
+    required this.currentInstallmentDue,
     required this.dueDay,
     required this.nextDueDate,
     required this.lenderName,
@@ -69,6 +72,7 @@ class Liability {
     required this.creditLimit,
     required this.status,
     required this.linkedAccountId,
+    required this.linkedAccountName,
     required this.sourceTransactionId,
     required this.tenureMonths,
     required this.installmentsPaid,
@@ -91,6 +95,9 @@ class Liability {
     interestRate: _optionalNumber(json['interest_rate']),
     minimumPayment: _optionalNumber(json['minimum_payment']),
     regularPaymentAmount: _optionalNumber(json['regular_payment_amount']),
+    currentInstallmentDue: json['current_installment_due'] == null
+        ? _number(json['regular_payment_amount'])
+        : _number(json['current_installment_due']),
     dueDay: _optionalInt(json['due_day']),
     nextDueDate: json['next_due_date']?.toString(),
     lenderName: json['lender_name']?.toString(),
@@ -100,6 +107,7 @@ class Liability {
     creditLimit: _optionalNumber(json['credit_limit']),
     status: json['status']?.toString() ?? 'ACTIVE',
     linkedAccountId: _optionalInt(json['linked_account_id']),
+    linkedAccountName: json['linked_account_name']?.toString(),
     sourceTransactionId: _optionalInt(json['source_transaction_id']),
     tenureMonths: _optionalInt(json['tenure_months']),
     installmentsPaid: _optionalInt(json['installments_paid']) ?? 0,
@@ -108,6 +116,30 @@ class Liability {
     isAccountProjection: json['is_account_projection'] == true,
     interestPaidThisMonth: _number(json['interest_paid_this_month']),
     lastPaymentDate: _optionalInt(json['last_payment_date']),
+  );
+}
+
+class LiabilityStats {
+  final double totalOutstanding;
+  final int activeCount;
+  final double dueThisMonth;
+  final double monthlyCommitted;
+  final double interestPaidThisMonth;
+
+  const LiabilityStats({
+    required this.totalOutstanding,
+    required this.activeCount,
+    required this.dueThisMonth,
+    required this.monthlyCommitted,
+    required this.interestPaidThisMonth,
+  });
+
+  factory LiabilityStats.fromJson(Map<String, dynamic> json) => LiabilityStats(
+    totalOutstanding: _number(json['total_outstanding']),
+    activeCount: _optionalInt(json['active_count']) ?? 0,
+    dueThisMonth: _number(json['due_this_month']),
+    monthlyCommitted: _number(json['monthly_committed']),
+    interestPaidThisMonth: _number(json['interest_paid_this_month']),
   );
 }
 
@@ -221,6 +253,16 @@ Future<List<Liability>> getLiabilities() async {
       .map(Liability.fromJson)
       .where((item) => item.id > 0)
       .toList();
+}
+
+Future<LiabilityStats> getLiabilityStats() async {
+  final data = _unwrap(
+    await apiGet('${ApiConfig.apiBase}/api/v1/liabilities/stats'),
+  );
+  if (data is! Map<String, dynamic>) {
+    throw const ApiException('Liability stats could not be loaded', 500);
+  }
+  return LiabilityStats.fromJson(data);
 }
 
 Future<Liability> createLiability(Map<String, dynamic> values) async {

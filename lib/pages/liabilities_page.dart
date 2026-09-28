@@ -5,7 +5,8 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 
 import '../constants/liabilities.dart';
-import '../services/dashboard_api.dart' show formatCurrency;
+import '../services/dashboard_api.dart'
+    show TxnItem, fetchAccountTransactions, formatCurrency;
 import '../services/liabilities_api.dart';
 import '../theme/app_colors.dart';
 import '../widgets/app_shell.dart';
@@ -28,6 +29,7 @@ const _orderedGroups = [
 const _dueSoonDays = 7;
 
 final _shortDate = DateFormat('d MMM');
+final _longDate = DateFormat('d MMM yyyy');
 
 DateTime? _parseDate(String? value) {
   if (value == null || value.isEmpty) return null;
@@ -100,8 +102,28 @@ String _groupName(Liability item) {
 bool _isLinkedCard(Liability item) =>
     item.liabilityType == 'CREDIT_CARD' && item.linkedAccountId != null;
 
-String _paymentActionLabel(Liability item) =>
-    _isLinkedCard(item) ? 'Pay card' : 'Record payment';
+bool _isLinkedCardEmi(Liability item) =>
+    isLinkedCreditCardEmi(item.liabilityType, item.linkedAccountId);
+
+String _dueLabel(Liability item, {bool includeYear = false}) {
+  final due = _effectiveDueDate(item);
+  if (due != null) return (includeYear ? _longDate : _shortDate).format(due);
+  return _isLinkedCardEmi(item) ? 'Awaiting statement' : 'Not set';
+}
+
+String _dueTimingLabel(Liability item) {
+  final due = _effectiveDueDate(item);
+  if (due == null) return 'Date not set';
+  final now = DateTime.now();
+  final today = DateTime(now.year, now.month, now.day);
+  final dueDay = DateTime(due.year, due.month, due.day);
+  final days = dueDay.difference(today).inDays;
+  if (days == 0) return 'Due today';
+  if (days == 1) return 'Due tomorrow';
+  return 'Due in $days days';
+}
+
+String _paymentActionLabel() => 'Record payment';
 
 IconData _paymentActionIcon(Liability item) =>
     _isLinkedCard(item) ? Icons.credit_card_outlined : Icons.create_rounded;
@@ -118,12 +140,16 @@ class _LiabilitiesPageState extends State<LiabilitiesPage> {
   Timer? _searchDebounce;
   _LiabilityStatus _status = _LiabilityStatus.loading;
   List<Liability> _liabilities = const [];
+  LiabilityStats? _stats;
   String? _error;
   String _statusFilter = 'ACTIVE';
   String _typeFilter = 'ALL';
   bool _dueSoon = false;
   String _search = '';
   int _generation = 0;
+  Map<int, List<TxnItem>> _cardTransactions = const {};
+  bool _cardActivityLoading = false;
+  String? _cardActivityError;
 
   @override
   void initState() {
@@ -143,25 +169,51 @@ class _LiabilitiesPageState extends State<LiabilitiesPage> {
     setState(() {
       _status = _LiabilityStatus.loading;
       _error = null;
+      _cardActivityLoading = true;
+      _cardActivityError = null;
+      _cardTransactions = const {};
     });
     try {
-      final liabilities = await getLiabilities();
+      final results = await Future.wait<Object>([
+        getLiabilities(),
+        getLiabilityStats(),
+      ]);
       if (!mounted || generation != _generation) return;
       setState(() {
-        _liabilities = liabilities;
+        _liabilities = results[0] as List<Liability>;
+        _stats = results[1] as LiabilityStats;
         _status = _LiabilityStatus.ready;
+      });
+      final accountIds = _liabilities
+          .where(_isLinkedCard)
+          .map((item) => item.linkedAccountId!)
+          .toSet();
+      final entries = await Future.wait(
+        accountIds.map(
+          (accountId) async => MapEntry(
+            accountId,
+            await fetchAccountTransactions(relatedAccountId: accountId),
+          ),
+        ),
+      );
+      if (!mounted || generation != _generation) return;
+      setState(() {
+        _cardTransactions = Map.fromEntries(entries);
+        _cardActivityLoading = false;
       });
     } catch (error) {
       if (!mounted || generation != _generation) return;
       setState(() {
-        _error = '$error';
-        _status = _LiabilityStatus.error;
+        if (_liabilities.isNotEmpty) {
+          _cardActivityError = '$error';
+          _cardActivityLoading = false;
+        } else {
+          _error = '$error';
+          _status = _LiabilityStatus.error;
+        }
       });
     }
   }
-
-  List<Liability> get _active =>
-      _liabilities.where((item) => item.status == 'ACTIVE').toList();
 
   List<Liability> get _filtered => _liabilities.where((item) {
     if (_statusFilter != 'ALL' && item.status != _statusFilter) return false;
@@ -169,13 +221,23 @@ class _LiabilitiesPageState extends State<LiabilitiesPage> {
     if (_dueSoon && !_isDueSoon(item)) return false;
     final query = _search.toLowerCase();
     return query.isEmpty ||
-        '${item.name} ${item.lenderName ?? ''}'.toLowerCase().contains(query);
+        '${item.name} ${item.lenderName ?? ''} ${item.linkedAccountName ?? ''}'
+            .toLowerCase()
+            .contains(query);
   }).toList();
 
   int get _filterCount =>
       (_statusFilter != 'ACTIVE' ? 1 : 0) +
       (_typeFilter != 'ALL' ? 1 : 0) +
       (_dueSoon ? 1 : 0);
+
+  List<LiabilityPreset> get _availablePresets => liabilityPresets
+      .where(
+        (preset) => !_liabilities.any(
+          (item) => item.liabilityType == preset.liabilityType,
+        ),
+      )
+      .toList();
 
   void _onSearchChanged(String value) {
     setState(() {});
@@ -289,34 +351,54 @@ class _LiabilitiesPageState extends State<LiabilitiesPage> {
     });
   }
 
-  Future<void> _openEditor([Liability? liability]) async {
+  Future<void> _openEditor([Liability? liability, String? presetId]) async {
     final saved = await Navigator.of(context).pushNamed(
       liability == null ? '/liability-add' : '/liability-edit',
-      arguments: liability,
+      arguments:
+          liability ?? (presetId == null ? null : {'presetId': presetId}),
     );
     if (saved == true && mounted) await _load();
   }
 
   Future<void> _openPayment(Liability item) async {
-    final linkedAccountId = item.linkedAccountId;
     final paymentAmount = item.regularPaymentAmount ?? item.minimumPayment;
     final changed = await Navigator.of(context).pushNamed(
       '/transaction-add',
-      arguments: linkedAccountId == null
-          ? {
-              'type': 'expense',
-              'destinationType': 'LIABILITY',
-              'destinationId': item.id,
-              if (paymentAmount != null && paymentAmount > 0)
-                'amount': paymentAmount,
-            }
-          : {
-              'type': 'transfer',
-              'destinationType': 'ACCOUNT',
-              'destinationId': linkedAccountId,
-              if (paymentAmount != null && paymentAmount > 0)
-                'amount': paymentAmount,
-            },
+      arguments: {
+        'type': 'expense',
+        'destinationType': 'LIABILITY',
+        'destinationId': item.id,
+        if (paymentAmount != null && paymentAmount > 0) 'amount': paymentAmount,
+      },
+    );
+    if (changed == true && mounted) await _load();
+  }
+
+  Future<void> _openCardStatementPayment(
+    Liability card,
+    List<Liability> emis,
+  ) async {
+    final linkedAccountId = card.linkedAccountId;
+    if (linkedAccountId == null) return;
+    final totalDue = creditCardStatementTotalDue(
+      revolvingBalance: card.currentBalance,
+      monthlyInstallments: emis
+          .where((item) => item.status == 'ACTIVE')
+          .map(
+            (item) => item.currentInstallmentDue
+                .clamp(0, item.currentBalance)
+                .toDouble(),
+          ),
+    );
+    if (totalDue <= 0) return;
+    final changed = await Navigator.of(context).pushNamed(
+      '/transaction-add',
+      arguments: {
+        'type': 'expense',
+        'destinationType': 'LIABILITY',
+        'destinationId': card.id,
+        'amount': totalDue,
+      },
     );
     if (changed == true && mounted) await _load();
   }
@@ -424,6 +506,9 @@ class _LiabilitiesPageState extends State<LiabilitiesPage> {
                 padding: const EdgeInsets.only(top: 8, bottom: 14),
                 sliver: SliverToBoxAdapter(child: _summary()),
               ),
+              if (_status == _LiabilityStatus.ready &&
+                  _availablePresets.isNotEmpty)
+                SliverToBoxAdapter(child: _presets()),
               SliverPersistentHeader(
                 pinned: true,
                 delegate: PinnedFilterHeaderDelegate(
@@ -459,38 +544,7 @@ class _LiabilitiesPageState extends State<LiabilitiesPage> {
   );
 
   Widget _summary() {
-    final active = _active;
-    final now = DateTime.now();
-    final outstanding = active.fold<double>(
-      0,
-      (sum, item) =>
-          sum +
-          (isLinkedCreditCardEmi(item.liabilityType, item.linkedAccountId)
-              ? 0
-              : item.currentBalance),
-    );
-    final committed = active
-        .where((item) => item.paymentFrequency == 'MONTHLY')
-        .fold<double>(
-          0,
-          (sum, item) =>
-              sum + (item.regularPaymentAmount ?? item.minimumPayment ?? 0),
-        );
-    final dueThisMonth = active
-        .where((item) {
-          if (item.paymentFrequency == 'FLEXIBLE') return false;
-          final due = _effectiveDueDate(item);
-          return due != null && due.year == now.year && due.month == now.month;
-        })
-        .fold<double>(
-          0,
-          (sum, item) =>
-              sum + (item.regularPaymentAmount ?? item.minimumPayment ?? 0),
-        );
-    final interest = _liabilities.fold<double>(
-      0,
-      (sum, item) => sum + item.interestPaidThisMonth,
-    );
+    final stats = _stats;
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth >= 760
@@ -503,23 +557,25 @@ class _LiabilitiesPageState extends State<LiabilitiesPage> {
             _SummaryCard(
               width: width,
               label: 'Total outstanding',
-              value: formatCurrency(outstanding),
-              note: '${active.length} active liabilities',
+              value: formatCurrency(stats?.totalOutstanding),
+              note: stats == null
+                  ? 'Loading liability stats…'
+                  : '${stats.activeCount} active liabilities',
               icon: Icons.account_balance_wallet_outlined,
               tone: AppColors.primary,
             ),
             _SummaryCard(
               width: width,
-              label: 'Due this month',
-              value: formatCurrency(dueThisMonth),
-              note: 'Known upcoming payments',
+              label: 'Monthly EMI obligation',
+              value: formatCurrency(stats?.dueThisMonth),
+              note: 'Active EMIs due this month',
               icon: Icons.event_outlined,
               tone: AppColors.warning,
             ),
             _SummaryCard(
               width: width,
               label: 'Monthly committed',
-              value: formatCurrency(committed),
+              value: formatCurrency(stats?.monthlyCommitted),
               note: 'Regular and minimum payments',
               icon: Icons.payments_outlined,
               tone: AppColors.info,
@@ -527,7 +583,7 @@ class _LiabilitiesPageState extends State<LiabilitiesPage> {
             _SummaryCard(
               width: width,
               label: 'Interest this month',
-              value: formatCurrency(interest),
+              value: formatCurrency(stats?.interestPaidThisMonth),
               note: 'From recorded allocations',
               icon: Icons.percent_rounded,
               tone: AppColors.success,
@@ -537,6 +593,153 @@ class _LiabilitiesPageState extends State<LiabilitiesPage> {
       },
     );
   }
+
+  Widget _presets() => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: Container(
+      padding: const EdgeInsets.fromLTRB(15, 15, 15, 16),
+      decoration: BoxDecoration(
+        color: AppColors.upgradeCardBackground,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: AppColors.upgradeCardBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'QUICK START',
+                      style: GoogleFonts.inter(
+                        fontSize: 9,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 1,
+                        color: AppColors.primary,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Start with a preset',
+                      style: GoogleFonts.inter(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.ink,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                decoration: BoxDecoration(
+                  color: AppColors.card,
+                  borderRadius: BorderRadius.circular(99),
+                  border: Border.all(color: AppColors.cardBorder),
+                ),
+                child: Text(
+                  '${_availablePresets.length} available',
+                  style: GoogleFonts.inter(
+                    fontSize: 9,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.muted,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 5),
+          Text(
+            'Pick a common liability, then add your balance and lender details.',
+            style: GoogleFonts.inter(fontSize: 11, color: AppColors.bodyText),
+          ),
+          const SizedBox(height: 13),
+          SizedBox(
+            height: 116,
+            child: ListView.separated(
+              clipBehavior: Clip.none,
+              physics: const BouncingScrollPhysics(),
+              scrollDirection: Axis.horizontal,
+              itemCount: _availablePresets.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 10),
+              itemBuilder: (context, index) =>
+                  _presetCard(_availablePresets[index]),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  Widget _presetCard(LiabilityPreset preset) => Semantics(
+    button: true,
+    label: 'Use ${preset.name} preset',
+    child: Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () => _openEditor(null, preset.id),
+        borderRadius: BorderRadius.circular(18),
+        child: Ink(
+          width: 166,
+          padding: const EdgeInsets.all(13),
+          decoration: BoxDecoration(
+            color: AppColors.card,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: AppColors.loginPurpleBorder),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 36,
+                    height: 36,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: AppColors.primarySoft,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      preset.icon,
+                      style: const TextStyle(fontSize: 18),
+                    ),
+                  ),
+                  const Spacer(),
+                  const Icon(
+                    Icons.add_circle_rounded,
+                    size: 23,
+                    color: AppColors.primary,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 9),
+              Text(
+                preset.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.inter(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.ink,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                preset.description,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.inter(fontSize: 9, color: AppColors.muted),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
 
   List<Widget> _content() {
     if (_status == _LiabilityStatus.loading && _liabilities.isEmpty) {
@@ -562,7 +765,37 @@ class _LiabilitiesPageState extends State<LiabilitiesPage> {
       ];
     }
     final filtered = _filtered;
-    if (filtered.isEmpty) {
+    final creditCardGroups = _liabilities
+        .where(_isLinkedCard)
+        .map(
+          (card) => (
+            card: card,
+            emis: _liabilities
+                .where(
+                  (item) =>
+                      _isLinkedCardEmi(item) &&
+                      item.linkedAccountId == card.linkedAccountId,
+                )
+                .toList(),
+          ),
+        )
+        .where(
+          (group) =>
+              filtered.any((item) => item.id == group.card.id) ||
+              group.emis.any(
+                (emi) => filtered.any((item) => item.id == emi.id),
+              ),
+        )
+        .toList();
+    final groupedIds = <int>{
+      for (final group in creditCardGroups) group.card.id,
+      for (final group in creditCardGroups)
+        for (final emi in group.emis) emi.id,
+    };
+    final otherFiltered = filtered
+        .where((item) => !groupedIds.contains(item.id))
+        .toList();
+    if (creditCardGroups.isEmpty && otherFiltered.isEmpty) {
       final hasFilters = _filterCount > 0 || _search.isNotEmpty;
       return [
         SliverFillRemaining(
@@ -590,8 +823,43 @@ class _LiabilitiesPageState extends State<LiabilitiesPage> {
         ),
       );
     }
+    if (creditCardGroups.isNotEmpty) {
+      widgets.add(
+        SliverPadding(
+          padding: const EdgeInsets.only(top: 20, bottom: 9),
+          sliver: SliverToBoxAdapter(
+            child: _GroupHeading(
+              title: 'Credit cards',
+              count: creditCardGroups.length,
+            ),
+          ),
+        ),
+      );
+      widgets.add(
+        SliverList.separated(
+          itemCount: creditCardGroups.length,
+          separatorBuilder: (_, _) => const SizedBox(height: 14),
+          itemBuilder: (context, index) {
+            final group = creditCardGroups[index];
+            return _CreditCardPanel(
+              card: group.card,
+              emis: group.emis,
+              transactions:
+                  _cardTransactions[group.card.linkedAccountId] ?? const [],
+              activityLoading: _cardActivityLoading,
+              activityError: _cardActivityError,
+              onDetails: _showDetails,
+              onRecordPayment: () =>
+                  _openCardStatementPayment(group.card, group.emis),
+              onTransactions: () =>
+                  Navigator.of(context).pushNamed('/transactions'),
+            );
+          },
+        ),
+      );
+    }
     for (final group in _orderedGroups) {
-      final items = filtered
+      final items = otherFiltered
           .where((item) => _groupName(item) == group)
           .toList();
       if (items.isEmpty) continue;
@@ -599,37 +867,7 @@ class _LiabilitiesPageState extends State<LiabilitiesPage> {
         SliverPadding(
           padding: const EdgeInsets.only(top: 20, bottom: 9),
           sliver: SliverToBoxAdapter(
-            child: Row(
-              children: [
-                Text(
-                  group,
-                  style: GoogleFonts.inter(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.ink,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.primarySoft,
-                    borderRadius: BorderRadius.circular(99),
-                  ),
-                  child: Text(
-                    '${items.length}',
-                    style: GoogleFonts.inter(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.primaryStrong,
-                    ),
-                  ),
-                ),
-              ],
-            ),
+            child: _GroupHeading(title: group, count: items.length),
           ),
         ),
       );
@@ -667,6 +905,757 @@ class _LiabilitiesPageState extends State<LiabilitiesPage> {
     }
     return widgets;
   }
+}
+
+class _GroupHeading extends StatelessWidget {
+  final String title;
+  final int count;
+  const _GroupHeading({required this.title, required this.count});
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Text(
+        title,
+        style: GoogleFonts.inter(
+          fontSize: 17,
+          fontWeight: FontWeight.w800,
+          color: AppColors.ink,
+        ),
+      ),
+      const SizedBox(width: 8),
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(
+          color: AppColors.primarySoft,
+          borderRadius: BorderRadius.circular(99),
+        ),
+        child: Text(
+          '$count',
+          style: GoogleFonts.inter(
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+            color: AppColors.primaryStrong,
+          ),
+        ),
+      ),
+    ],
+  );
+}
+
+class _CardDue {
+  final String kind;
+  final String name;
+  final double amount;
+  final Liability item;
+  const _CardDue({
+    required this.kind,
+    required this.name,
+    required this.amount,
+    required this.item,
+  });
+}
+
+class _CreditCardPanel extends StatelessWidget {
+  final Liability card;
+  final List<Liability> emis;
+  final List<TxnItem> transactions;
+  final bool activityLoading;
+  final String? activityError;
+  final Future<void> Function(Liability item) onDetails;
+  final VoidCallback onRecordPayment;
+  final VoidCallback onTransactions;
+
+  const _CreditCardPanel({
+    required this.card,
+    required this.emis,
+    required this.transactions,
+    required this.activityLoading,
+    required this.activityError,
+    required this.onDetails,
+    required this.onRecordPayment,
+    required this.onTransactions,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final activeEmis = emis.where((item) => item.status == 'ACTIVE').toList();
+    final emiOutstanding = activeEmis.fold<double>(
+      0,
+      (sum, item) => sum + item.currentBalance,
+    );
+    final monthlyEmi = activeEmis.fold<double>(
+      0,
+      (sum, item) =>
+          sum +
+          item.currentInstallmentDue.clamp(0, item.currentBalance).toDouble(),
+    );
+    final totalOutstanding = card.currentBalance + emiOutstanding;
+    final dueNow = creditCardStatementTotalDue(
+      revolvingBalance: card.currentBalance,
+      monthlyInstallments: activeEmis.map(
+        (item) =>
+            item.currentInstallmentDue.clamp(0, item.currentBalance).toDouble(),
+      ),
+    );
+    final availableCredit = card.creditLimit == null
+        ? null
+        : (card.creditLimit! - totalOutstanding).clamp(0, double.infinity);
+    final utilization = card.creditLimit == null || card.creditLimit == 0
+        ? null
+        : (totalOutstanding / card.creditLimit!).clamp(0, 1).toDouble();
+    final dues = <_CardDue>[
+      if (card.currentBalance > 0)
+        _CardDue(
+          kind: 'Statement',
+          name: 'Statement balance',
+          amount: card.currentBalance,
+          item: card,
+        ),
+      if ((card.minimumPayment ?? 0) > 0)
+        _CardDue(
+          kind: 'Minimum',
+          name: 'Minimum amount due',
+          amount: card.minimumPayment!,
+          item: card,
+        ),
+      for (final emi in activeEmis)
+        _CardDue(
+          kind: 'EMI',
+          name: emi.name,
+          amount: emi.currentInstallmentDue
+              .clamp(0, emi.currentBalance)
+              .toDouble(),
+          item: emi,
+        ),
+    ];
+
+    return FinCard(
+      padding: EdgeInsets.zero,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _header(totalOutstanding, dueNow, emiOutstanding),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final width = (constraints.maxWidth - 10) / 2;
+                      return Wrap(
+                        spacing: 10,
+                        runSpacing: 10,
+                        children: [
+                          _metric(
+                            width,
+                            'Revolving balance',
+                            formatCurrency(card.currentBalance),
+                          ),
+                          _metric(
+                            width,
+                            'Available credit',
+                            availableCredit == null
+                                ? 'Not set'
+                                : formatCurrency(availableCredit),
+                          ),
+                          _metric(width, 'Next due date', _dueLabel(card)),
+                          _metric(
+                            width,
+                            'Monthly EMI',
+                            formatCurrency(monthlyEmi),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                  if (utilization != null) ...[
+                    const SizedBox(height: 14),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(99),
+                      child: LinearProgressIndicator(
+                        value: utilization,
+                        minHeight: 6,
+                        backgroundColor: AppColors.trackBackground,
+                        color: AppColors.warning,
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          '${(utilization * 100).round()}% total credit utilized',
+                          style: GoogleFonts.inter(
+                            fontSize: 9,
+                            color: AppColors.muted,
+                          ),
+                        ),
+                        Text(
+                          'Limit ${formatCurrency(card.creditLimit)}',
+                          style: GoogleFonts.inter(
+                            fontSize: 9,
+                            color: AppColors.muted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: FilledButton.icon(
+                          onPressed: dues.isEmpty ? null : onRecordPayment,
+                          icon: const Icon(Icons.add_card_rounded, size: 18),
+                          label: const Text('Record payment'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: () => onDetails(card),
+                          child: const Text('Card details'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            _subsection(
+              kicker: 'INSTALLMENT PLANS',
+              title: 'EMIs on this card',
+              count: emis.length,
+              child: emis.isEmpty
+                  ? _empty('No EMI plans are linked to this card.')
+                  : Column(
+                      children: [
+                        for (var index = 0; index < emis.length; index++) ...[
+                          _emiRow(emis[index]),
+                          if (index < emis.length - 1)
+                            const Divider(height: 1, color: AppColors.line),
+                        ],
+                      ],
+                    ),
+            ),
+            _subsection(
+              kicker: 'PAYMENT CALENDAR',
+              title: 'All card dues',
+              count: dues.length,
+              child: dues.isEmpty
+                  ? _empty('There are no active card or EMI dues.')
+                  : Column(
+                      children: [
+                        for (var index = 0; index < dues.length; index++) ...[
+                          _dueRow(dues[index]),
+                          if (index < dues.length - 1)
+                            const Divider(height: 1, color: AppColors.line),
+                        ],
+                      ],
+                    ),
+            ),
+            _subsection(
+              kicker: 'CARD LEDGER',
+              title: 'Transactions',
+              count: transactions.length,
+              child: activityLoading
+                  ? _empty('Loading card transactions…')
+                  : activityError != null
+                  ? _empty('Card transactions could not be loaded.')
+                  : transactions.isEmpty
+                  ? _empty('No transactions recorded for this card yet.')
+                  : Column(
+                      children: [
+                        for (
+                          var index = 0;
+                          index < transactions.length;
+                          index++
+                        ) ...[
+                          _activityRow(transactions[index]),
+                          if (index < transactions.length - 1)
+                            const Divider(height: 1, color: AppColors.line),
+                        ],
+                      ],
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _header(
+    double total,
+    double dueNow,
+    double emiOutstanding,
+  ) => Container(
+    padding: const EdgeInsets.all(18),
+    decoration: const BoxDecoration(
+      gradient: LinearGradient(colors: [Color(0xFFFAF9FF), Color(0xFFEFEDFF)]),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Container(
+              width: 42,
+              height: 42,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(13),
+                border: Border.all(color: AppColors.loginPurpleBorder),
+              ),
+              child: const Icon(
+                Icons.credit_card_rounded,
+                color: AppColors.primary,
+              ),
+            ),
+            const SizedBox(width: 11),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'CREDIT CARD · ${card.status.replaceAll('_', ' ')}',
+                    style: GoogleFonts.inter(
+                      fontSize: 9,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.primary,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    card.name,
+                    style: GoogleFonts.inter(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.ink,
+                    ),
+                  ),
+                  Text(
+                    '${card.lenderName?.isNotEmpty == true && card.lenderName != card.name ? card.lenderName! : 'Revolving credit account'}${card.accountNumberLastFour?.isNotEmpty == true ? ' · •••• ${card.accountNumberLastFour}' : ''}',
+                    style: GoogleFonts.inter(
+                      fontSize: 10,
+                      color: AppColors.muted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        Row(
+          children: [
+            Expanded(
+              child: _headerTotal(
+                'TOTAL OUTSTANDING',
+                total,
+                '${formatCurrency(card.currentBalance)} revolving · ${formatCurrency(emiOutstanding)} EMI principal',
+              ),
+            ),
+            Container(width: 1, height: 56, color: AppColors.loginPurpleBorder),
+            Expanded(
+              child: _headerTotal(
+                'DUE NOW',
+                dueNow,
+                'Purchases + this month’s EMI',
+                highlight: true,
+              ),
+            ),
+          ],
+        ),
+      ],
+    ),
+  );
+
+  Widget _headerTotal(
+    String label,
+    double value,
+    String note, {
+    bool highlight = false,
+  }) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 8),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        Text(
+          label,
+          style: GoogleFonts.inter(
+            fontSize: 8,
+            fontWeight: FontWeight.w800,
+            color: AppColors.muted,
+          ),
+        ),
+        const SizedBox(height: 3),
+        FittedBox(
+          child: Text(
+            formatCurrency(value),
+            style: GoogleFonts.inter(
+              fontSize: 20,
+              fontWeight: FontWeight.w800,
+              color: highlight ? AppColors.primaryStrong : AppColors.ink,
+            ),
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          note,
+          maxLines: 2,
+          textAlign: TextAlign.right,
+          style: GoogleFonts.inter(
+            fontSize: 8,
+            height: 1.3,
+            color: AppColors.muted,
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _metric(double width, String label, String value) => Container(
+    width: width,
+    padding: const EdgeInsets.all(11),
+    decoration: BoxDecoration(
+      color: const Color(0xFFFAFAFE),
+      borderRadius: BorderRadius.circular(12),
+      border: Border.all(color: AppColors.line),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: GoogleFonts.inter(fontSize: 9, color: AppColors.muted),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          value,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: GoogleFonts.inter(
+            fontSize: 12,
+            fontWeight: FontWeight.w800,
+            color: AppColors.ink,
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _subsection({
+    required String kicker,
+    required String title,
+    required int count,
+    required Widget child,
+  }) => Container(
+    margin: const EdgeInsets.only(top: 16),
+    padding: const EdgeInsets.fromLTRB(16, 15, 16, 4),
+    decoration: const BoxDecoration(
+      border: Border(top: BorderSide(color: AppColors.line)),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    kicker,
+                    style: GoogleFonts.inter(
+                      fontSize: 8,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.primary,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    title,
+                    style: GoogleFonts.inter(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.ink,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            _CountBadge(count: count),
+          ],
+        ),
+        const SizedBox(height: 10),
+        child,
+      ],
+    ),
+  );
+
+  Widget _emiRow(Liability emi) {
+    final progress = emi.originalAmount == null || emi.originalAmount == 0
+        ? 0.0
+        : (1 - emi.currentBalance / emi.originalAmount!).clamp(0, 1).toDouble();
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 11),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      emi.name,
+                      style: GoogleFonts.inter(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Text(
+                      '${emi.status.replaceAll('_', ' ')} · Due ${_dueLabel(emi)}',
+                      style: GoogleFonts.inter(
+                        fontSize: 9,
+                        color: AppColors.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    formatCurrency(emi.currentBalance),
+                    style: GoogleFonts.inter(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  Text(
+                    emi.regularPaymentAmount == null
+                        ? 'Flexible'
+                        : '${formatCurrency(emi.regularPaymentAmount)}/month',
+                    style: GoogleFonts.inter(
+                      fontSize: 8,
+                      color: AppColors.muted,
+                    ),
+                  ),
+                ],
+              ),
+              IconButton(
+                onPressed: () => onDetails(emi),
+                tooltip: 'EMI details',
+                icon: const Icon(Icons.chevron_right_rounded, size: 20),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          LinearProgressIndicator(
+            value: progress,
+            minHeight: 5,
+            borderRadius: BorderRadius.circular(99),
+            backgroundColor: AppColors.trackBackground,
+            color: AppColors.success,
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '${emi.installmentsPaid}/${emi.tenureMonths ?? '—'} paid',
+            style: GoogleFonts.inter(fontSize: 8, color: AppColors.muted),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _dueRow(_CardDue due) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 11),
+    child: Row(
+      children: [
+        _DueBadge(kind: due.kind),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                due.name,
+                style: GoogleFonts.inter(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              Text(
+                '${_dueLabel(due.item, includeYear: true)} · ${_dueTimingLabel(due.item)}',
+                style: GoogleFonts.inter(fontSize: 9, color: AppColors.muted),
+              ),
+            ],
+          ),
+        ),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Text(
+              formatCurrency(due.amount),
+              style: GoogleFonts.inter(
+                fontSize: 12,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            Text(
+              due.kind == 'Minimum' ? 'Payment option' : 'Amount due',
+              style: GoogleFonts.inter(fontSize: 8, color: AppColors.muted),
+            ),
+          ],
+        ),
+      ],
+    ),
+  );
+
+  Widget _activityRow(TxnItem transaction) {
+    final incoming =
+        transaction.destinationType == 'LIABILITY' ||
+        (transaction.type == 'transfer' &&
+            transaction.destinationType == 'ACCOUNT' &&
+            transaction.destinationId == '${card.linkedAccountId}');
+    final label = transaction.destinationType == 'LIABILITY'
+        ? 'EMI payment · ${transaction.destinationName.isEmpty ? 'Liability' : transaction.destinationName}'
+        : incoming
+        ? 'Statement payment'
+        : transaction.type == 'expense'
+        ? (transaction.categoryName.isEmpty
+              ? 'Card purchase'
+              : transaction.categoryName)
+        : 'Card transfer';
+    final date = DateTime.tryParse(transaction.date);
+    return InkWell(
+      onTap: onTransactions,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 11),
+        child: Row(
+          children: [
+            CircleAvatar(
+              radius: 15,
+              backgroundColor: incoming
+                  ? AppColors.successSoft
+                  : AppColors.dangerSoft,
+              child: Icon(
+                incoming ? Icons.south_west_rounded : Icons.north_east_rounded,
+                size: 16,
+                color: incoming ? AppColors.successInk : AppColors.dangerInk,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    transaction.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.inter(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  Text(
+                    '$label${date == null ? '' : ' · ${_longDate.format(date)}'}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.inter(
+                      fontSize: 9,
+                      color: AppColors.muted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Text(
+              '${incoming ? '+' : '−'}${formatCurrency(transaction.amount)}',
+              style: GoogleFonts.inter(
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+                color: incoming ? AppColors.successInk : AppColors.dangerInk,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _empty(String text) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 14),
+    child: Text(
+      text,
+      style: GoogleFonts.inter(fontSize: 10, color: AppColors.muted),
+    ),
+  );
+}
+
+class _DueBadge extends StatelessWidget {
+  final String kind;
+  const _DueBadge({required this.kind});
+  @override
+  Widget build(BuildContext context) {
+    final emi = kind == 'EMI';
+    final minimum = kind == 'Minimum';
+    final color = emi
+        ? AppColors.info
+        : minimum
+        ? AppColors.primary
+        : AppColors.warning;
+    final soft = emi
+        ? AppColors.infoSoft
+        : minimum
+        ? AppColors.primarySoft
+        : AppColors.warningSoft;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+      decoration: BoxDecoration(
+        color: soft,
+        borderRadius: BorderRadius.circular(99),
+      ),
+      child: Text(
+        kind.toUpperCase(),
+        style: GoogleFonts.inter(
+          fontSize: 7,
+          fontWeight: FontWeight.w800,
+          color: color,
+        ),
+      ),
+    );
+  }
+}
+
+class _CountBadge extends StatelessWidget {
+  final int count;
+  const _CountBadge({required this.count});
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+    decoration: BoxDecoration(
+      color: const Color(0xFFF0F1F5),
+      borderRadius: BorderRadius.circular(99),
+    ),
+    child: Text(
+      '$count',
+      style: GoogleFonts.inter(
+        fontSize: 9,
+        fontWeight: FontWeight.w700,
+        color: AppColors.muted,
+      ),
+    ),
+  );
 }
 
 class _SummaryCard extends StatelessWidget {
@@ -905,7 +1894,7 @@ class _LiabilityCard extends StatelessWidget {
                     onPressed: onPayment,
                     icon: Icon(_paymentActionIcon(item), size: 18),
                     label: Text(
-                      _paymentActionLabel(item),
+                      _paymentActionLabel(),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -1604,7 +2593,7 @@ class _LiabilityDetailsSheet extends StatelessWidget {
                           Navigator.pop(context, _DetailAction.payment),
                       icon: Icon(_paymentActionIcon(item), size: 18),
                       label: Text(
-                        _paymentActionLabel(item),
+                        _paymentActionLabel(),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),

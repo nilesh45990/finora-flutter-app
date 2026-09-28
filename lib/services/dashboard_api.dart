@@ -83,6 +83,13 @@ double _num(dynamic value) {
   return 0;
 }
 
+bool _flag(dynamic value) {
+  if (value is bool) return value;
+  if (value is num) return value != 0;
+  final normalized = value?.toString().trim().toLowerCase();
+  return normalized == 'true' || normalized == '1';
+}
+
 dynamic _unwrap(dynamic body) {
   if (body is Map<String, dynamic> && body['data'] != null) {
     return body['data'];
@@ -187,7 +194,7 @@ String previousMonthLabel(String month) {
 class DashboardMetric {
   final double value;
   final double previousValue;
-  final double changePercent;
+  final double? changePercent;
 
   const DashboardMetric({
     required this.value,
@@ -196,10 +203,11 @@ class DashboardMetric {
   });
 
   factory DashboardMetric.fromJson(Map<String, dynamic> json) {
+    final rawChange = json['changePercent'] ?? json['change_percent'];
     return DashboardMetric(
       value: _num(json['value']),
       previousValue: _num(json['previousValue'] ?? json['previous_value']),
-      changePercent: _num(json['changePercent'] ?? json['change_percent']),
+      changePercent: rawChange == null ? null : _num(rawChange),
     );
   }
 }
@@ -208,14 +216,32 @@ class DashboardSummary {
   final DashboardMetric totalBalance;
   final DashboardMetric totalIncome;
   final DashboardMetric totalExpenses;
+  final DashboardMetric accountOutflow;
+  final DashboardMetric cashSpending;
+  final DashboardMetric creditSpending;
+  final DashboardMetric debtPayments;
+  final DashboardMetric otherOutflow;
+  final DashboardMetric internalTransfers;
+  final DashboardMetric netCashFlow;
+  final DashboardMetric cashRetentionRate;
   final DashboardMetric totalSavings;
+  final DashboardMetric totalLiabilities;
   final DashboardMetric savingsRate;
 
   const DashboardSummary({
     required this.totalBalance,
     required this.totalIncome,
     required this.totalExpenses,
+    required this.accountOutflow,
+    required this.cashSpending,
+    required this.creditSpending,
+    required this.debtPayments,
+    required this.otherOutflow,
+    required this.internalTransfers,
+    required this.netCashFlow,
+    required this.cashRetentionRate,
     required this.totalSavings,
+    required this.totalLiabilities,
     required this.savingsRate,
   });
 
@@ -226,7 +252,7 @@ class DashboardSummary {
       return const DashboardMetric(
         value: 0,
         previousValue: 0,
-        changePercent: 0,
+        changePercent: null,
       );
     }
 
@@ -234,7 +260,16 @@ class DashboardSummary {
       totalBalance: metric('totalBalance', 'total_balance'),
       totalIncome: metric('totalIncome', 'total_income'),
       totalExpenses: metric('totalExpenses', 'total_expenses'),
+      accountOutflow: metric('accountOutflow', 'account_outflow'),
+      cashSpending: metric('cashSpending', 'cash_spending'),
+      creditSpending: metric('creditSpending', 'credit_spending'),
+      debtPayments: metric('debtPayments', 'debt_payments'),
+      otherOutflow: metric('otherOutflow', 'other_outflow'),
+      internalTransfers: metric('internalTransfers', 'internal_transfers'),
+      netCashFlow: metric('netCashFlow', 'net_cash_flow'),
+      cashRetentionRate: metric('cashRetentionRate', 'cash_retention_rate'),
       totalSavings: metric('totalSavings', 'total_savings'),
+      totalLiabilities: metric('totalLiabilities', 'total_liabilities'),
       savingsRate: metric('savingsRate', 'savings_rate'),
     );
   }
@@ -530,7 +565,9 @@ class TxnItem {
   final String title;
   final String date;
   final String sourceAccountName;
+  final String sourceAccountId;
   final String destinationName;
+  final String destinationId;
   final String destinationType;
   final String categoryName;
 
@@ -541,7 +578,9 @@ class TxnItem {
     required this.title,
     required this.date,
     this.sourceAccountName = '',
+    this.sourceAccountId = '',
     this.destinationName = '',
+    this.destinationId = '',
     this.destinationType = '',
     this.categoryName = '',
   });
@@ -576,15 +615,19 @@ class TxnItem {
       date: dateStr,
       sourceAccountName: (json['source_account_name'] ?? json['account'] ?? '')
           .toString(),
+      sourceAccountId:
+          (json['source_account_id'] ?? json['from_account_id'] ?? '')
+              .toString(),
       destinationName: (json['destination_name'] ?? json['to_account'] ?? '')
           .toString(),
+      destinationId: (json['destination_id'] ?? '').toString(),
       destinationType: (json['destination_type'] ?? '').toString(),
       categoryName: category,
     );
   }
 }
 
-class BillItem {
+class RecurringPaymentItem {
   final String id;
   final String name;
   final double amount;
@@ -592,8 +635,11 @@ class BillItem {
   final int daysUntilDue;
   final String category;
   final String? categoryIcon;
+  final String? categoryColor;
+  final String createMode;
+  final bool reminderEnabled;
 
-  const BillItem({
+  const RecurringPaymentItem({
     required this.id,
     required this.name,
     required this.amount,
@@ -601,11 +647,14 @@ class BillItem {
     required this.daysUntilDue,
     required this.category,
     this.categoryIcon,
+    this.categoryColor,
+    required this.createMode,
+    required this.reminderEnabled,
   });
 
-  factory BillItem.fromJson(Map<String, dynamic> json) {
+  factory RecurringPaymentItem.fromJson(Map<String, dynamic> json) {
     final days = json['daysUntilDue'] ?? json['days_until_due'] ?? 0;
-    return BillItem(
+    return RecurringPaymentItem(
       id: '${json['id'] ?? ''}',
       name: json['name']?.toString() ?? '',
       amount: _num(json['amount']),
@@ -615,6 +664,17 @@ class BillItem {
       category: json['category']?.toString() ?? '',
       categoryIcon:
           json['categoryIcon']?.toString() ?? json['category_icon']?.toString(),
+      categoryColor:
+          json['categoryColor']?.toString() ??
+          json['category_color']?.toString(),
+      createMode:
+          json['createMode']?.toString() ??
+          json['create_mode']?.toString() ??
+          'AUTO_CREATE',
+      reminderEnabled:
+          json['reminderEnabled'] == true ||
+          json['reminder_enabled'] == true ||
+          json['reminder_enabled'] == 1,
     );
   }
 }
@@ -799,6 +859,33 @@ Future<({List<TxnItem> items, int total})> fetchTransactions({
   );
 }
 
+Future<List<TxnItem>> fetchAccountTransactions({
+  required int relatedAccountId,
+  int pageSize = 100,
+}) async {
+  final transactions = <TxnItem>[];
+  var offset = 0;
+  while (true) {
+    final query = Uri(
+      queryParameters: {
+        'related_account_id': '$relatedAccountId',
+        'offset': '$offset',
+        'limit': '$pageSize',
+      },
+    ).query;
+    final body = await apiGet(
+      '${ApiConfig.apiBase}/api/v1/transactions?$query',
+    );
+    final page = _asList(_unwrap(body))
+        .whereType<Map<String, dynamic>>()
+        .map(TxnItem.fromJson)
+        .toList();
+    transactions.addAll(page);
+    if (page.length < pageSize) return transactions;
+    offset += page.length;
+  }
+}
+
 Future<({List<TxnItem> items, int total})> _fetchTransactions(
   PeriodSelection period, {
   required int limit,
@@ -939,6 +1026,10 @@ class AccountOption {
   final double? availableCredit;
   final bool isDefault;
   final String? icon;
+  final bool isSystem;
+  final bool isGlobal;
+  final String? sourceType;
+  final String? source;
   const AccountOption({
     required this.id,
     required this.name,
@@ -948,6 +1039,10 @@ class AccountOption {
     this.availableCredit,
     required this.isDefault,
     this.icon,
+    this.isSystem = false,
+    this.isGlobal = false,
+    this.sourceType,
+    this.source,
   });
   factory AccountOption.fromJson(Map<String, dynamic> json) => AccountOption(
     id: json['id'] is num
@@ -964,7 +1059,17 @@ class AccountOption {
         : _num(json['available_credit']),
     isDefault: json['is_default'] == true || json['is_default'] == 1,
     icon: json['icon']?.toString(),
+    isSystem: _flag(json['is_system']),
+    isGlobal: _flag(json['is_global']),
+    sourceType: json['source_type']?.toString(),
+    source: json['source']?.toString(),
   );
+
+  bool get isSelectable {
+    if (isSystem || isGlobal) return false;
+    final normalized = (sourceType ?? source ?? '').trim().toLowerCase();
+    return normalized != 'system' && normalized != 'global';
+  }
 }
 
 class GoalOption {
@@ -1008,6 +1113,7 @@ Future<List<AccountOption>> fetchAccounts() async {
   return list
       .whereType<Map<String, dynamic>>()
       .map(AccountOption.fromJson)
+      .where((account) => account.isSelectable)
       .toList();
 }
 
@@ -1029,6 +1135,9 @@ class LiabilityOption {
   final String repaymentModel;
   final String status;
   final int? linkedAccountId;
+  final double? regularPaymentAmount;
+  final double currentInstallmentDue;
+  final bool isAccountProjection;
   const LiabilityOption({
     required this.id,
     required this.name,
@@ -1037,6 +1146,9 @@ class LiabilityOption {
     required this.repaymentModel,
     required this.status,
     required this.linkedAccountId,
+    required this.regularPaymentAmount,
+    required this.currentInstallmentDue,
+    required this.isAccountProjection,
   });
   factory LiabilityOption.fromJson(Map<String, dynamic> json) =>
       LiabilityOption(
@@ -1051,6 +1163,13 @@ class LiabilityOption {
         linkedAccountId: json['linked_account_id'] is num
             ? (json['linked_account_id'] as num).toInt()
             : int.tryParse('${json['linked_account_id'] ?? ''}'),
+        regularPaymentAmount: json['regular_payment_amount'] == null
+            ? null
+            : _num(json['regular_payment_amount']),
+        currentInstallmentDue: json['current_installment_due'] == null
+            ? _num(json['regular_payment_amount'])
+            : _num(json['current_installment_due']),
+        isAccountProjection: json['is_account_projection'] == true,
       );
 }
 
@@ -1061,12 +1180,7 @@ Future<List<LiabilityOption>> fetchLiabilities() async {
   return list
       .whereType<Map<String, dynamic>>()
       .map(LiabilityOption.fromJson)
-      .where(
-        (item) =>
-            item.id > 0 &&
-            item.status == 'ACTIVE' &&
-            item.liabilityType != 'CREDIT_CARD',
-      )
+      .where((item) => item.id > 0 && !item.isAccountProjection)
       .toList();
 }
 
@@ -1086,6 +1200,13 @@ Future<TransactionDetail> createTransactionApi({
   double? feeAmount,
   String? splitSource,
   Map<String, dynamic>? emiPlan,
+  bool isRecurring = false,
+  int? recurringFrequencyId,
+  int? intervalCount,
+  String? startDate,
+  String? endDate,
+  String? createMode,
+  bool? reminderEnabled,
 }) async {
   final body = <String, dynamic>{
     'amount': amount,
@@ -1105,6 +1226,15 @@ Future<TransactionDetail> createTransactionApi({
   if (feeAmount != null) body['fee_amount'] = feeAmount;
   if (splitSource != null) body['split_source'] = splitSource;
   if (emiPlan != null) body['emi_plan'] = emiPlan;
+  if (isRecurring) {
+    body['is_recurring'] = true;
+    body['recurring_frequency_id'] = recurringFrequencyId;
+    body['interval_count'] = intervalCount;
+    body['start_date'] = startDate;
+    if (endDate != null) body['end_date'] = endDate;
+    body['create_mode'] = createMode;
+    body['reminder_enabled'] = reminderEnabled;
+  }
   final resp = await apiPost('${ApiConfig.apiBase}/api/v1/transactions', body);
   final data = _unwrap(resp);
   if (data is Map<String, dynamic>) return TransactionDetail.fromJson(data);
@@ -1246,14 +1376,16 @@ Future<void> dismissInsight(String id) async {
   await apiPost('${ApiConfig.apiBase}/api/v1/insights/$id/dismiss', null);
 }
 
-Future<List<BillItem>> fetchUpcomingBills() async {
+Future<List<RecurringPaymentItem>> fetchUpcomingPayments({
+  int limit = 4,
+}) async {
   final body = await apiGet(
-    '${ApiConfig.apiBase}/api/v1/dashboard/upcoming-bills?limit=4',
+    '${ApiConfig.apiBase}/api/v1/dashboard/upcoming-bills?limit=$limit',
   );
   final data = _unwrap(body);
   return _asList(data)
       .whereType<Map<String, dynamic>>()
-      .map(BillItem.fromJson)
+      .map(RecurringPaymentItem.fromJson)
       .toList();
 }
 

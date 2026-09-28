@@ -928,30 +928,27 @@ class _TransactionsPageState extends State<TransactionsPage>
     if (_summaryLoading) {
       return const Padding(
         padding: EdgeInsets.symmetric(vertical: 8),
-        child: _CashFlowSummary(
-          net: '—',
-          spent: '—',
-          income: '—',
+        child: _MoneySummary(
+          availableBalance: '—',
+          accountOutflow: '—',
+          everydaySpending: '—',
+          debtPayments: '—',
           transactionCount: '—',
-          changePercent: null,
-          spentAmount: 0,
-          incomeAmount: 0,
         ),
       );
     }
-    final spent = _summary?.totalExpenses.value ?? 0;
-    final income = _summary?.totalIncome.value ?? 0;
-    final net = income - spent;
+    final availableBalance = _summary?.totalBalance.value ?? 0;
+    final accountOutflow = _summary?.accountOutflow.value ?? 0;
+    final everydaySpending = _summary?.totalExpenses.value ?? 0;
+    final debtPayments = _summary?.debtPayments.value ?? 0;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
-      child: _CashFlowSummary(
-        net: formatCurrency(net),
-        spent: formatCurrency(spent),
-        income: formatCurrency(income),
+      child: _MoneySummary(
+        availableBalance: formatCurrency(availableBalance),
+        accountOutflow: formatCurrency(accountOutflow),
+        everydaySpending: formatCurrency(everydaySpending),
+        debtPayments: formatCurrency(debtPayments),
         transactionCount: '$_total',
-        changePercent: _summary?.totalSavings.changePercent,
-        spentAmount: spent,
-        incomeAmount: income,
       ),
     );
   }
@@ -1232,6 +1229,7 @@ class _TransactionsPageState extends State<TransactionsPage>
     final accountFlow = _joinTransactionRoute(source, destination);
 
     return [
+      if (txn.destinationType.toUpperCase() == 'LIABILITY') 'Debt payment',
       visibleCategory,
       accountFlow,
     ].where((value) => value.isNotEmpty).join('  ·  ');
@@ -1285,39 +1283,23 @@ class _TransactionsPageState extends State<TransactionsPage>
   }
 }
 
-class _CashFlowSummary extends StatelessWidget {
-  final String net;
-  final String spent;
-  final String income;
+class _MoneySummary extends StatelessWidget {
+  final String availableBalance;
+  final String accountOutflow;
+  final String everydaySpending;
+  final String debtPayments;
   final String transactionCount;
-  final double? changePercent;
-  final double spentAmount;
-  final double incomeAmount;
 
-  const _CashFlowSummary({
-    required this.net,
-    required this.spent,
-    required this.income,
+  const _MoneySummary({
+    required this.availableBalance,
+    required this.accountOutflow,
+    required this.everydaySpending,
+    required this.debtPayments,
     required this.transactionCount,
-    required this.changePercent,
-    required this.spentAmount,
-    required this.incomeAmount,
   });
 
   @override
   Widget build(BuildContext context) {
-    final change = changePercent;
-    final changeColor = change == null || change == 0
-        ? AppColors.muted
-        : change > 0
-        ? AppColors.successInk
-        : AppColors.dangerInk;
-    final changeIcon = change == null || change == 0
-        ? Icons.remove
-        : change > 0
-        ? Icons.arrow_upward_rounded
-        : Icons.arrow_downward_rounded;
-
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -1335,10 +1317,10 @@ class _CashFlowSummary extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Net cash flow', style: muted(11)),
+                    Text('Available balance', style: muted(11)),
                     const SizedBox(height: 4),
                     Text(
-                      net,
+                      availableBalance,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: GoogleFonts.inter(
@@ -1351,115 +1333,48 @@ class _CashFlowSummary extends StatelessWidget {
                   ],
                 ),
               ),
-              if (change != null)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 9,
-                    vertical: 6,
-                  ),
-                  decoration: BoxDecoration(
-                    color: changeColor.withValues(alpha: 0.09),
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(changeIcon, size: 13, color: changeColor),
-                      const SizedBox(width: 3),
-                      Text(
-                        '${change.abs().toStringAsFixed(0)}% vs previous',
-                        style: GoogleFonts.inter(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w600,
-                          color: changeColor,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 2),
+                child: Text('$transactionCount transactions', style: muted(10)),
+              ),
             ],
           ),
-          const SizedBox(height: 11),
-          _CashFlowComparisonBar(income: incomeAmount, spent: spentAmount),
+          const SizedBox(height: 5),
+          Text('Bank, cash and wallet balance at period end', style: muted(10)),
           const SizedBox(height: 11),
           Row(
             children: [
               Expanded(
                 child: _SummaryMetric(
-                  label: 'Spent',
-                  value: spent,
+                  label: 'Left accounts',
+                  value: accountOutflow,
                   accentColor: AppColors.danger,
                 ),
               ),
               const _MetricDivider(),
               Expanded(
                 child: _SummaryMetric(
-                  label: 'Income',
-                  value: income,
-                  accentColor: AppColors.success,
+                  label: 'Everyday spend',
+                  value: everydaySpending,
+                  accentColor: AppColors.ink,
                 ),
               ),
               const _MetricDivider(),
               Expanded(
                 child: _SummaryMetric(
-                  label: 'Transactions',
-                  value: transactionCount,
+                  label: 'Debt paid',
+                  value: debtPayments,
+                  accentColor: AppColors.primary,
                 ),
               ),
             ],
           ),
-        ],
-      ),
-    );
-  }
-}
-
-class _CashFlowComparisonBar extends StatelessWidget {
-  final double income;
-  final double spent;
-
-  const _CashFlowComparisonBar({required this.income, required this.spent});
-
-  @override
-  Widget build(BuildContext context) {
-    final safeIncome = income < 0 ? 0.0 : income;
-    final safeSpent = spent < 0 ? 0.0 : spent;
-    final total = safeIncome + safeSpent;
-    final incomeShare = total == 0 ? 0.0 : safeIncome / total;
-
-    final fill = switch ((safeIncome > 0, safeSpent > 0)) {
-      (true, true) => LinearGradient(
-        colors: const [
-          AppColors.success,
-          AppColors.success,
-          AppColors.danger,
-          AppColors.danger,
-        ],
-        stops: [0, incomeShare, incomeShare, 1],
-      ),
-      (true, false) => const LinearGradient(
-        colors: [AppColors.success, AppColors.success],
-      ),
-      (false, true) => const LinearGradient(
-        colors: [AppColors.danger, AppColors.danger],
-      ),
-      (false, false) => null,
-    };
-
-    return Semantics(
-      label:
-          'Cash flow comparison. Income ${formatCurrency(safeIncome)}, '
-          'expenses ${formatCurrency(safeSpent)}.',
-      child: ExcludeSemantics(
-        child: Container(
-          width: double.infinity,
-          height: 8,
-          decoration: BoxDecoration(
-            color: AppColors.trackBackground,
-            gradient: fill,
-            borderRadius: BorderRadius.circular(999),
+          const SizedBox(height: 10),
+          Text(
+            'Money left accounts excludes transfers between your own accounts. Everyday spending includes purchases made on credit.',
+            style: muted(9),
           ),
-        ),
+        ],
       ),
     );
   }
