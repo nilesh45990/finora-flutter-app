@@ -109,13 +109,13 @@ class AppSelectionOptionTile extends StatelessWidget {
     return ListTile(
       selected: selected,
       selectedTileColor: AppColors.primarySoft.withValues(alpha: .5),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      shape: RoundedRectangleBorder(borderRadius: AppRadii.card),
       contentPadding: contentPadding,
       minVerticalPadding: 12,
       leading: AppOptionIcon(glyph: glyph, fallbackIcon: fallbackIcon),
       title: Text(
         title,
-        style: GoogleFonts.inter(
+        style: GoogleFonts.dmSans(
           fontSize: 14,
           fontWeight: FontWeight.w600,
           color: AppColors.ink,
@@ -125,7 +125,10 @@ class AppSelectionOptionTile extends StatelessWidget {
           ? null
           : Text(
               subtitle!,
-              style: GoogleFonts.inter(fontSize: 12, color: AppColors.bodyText),
+              style: GoogleFonts.dmSans(
+                fontSize: 12,
+                color: AppColors.bodyText,
+              ),
             ),
       trailing: selected
           ? const Icon(Icons.check_circle_rounded, color: AppColors.primary)

@@ -426,7 +426,7 @@ class _DashboardPageState extends State<DashboardPage> {
                     children: [
                       Text(
                         score == null ? '—' : '${score.round()}',
-                        style: GoogleFonts.inter(
+                        style: GoogleFonts.dmSans(
                           fontSize: 30,
                           height: 1,
                           fontWeight: FontWeight.w800,
@@ -436,8 +436,8 @@ class _DashboardPageState extends State<DashboardPage> {
                       const SizedBox(height: 3),
                       Text(
                         'OUT OF 100',
-                        style: GoogleFonts.inter(
-                          fontSize: 8,
+                        style: GoogleFonts.dmSans(
+                          fontSize: 12,
                           fontWeight: FontWeight.w700,
                           letterSpacing: .6,
                           color: AppColors.muted,
@@ -455,7 +455,7 @@ class _DashboardPageState extends State<DashboardPage> {
                 children: [
                   Text(
                     _healthLoading ? 'Calculating your score…' : _healthLabel,
-                    style: GoogleFonts.inter(
+                    style: GoogleFonts.dmSans(
                       fontSize: 16,
                       fontWeight: FontWeight.w800,
                       color: AppColors.ink,
@@ -464,8 +464,8 @@ class _DashboardPageState extends State<DashboardPage> {
                   const SizedBox(height: 7),
                   Text(
                     'A combined view of your savings, budgets, goals, and everyday money habits.',
-                    style: GoogleFonts.inter(
-                      fontSize: 11,
+                    style: GoogleFonts.dmSans(
+                      fontSize: 12,
                       height: 1.45,
                       color: AppColors.bodyText,
                     ),
@@ -478,12 +478,12 @@ class _DashboardPageState extends State<DashboardPage> {
                     ),
                     decoration: BoxDecoration(
                       color: AppColors.primary.withValues(alpha: .08),
-                      borderRadius: BorderRadius.circular(20),
+                      borderRadius: AppRadii.card,
                     ),
                     child: Text(
                       'Selected period',
-                      style: GoogleFonts.inter(
-                        fontSize: 9,
+                      style: GoogleFonts.dmSans(
+                        fontSize: 12,
                         fontWeight: FontWeight.w700,
                         color: AppColors.primaryStrong,
                       ),
@@ -499,7 +499,7 @@ class _DashboardPageState extends State<DashboardPage> {
           children: [
             Text(
               'What shapes your score',
-              style: GoogleFonts.inter(
+              style: GoogleFonts.dmSans(
                 fontSize: 15,
                 fontWeight: FontWeight.w800,
                 color: AppColors.ink,
@@ -508,7 +508,7 @@ class _DashboardPageState extends State<DashboardPage> {
             const SizedBox(height: 4),
             Text(
               'Each driver contributes a different number of points.',
-              style: GoogleFonts.inter(fontSize: 11, color: AppColors.muted),
+              style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.muted),
             ),
             const SizedBox(height: 14),
             for (final component in components) ...[
@@ -516,7 +516,7 @@ class _DashboardPageState extends State<DashboardPage> {
                 padding: const EdgeInsets.all(13),
                 decoration: BoxDecoration(
                   color: AppColors.statBackground,
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: AppRadii.card,
                   border: Border.all(color: AppColors.line),
                 ),
                 child: Column(
@@ -528,7 +528,7 @@ class _DashboardPageState extends State<DashboardPage> {
                           height: 36,
                           decoration: BoxDecoration(
                             color: AppColors.primarySoft,
-                            borderRadius: BorderRadius.circular(10),
+                            borderRadius: AppRadii.control,
                           ),
                           child: Icon(
                             component.icon,
@@ -543,7 +543,7 @@ class _DashboardPageState extends State<DashboardPage> {
                             children: [
                               Text(
                                 component.title,
-                                style: GoogleFonts.inter(
+                                style: GoogleFonts.dmSans(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w700,
                                   color: AppColors.ink,
@@ -554,8 +554,8 @@ class _DashboardPageState extends State<DashboardPage> {
                                 component.description,
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
-                                style: GoogleFonts.inter(
-                                  fontSize: 9.5,
+                                style: GoogleFonts.dmSans(
+                                  fontSize: 12,
                                   height: 1.35,
                                   color: AppColors.muted,
                                 ),
@@ -571,12 +571,12 @@ class _DashboardPageState extends State<DashboardPage> {
                           ),
                           decoration: BoxDecoration(
                             color: Colors.white,
-                            borderRadius: BorderRadius.circular(9),
+                            borderRadius: AppRadii.compact,
                             border: Border.all(color: AppColors.line),
                           ),
                           child: RichText(
                             text: TextSpan(
-                              style: GoogleFonts.inter(
+                              style: GoogleFonts.dmSans(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w800,
                                 color: AppColors.ink,
@@ -589,8 +589,8 @@ class _DashboardPageState extends State<DashboardPage> {
                                 ),
                                 TextSpan(
                                   text: ' / ${component.maximum.round()}',
-                                  style: GoogleFonts.inter(
-                                    fontSize: 9,
+                                  style: GoogleFonts.dmSans(
+                                    fontSize: 12,
                                     fontWeight: FontWeight.w600,
                                     color: AppColors.muted,
                                   ),
@@ -619,7 +619,7 @@ class _DashboardPageState extends State<DashboardPage> {
               padding: const EdgeInsets.all(13),
               decoration: BoxDecoration(
                 color: AppColors.primarySoft.withValues(alpha: .55),
-                borderRadius: BorderRadius.circular(13),
+                borderRadius: AppRadii.card,
               ),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -633,8 +633,8 @@ class _DashboardPageState extends State<DashboardPage> {
                   Expanded(
                     child: Text(
                       'No active budget or goal? That area won’t count against you. More activity simply makes your score more representative.',
-                      style: GoogleFonts.inter(
-                        fontSize: 10,
+                      style: GoogleFonts.dmSans(
+                        fontSize: 12,
                         height: 1.45,
                         color: AppColors.bodyText,
                       ),
@@ -647,7 +647,7 @@ class _DashboardPageState extends State<DashboardPage> {
             Center(
               child: Text(
                 'A financial wellness indicator — not a credit score.',
-                style: GoogleFonts.inter(fontSize: 9, color: AppColors.muted),
+                style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.muted),
               ),
             ),
           ],
@@ -691,10 +691,13 @@ class _DashboardPageState extends State<DashboardPage> {
         padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 48),
         child: DashboardEmpty(
           icon: Icons.bar_chart_outlined,
-          title: 'Not enough data to build your dashboard yet',
-          description: 'There are no transactions in the selected period. Add income or expenses first, and your dashboard analytics and insights will appear here.',
-          actionLabel: 'Add transaction',
-          onAction: () => _goPlaceholder('transactions/add', 'Add Transaction'),
+          title: 'Let’s set up your financial overview',
+          description: 'Start by adding your main bank, cash, or wallet account and its current balance. Then record your first income or expense. Loans, budgets, and goals can be added whenever you are ready.',
+          actionLabel: 'Add your first account',
+          onAction: () => _goPlaceholder('accounts', 'Accounts'),
+          secondaryActionLabel: 'I already added an account',
+          onSecondaryAction: () =>
+              _goPlaceholder('transactions/add', 'Add Transaction'),
         ),
       );
     }
@@ -721,6 +724,7 @@ class _DashboardPageState extends State<DashboardPage> {
   }
 
   Widget _desktopDashboard() {
+    final setupChecklist = _setupChecklist();
     return SingleChildScrollView(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -731,16 +735,23 @@ class _DashboardPageState extends State<DashboardPage> {
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
                 color: Colors.white,
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: AppRadii.card,
                 border: Border.all(
                   color: AppColors.danger.withValues(alpha: 0.25),
                 ),
               ),
               child: Text(
                 'Dashboard summary unavailable: $_summaryError',
-                style: GoogleFonts.inter(fontSize: 13, color: AppColors.danger),
+                style: GoogleFonts.dmSans(
+                  fontSize: 13,
+                  color: AppColors.danger,
+                ),
               ),
             ),
+          if (setupChecklist != null) ...[
+            setupChecklist,
+            const SizedBox(height: 16),
+          ],
           _kpiGrid(),
           const SizedBox(height: 16),
           ResponsiveGrid(
@@ -785,10 +796,179 @@ class _DashboardPageState extends State<DashboardPage> {
     summaryError: _summaryError,
     categoriesError: _categoriesError,
     insightsError: _insightsError,
+    setupChecklist: _setupChecklist(),
     onRefresh: _load,
     onHealth: _showHealthDetails,
     onNavigate: _goPlaceholder,
   );
+
+  Widget? _setupChecklist() {
+    if (_budgetsLoading ||
+        _goalsLoading ||
+        (_budgets.isNotEmpty && _goals.isNotEmpty)) {
+      return null;
+    }
+    final steps = [
+      (
+        title: 'Add your main account',
+        detail: 'Complete',
+        complete: true,
+        id: 'accounts',
+        pageTitle: 'Accounts',
+      ),
+      (
+        title: 'Record income or an expense',
+        detail: 'Complete',
+        complete: true,
+        id: 'transactions',
+        pageTitle: 'Transactions',
+      ),
+      (
+        title: 'Create a budget',
+        detail: 'Optional · set a comfortable spending target',
+        complete: _budgets.isNotEmpty,
+        id: 'budget',
+        pageTitle: 'Budget',
+      ),
+      (
+        title: 'Create a savings goal',
+        detail: 'Optional · track something you want to achieve',
+        complete: _goals.isNotEmpty,
+        id: 'goals/add',
+        pageTitle: 'Add Goal',
+      ),
+    ];
+    final completed = steps.where((step) => step.complete).length;
+
+    return FinCard(
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'GETTING STARTED',
+                      style: GoogleFonts.dmSans(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.primary,
+                        letterSpacing: .8,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Finish setting up your financial view',
+                      style: ink(17, weight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'The essentials are ready. Add the optional planning tools whenever they are useful.',
+                      style: GoogleFonts.dmSans(
+                        fontSize: 12,
+                        height: 1.45,
+                        color: AppColors.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              Semantics(
+                label: '$completed of ${steps.length} setup steps complete',
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 11,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.primarySoft,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    '$completed/${steps.length}',
+                    style: GoogleFonts.dmSans(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.primary,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          for (final step in steps) ...[
+            Semantics(
+              button: true,
+              label:
+                  '${step.title}. ${step.complete ? 'Complete' : step.detail}',
+              child: Material(
+                color: AppColors.pageBackground,
+                borderRadius: AppRadii.card,
+                child: InkWell(
+                  onTap: () => _goPlaceholder(step.id, step.pageTitle),
+                  borderRadius: AppRadii.card,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 56),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 9,
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            step.complete
+                                ? Icons.check_circle_rounded
+                                : Icons.radio_button_unchecked_rounded,
+                            size: 23,
+                            color: step.complete
+                                ? AppColors.success
+                                : AppColors.primary,
+                          ),
+                          const SizedBox(width: 11),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  step.title,
+                                  style: ink(13, weight: FontWeight.w700),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  step.complete ? 'Complete' : step.detail,
+                                  style: GoogleFonts.dmSans(
+                                    fontSize: 12,
+                                    color: AppColors.muted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const Icon(
+                            Icons.chevron_right_rounded,
+                            color: AppColors.muted,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            if (step != steps.last) const SizedBox(height: 8),
+          ],
+        ],
+      ),
+    );
+  }
 
   // -- KPI row ---------------------------------------------------------------
 
@@ -923,7 +1103,7 @@ class _DashboardPageState extends State<DashboardPage> {
                           : (savingsRate ?? 0) >= 0
                           ? 'Healthy cash buffer'
                           : 'Spending exceeded income',
-                      style: GoogleFonts.inter(
+                      style: GoogleFonts.dmSans(
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
                         color: _deltaColor(savingsRate),
@@ -942,14 +1122,14 @@ class _DashboardPageState extends State<DashboardPage> {
         FinCard(
           padding: const EdgeInsets.all(16),
           child: _kpiBody(
-            label: 'Total Liabilities',
+            label: 'Total Debt',
             empty: _summary != null && !hasLiabilities,
             emptyIcon: Icons.credit_card_outlined,
-            emptyTitle: 'No liabilities',
+            emptyTitle: 'No loans or debt',
             emptyDesc:
                 'Outstanding loans and credit balances will appear here.',
-            emptyActionLabel: 'Add liability',
-            onEmptyAction: () => _goPlaceholder('liabilities', 'Liabilities'),
+            emptyActionLabel: 'Add loan or debt',
+            onEmptyAction: () => _goPlaceholder('liabilities', 'Loans & Debt'),
             value: formatCurrency(_summary?.totalLiabilities.value),
             delta: _summary == null
                 ? 'Loading summary…'
@@ -999,7 +1179,7 @@ class _DashboardPageState extends State<DashboardPage> {
                           _healthLoading
                               ? 'Calculating your score…'
                               : _healthLabel,
-                          style: GoogleFonts.inter(
+                          style: GoogleFonts.dmSans(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
                             color: AppColors.muted,
@@ -1017,15 +1197,19 @@ class _DashboardPageState extends State<DashboardPage> {
                   Expanded(
                     child: Text(
                       'Based on the selected period',
-                      style: muted(10),
+                      style: muted(12),
                     ),
                   ),
-                  GestureDetector(
-                    onTap: _showHealthDetails,
+                  TextButton(
+                    onPressed: _showHealthDetails,
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                    ),
                     child: Text(
                       'View breakdown',
-                      style: GoogleFonts.inter(
-                        fontSize: 10,
+                      style: GoogleFonts.dmSans(
+                        fontSize: 12,
                         fontWeight: FontWeight.w800,
                         color: AppColors.primary,
                       ),
@@ -1080,7 +1264,7 @@ class _DashboardPageState extends State<DashboardPage> {
         const SizedBox(height: 2),
         Text(
           delta,
-          style: GoogleFonts.inter(
+          style: GoogleFonts.dmSans(
             fontSize: 12,
             fontWeight: FontWeight.w700,
             color: deltaColor,
@@ -1125,7 +1309,7 @@ class _DashboardPageState extends State<DashboardPage> {
                         padding: const EdgeInsets.only(top: 4),
                         child: Text(
                           formatChartRange(_overview!.start, _overview!.end),
-                          style: muted(11),
+                          style: muted(12),
                         ),
                       ),
                   ],
@@ -1141,12 +1325,12 @@ class _DashboardPageState extends State<DashboardPage> {
                   ),
                   decoration: BoxDecoration(
                     color: const Color(0xFFF7F8FC),
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: AppRadii.compact,
                     border: Border.all(color: AppColors.line),
                   ),
                   child: Text(
                     'Selected date range',
-                    style: GoogleFonts.inter(
+                    style: GoogleFonts.dmSans(
                       fontSize: 12,
                       color: const Color(0xFF4B4F62),
                     ),
@@ -1157,14 +1341,14 @@ class _DashboardPageState extends State<DashboardPage> {
                   padding: const EdgeInsets.symmetric(horizontal: 10),
                   decoration: BoxDecoration(
                     color: const Color(0xFFF7F8FC),
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: AppRadii.compact,
                     border: Border.all(color: AppColors.line),
                   ),
                   child: DropdownButtonHideUnderline(
                     child: DropdownButton<String>(
                       value: _overviewPeriod,
                       isDense: true,
-                      style: GoogleFonts.inter(
+                      style: GoogleFonts.dmSans(
                         fontSize: 12,
                         color: const Color(0xFF4B4F62),
                       ),
@@ -1281,20 +1465,20 @@ class _DashboardPageState extends State<DashboardPage> {
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: AppRadii.card,
         border: Border.all(color: AppColors.line),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: muted(11)),
+          Text(label, style: muted(12)),
           const SizedBox(height: 4),
           Text(formatCurrency(value), style: ink(15, weight: FontWeight.w800)),
           const SizedBox(height: 2),
           Text(
             caption,
-            style: GoogleFonts.inter(
-              fontSize: 11,
+            style: GoogleFonts.dmSans(
+              fontSize: 12,
               fontWeight: FontWeight.w700,
               color: toneColor(tone),
             ),
@@ -1355,7 +1539,7 @@ class _DashboardPageState extends State<DashboardPage> {
       margin: EdgeInsets.only(bottom: index == _insights.length - 1 ? 0 : 10),
       padding: const EdgeInsets.all(13),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: AppRadii.card,
         border: Border.all(color: AppColors.line),
         color: soft.withValues(alpha: 0.35),
       ),
@@ -1368,7 +1552,7 @@ class _DashboardPageState extends State<DashboardPage> {
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: Colors.white,
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: AppRadii.control,
             ),
             child: Icon(icon, size: 18, color: color),
           ),
@@ -1381,7 +1565,7 @@ class _DashboardPageState extends State<DashboardPage> {
                 const SizedBox(height: 4),
                 Text(
                   insight.message,
-                  style: GoogleFonts.inter(
+                  style: GoogleFonts.dmSans(
                     fontSize: 12,
                     height: 1.5,
                     color: AppColors.bodyText,
@@ -1389,11 +1573,15 @@ class _DashboardPageState extends State<DashboardPage> {
                 ),
                 if (insight.action?.isNotEmpty == true) ...[
                   const SizedBox(height: 6),
-                  GestureDetector(
-                    onTap: () => _goPlaceholder('insights', 'Insights'),
+                  TextButton(
+                    onPressed: () => _goPlaceholder('insights', 'Insights'),
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                    ),
                     child: Text(
                       '${insight.action} →',
-                      style: GoogleFonts.inter(
+                      style: GoogleFonts.dmSans(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
                         color: AppColors.primary,
@@ -1479,7 +1667,7 @@ class _DashboardPageState extends State<DashboardPage> {
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: toneSoft(tone),
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: AppRadii.card,
             ),
             child: Icon(icon, size: 20, color: toneColor(tone)),
           ),
@@ -1491,7 +1679,7 @@ class _DashboardPageState extends State<DashboardPage> {
                 Text(
                   txn.title,
                   overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.inter(
+                  style: GoogleFonts.dmSans(
                     fontSize: 14,
                     fontWeight: FontWeight.w700,
                   ),
@@ -1506,7 +1694,7 @@ class _DashboardPageState extends State<DashboardPage> {
             children: [
               Text(
                 '$prefix${formatCurrency(txn.amount)}',
-                style: GoogleFonts.inter(
+                style: GoogleFonts.dmSans(
                   fontSize: 14,
                   fontWeight: FontWeight.w700,
                   color: toneColor(tone),
@@ -1571,13 +1759,13 @@ class _DashboardPageState extends State<DashboardPage> {
                                 child: Text(
                                   item.name,
                                   overflow: TextOverflow.ellipsis,
-                                  style: GoogleFonts.inter(fontSize: 12),
+                                  style: GoogleFonts.dmSans(fontSize: 12),
                                 ),
                               ),
                               Text(
                                 formatCurrency(item.amount),
-                                style: GoogleFonts.inter(
-                                  fontSize: 11,
+                                style: GoogleFonts.dmSans(
+                                  fontSize: 12,
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
@@ -1587,7 +1775,7 @@ class _DashboardPageState extends State<DashboardPage> {
                                 child: Text(
                                   formatPercent(item.percentage),
                                   textAlign: TextAlign.right,
-                                  style: muted(11),
+                                  style: muted(12),
                                 ),
                               ),
                             ],
@@ -1659,7 +1847,7 @@ class _DashboardPageState extends State<DashboardPage> {
       margin: EdgeInsets.only(bottom: index == _goals.length - 1 ? 0 : 12),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: AppRadii.card,
         border: Border.all(color: AppColors.line),
       ),
       child: Column(
@@ -1671,7 +1859,7 @@ class _DashboardPageState extends State<DashboardPage> {
                 height: 38,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: AppRadii.card,
                   color: color.withValues(alpha: 0.09),
                 ),
                 child: Text(
@@ -1707,21 +1895,21 @@ class _DashboardPageState extends State<DashboardPage> {
                     ),
                     decoration: BoxDecoration(
                       color: priorityBg,
-                      borderRadius: BorderRadius.circular(6),
+                      borderRadius: AppRadii.compact,
                     ),
                     child: Text(
                       goal.priority.length >= 2
                           ? goal.priority.substring(0, 2)
                           : goal.priority,
-                      style: GoogleFonts.inter(
-                        fontSize: 10,
+                      style: GoogleFonts.dmSans(
+                        fontSize: 12,
                         fontWeight: FontWeight.w800,
                         color: priorityFg,
                       ),
                     ),
                   ),
                   const SizedBox(height: 4),
-                  Text(goal.status.toLowerCase(), style: muted(11)),
+                  Text(goal.status.toLowerCase(), style: muted(12)),
                 ],
               ),
             ],
@@ -1734,11 +1922,11 @@ class _DashboardPageState extends State<DashboardPage> {
             children: [
               Text(
                 '${formatCurrency(goal.contributed)} contributed',
-                style: muted(11),
+                style: muted(12),
               ),
               Text(
                 '${formatPercent(goal.progress)} complete',
-                style: muted(11),
+                style: muted(12),
               ),
             ],
           ),
@@ -1797,7 +1985,7 @@ class _DashboardPageState extends State<DashboardPage> {
       margin: EdgeInsets.only(bottom: index == _budgets.length - 1 ? 0 : 12),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: AppRadii.card,
         border: Border.all(color: AppColors.line),
       ),
       child: Column(
@@ -1809,12 +1997,12 @@ class _DashboardPageState extends State<DashboardPage> {
                 height: 34,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: AppRadii.control,
                   color: toneSoft(row.tone),
                 ),
                 child: Text(
                   row.icon,
-                  style: GoogleFonts.inter(
+                  style: GoogleFonts.dmSans(
                     fontWeight: FontWeight.w800,
                     color: color,
                   ),
@@ -1843,7 +2031,7 @@ class _DashboardPageState extends State<DashboardPage> {
                 children: [
                   Text(
                     formatPercent(row.progress),
-                    style: GoogleFonts.inter(
+                    style: GoogleFonts.dmSans(
                       fontWeight: FontWeight.w800,
                       color: over ? AppColors.danger : AppColors.ink,
                     ),
@@ -1902,7 +2090,7 @@ class _DashboardPageState extends State<DashboardPage> {
                       _summary?.totalBalance.changePercent,
                       'vs $_previousLabel',
                     ),
-              style: GoogleFonts.inter(
+              style: GoogleFonts.dmSans(
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
                 color: _deltaColor(_summary?.totalBalance.changePercent),
@@ -1942,7 +2130,7 @@ class _DashboardPageState extends State<DashboardPage> {
                   const SizedBox(height: 8),
                   Text(
                     top.message,
-                    style: GoogleFonts.inter(
+                    style: GoogleFonts.dmSans(
                       fontSize: 12,
                       height: 1.6,
                       color: AppColors.muted,
@@ -1955,15 +2143,15 @@ class _DashboardPageState extends State<DashboardPage> {
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
                         color: AppColors.primarySoft,
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: AppRadii.control,
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
                             'Suggested next step',
-                            style: GoogleFonts.inter(
-                              fontSize: 11,
+                            style: GoogleFonts.dmSans(
+                              fontSize: 12,
                               fontWeight: FontWeight.w700,
                               color: AppColors.primary,
                             ),
@@ -2004,7 +2192,7 @@ class _DashboardPageState extends State<DashboardPage> {
           if (_billsError != null)
             Text(
               _billsError!,
-              style: GoogleFonts.inter(fontSize: 13, color: AppColors.danger),
+              style: GoogleFonts.dmSans(fontSize: 13, color: AppColors.danger),
             )
           else if (_bills == null)
             Text('Loading upcoming payments…', style: muted(13))
@@ -2053,7 +2241,7 @@ class _DashboardPageState extends State<DashboardPage> {
                         const SizedBox(width: 8),
                         Text(
                           formatCurrency(bill.amount),
-                          style: GoogleFonts.inter(
+                          style: GoogleFonts.dmSans(
                             fontWeight: FontWeight.w800,
                             color: AppColors.danger,
                           ),
@@ -2144,11 +2332,11 @@ class _DashboardPageState extends State<DashboardPage> {
                 for (final a in actions)
                   InkWell(
                     onTap: () => _goPlaceholder(a.$3, a.$4),
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: AppRadii.card,
                     child: Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(12),
+                        borderRadius: AppRadii.card,
                         border: Border.all(color: AppColors.line),
                       ),
                       child: Column(
@@ -2161,11 +2349,11 @@ class _DashboardPageState extends State<DashboardPage> {
                             alignment: Alignment.center,
                             decoration: BoxDecoration(
                               color: a.$5,
-                              borderRadius: BorderRadius.circular(10),
+                              borderRadius: AppRadii.control,
                             ),
                             child: Text(
                               a.$1,
-                              style: GoogleFonts.inter(
+                              style: GoogleFonts.dmSans(
                                 fontSize: 18,
                                 fontWeight: FontWeight.w800,
                                 color: a.$6,
@@ -2175,7 +2363,7 @@ class _DashboardPageState extends State<DashboardPage> {
                           const SizedBox(height: 10),
                           Text(
                             a.$2,
-                            style: GoogleFonts.inter(
+                            style: GoogleFonts.dmSans(
                               fontSize: 13,
                               fontWeight: FontWeight.w700,
                             ),
@@ -2196,7 +2384,7 @@ class _DashboardPageState extends State<DashboardPage> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: AppRadii.card,
         border: Border.all(color: AppColors.line),
         gradient: LinearGradient(
           colors: [
@@ -2218,23 +2406,16 @@ class _DashboardPageState extends State<DashboardPage> {
             ),
           ),
           const SizedBox(width: 16),
-          GestureDetector(
-            onTap: () => _goPlaceholder('insights', 'Insights'),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF7F8FC),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: AppColors.line),
-              ),
-              child: Text(
-                'View Details →',
-                style: GoogleFonts.inter(
-                  fontSize: 12,
-                  color: const Color(0xFF4B4F62),
-                ),
-              ),
+          OutlinedButton(
+            onPressed: () => _goPlaceholder('insights', 'Insights'),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size(48, 48),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              foregroundColor: const Color(0xFF4B4F62),
+              side: const BorderSide(color: AppColors.line),
+              shape: RoundedRectangleBorder(borderRadius: AppRadii.compact),
             ),
+            child: const Text('View details →'),
           ),
         ],
       ),

@@ -200,7 +200,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
           ),
           title: Text(
             'Edit Profile',
-            style: GoogleFonts.inter(
+            style: GoogleFonts.dmSans(
               fontSize: 18,
               fontWeight: FontWeight.w700,
               color: AppColors.ink,
@@ -253,7 +253,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
                       children: [
                         Text(
                           'Personal details',
-                          style: GoogleFonts.inter(
+                          style: GoogleFonts.dmSans(
                             fontSize: 16,
                             fontWeight: FontWeight.w700,
                             color: AppColors.ink,
@@ -262,7 +262,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
                         const SizedBox(height: 4),
                         Text(
                           'Keep your profile and regional preferences up to date.',
-                          style: GoogleFonts.inter(
+                          style: GoogleFonts.dmSans(
                             fontSize: 12,
                             height: 1.4,
                             color: AppColors.muted,
@@ -362,7 +362,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
               clipBehavior: Clip.antiAlias,
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(28),
+                borderRadius: AppRadii.pagePanel,
                 gradient: const LinearGradient(
                   colors: [AppColors.primary, Color(0xFF8B7CF6)],
                 ),
@@ -390,7 +390,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
                   ? 'Your Name'
                   : _fullNameCtrl.text.trim(),
               textAlign: TextAlign.center,
-              style: GoogleFonts.inter(
+              style: GoogleFonts.dmSans(
                 fontSize: 17,
                 fontWeight: FontWeight.w700,
                 color: AppColors.ink,
@@ -400,7 +400,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
             Text(
               _email.isEmpty ? 'Your email' : _email,
               textAlign: TextAlign.center,
-              style: GoogleFonts.inter(fontSize: 12, color: AppColors.muted),
+              style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.muted),
             ),
             const SizedBox(height: 16),
             _previewMeta('Currency', _currency),
@@ -415,7 +415,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
   Widget _initialsText() => Center(
     child: Text(
       _initials,
-      style: GoogleFonts.inter(
+      style: GoogleFonts.dmSans(
         fontSize: 28,
         fontWeight: FontWeight.w800,
         color: Colors.white,
@@ -427,7 +427,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
     width: double.infinity,
     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
     decoration: BoxDecoration(
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: AppRadii.card,
       border: Border.all(color: AppColors.line),
     ),
     child: Row(
@@ -435,13 +435,13 @@ class _EditProfilePageState extends State<EditProfilePage> {
       children: [
         Text(
           label,
-          style: GoogleFonts.inter(fontSize: 11, color: AppColors.muted),
+          style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.muted),
         ),
         Text(
           value,
           textAlign: TextAlign.right,
-          style: GoogleFonts.inter(
-            fontSize: 11,
+          style: GoogleFonts.dmSans(
+            fontSize: 12,
             fontWeight: FontWeight.w700,
             color: AppColors.ink,
           ),
@@ -473,7 +473,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
           textInputAction: textInputAction,
           onChanged: onChanged,
           validator: validator,
-          style: GoogleFonts.inter(fontSize: 14, color: AppColors.ink),
+          style: GoogleFonts.dmSans(fontSize: 14, color: AppColors.ink),
           decoration: _decoration(
             label,
             hint,
@@ -483,7 +483,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
           const SizedBox(height: 6),
           Text(
             help,
-            style: GoogleFonts.inter(fontSize: 11, color: AppColors.muted),
+            style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.muted),
           ),
         ],
       ],
@@ -495,7 +495,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
     final label = dob == null ? 'Select date of birth' : _formatDate(dob);
     return InkWell(
       onTap: _pickDateOfBirth,
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: AppRadii.card,
       child: InputDecorator(
         decoration: _decoration('Date of Birth', 'YYYY-MM-DD'),
         child: Row(
@@ -503,7 +503,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
             Expanded(
               child: Text(
                 label,
-                style: GoogleFonts.inter(
+                style: GoogleFonts.dmSans(
                   fontSize: 14,
                   color: dob == null ? AppColors.muted : AppColors.ink,
                 ),
@@ -541,7 +541,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
       initialValue: value,
       isExpanded: true,
       decoration: _decoration(label, ''),
-      style: GoogleFonts.inter(fontSize: 14, color: AppColors.ink),
+      style: GoogleFonts.dmSans(fontSize: 14, color: AppColors.ink),
       items: [
         for (final option in effectiveItems)
           DropdownMenuItem(
@@ -549,7 +549,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
             child: Text(
               option.label,
               overflow: TextOverflow.ellipsis,
-              style: GoogleFonts.inter(fontSize: 14, color: AppColors.ink),
+              style: GoogleFonts.dmSans(fontSize: 14, color: AppColors.ink),
             ),
           ),
       ],
@@ -579,64 +579,56 @@ class _EditProfilePageState extends State<EditProfilePage> {
 
   Widget _saveButtons() {
     return Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: _saving
-                        ? null
-                        : () => goBackOrTo(context, '/settings'),
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size.fromHeight(54),
-                      side: const BorderSide(color: AppColors.fieldBorder),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(18),
-                      ),
+      children: [
+        Expanded(
+          child: OutlinedButton(
+            onPressed: _saving ? null : () => goBackOrTo(context, '/settings'),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(54),
+              side: const BorderSide(color: AppColors.fieldBorder),
+              shape: RoundedRectangleBorder(borderRadius: AppRadii.card),
+            ),
+            child: Text(
+              'Cancel',
+              style: GoogleFonts.dmSans(
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+                color: AppColors.bodyText,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          flex: 2,
+          child: FilledButton(
+            onPressed: _saving ? null : _save,
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.primary,
+              disabledBackgroundColor: AppColors.primary.withValues(alpha: .6),
+              disabledForegroundColor: Colors.white,
+              minimumSize: const Size.fromHeight(54),
+              shape: RoundedRectangleBorder(borderRadius: AppRadii.card),
+            ),
+            child: _saving
+                ? const SizedBox.square(
+                    dimension: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
                     ),
-                    child: Text(
-                      'Cancel',
-                      style: GoogleFonts.inter(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.bodyText,
-                      ),
+                  )
+                : Text(
+                    'Save Profile',
+                    style: GoogleFonts.dmSans(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  flex: 2,
-                  child: FilledButton(
-                    onPressed: _saving ? null : _save,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.primary,
-                      disabledBackgroundColor: AppColors.primary.withValues(
-                        alpha: .6,
-                      ),
-                      disabledForegroundColor: Colors.white,
-                      minimumSize: const Size.fromHeight(54),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(18),
-                      ),
-                    ),
-                    child: _saving
-                        ? const SizedBox.square(
-                            dimension: 18,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
-                            ),
-                          )
-                        : Text(
-                            'Save Profile',
-                            style: GoogleFonts.inter(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                  ),
-                ),
-              ],
-            );
+          ),
+        ),
+      ],
+    );
   }
 
   Widget _inlineAlert(String message) => Container(
@@ -644,18 +636,18 @@ class _EditProfilePageState extends State<EditProfilePage> {
     padding: const EdgeInsets.all(12),
     decoration: BoxDecoration(
       color: AppColors.dangerSoft,
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: AppRadii.control,
       border: Border.all(color: AppColors.danger.withValues(alpha: 0.18)),
     ),
     child: Text(
       message,
-      style: GoogleFonts.inter(fontSize: 12, color: AppColors.danger),
+      style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.danger),
     ),
   );
 
   Widget _whiteCard(Widget child) => Material(
     color: AppColors.card,
-    borderRadius: BorderRadius.circular(24),
+    borderRadius: AppRadii.card,
     clipBehavior: Clip.antiAlias,
     child: child,
   );
@@ -664,25 +656,25 @@ class _EditProfilePageState extends State<EditProfilePage> {
     labelText: label,
     hintText: hint.isEmpty ? null : hint,
     floatingLabelBehavior: FloatingLabelBehavior.always,
-    labelStyle: GoogleFonts.inter(
+    labelStyle: GoogleFonts.dmSans(
       fontSize: 14,
       fontWeight: FontWeight.w600,
       color: AppColors.bodyText,
     ),
-    hintStyle: GoogleFonts.inter(fontSize: 13, color: AppColors.muted),
+    hintStyle: GoogleFonts.dmSans(fontSize: 13, color: AppColors.muted),
     filled: true,
     fillColor: AppColors.fieldBackground,
     contentPadding: const EdgeInsets.all(16),
     enabledBorder: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: AppRadii.card,
       borderSide: const BorderSide(color: AppColors.fieldBorder),
     ),
     focusedBorder: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: AppRadii.card,
       borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
     ),
     disabledBorder: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: AppRadii.card,
       borderSide: const BorderSide(color: AppColors.fieldBorder),
     ),
   );

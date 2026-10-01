@@ -116,13 +116,27 @@ class _PaymentMethod {
 }
 
 const _paymentMethods = [
-  _PaymentMethod(id: 1, name: 'Card'),
-  _PaymentMethod(id: 2, name: 'Bank Transfer'),
-  _PaymentMethod(id: 3, name: 'Cash'),
-  _PaymentMethod(id: 4, name: 'UPI'),
-  _PaymentMethod(id: 5, name: 'Wallet'),
-  _PaymentMethod(id: 6, name: 'Net Banking'),
+  _PaymentMethod(id: 1, name: 'UPI'),
+  _PaymentMethod(id: 3, name: 'Debit Card'),
+  _PaymentMethod(id: 4, name: 'Net Banking'),
+  _PaymentMethod(id: 6, name: 'Bank Transfer'),
+  _PaymentMethod(id: 9, name: 'IMPS'),
+  _PaymentMethod(id: 10, name: 'NEFT'),
+  _PaymentMethod(id: 11, name: 'RTGS'),
+  _PaymentMethod(id: 12, name: 'Cheque'),
+  _PaymentMethod(id: 13, name: 'Auto Debit'),
 ];
+
+const _cashPaymentMethodId = 5;
+const _walletPaymentMethodId = 8;
+const _investmentPaymentMethodId = 4;
+
+int? _fixedPaymentMethodId(String accountType) => switch (accountType) {
+  'cash' => _cashPaymentMethodId,
+  'wallet' => _walletPaymentMethodId,
+  'investment' => _investmentPaymentMethodId,
+  _ => null,
+};
 
 const _icons = ['🏦', '💵', '👛', '💳', '📈', '💰', '🏧', '🪙'];
 const _colors = [
@@ -221,7 +235,7 @@ class _AccountsPageState extends State<AccountsPage> {
       useSafeArea: true,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        borderRadius: BorderRadius.vertical(top: AppRadii.sheetRadius),
       ),
       builder: (_) => _AccountEditor(
         account: account,
@@ -233,8 +247,7 @@ class _AccountsPageState extends State<AccountsPage> {
     if (saved == true && mounted) await _load();
   }
 
-  List<AccountSummaryRow> get _visibleRows =>
-      (_summary?.rows ?? const []).where((row) => row.isVisible).toList();
+  List<AccountSummaryRow> get _visibleRows => _summary?.rows ?? const [];
 
   @override
   Widget build(BuildContext context) {
@@ -340,7 +353,7 @@ class _AccountsPageState extends State<AccountsPage> {
     padding: const EdgeInsets.all(12),
     decoration: BoxDecoration(
       color: AppColors.dangerSoft,
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: AppRadii.card,
       border: Border.all(color: AppColors.danger.withValues(alpha: .25)),
     ),
     child: Row(
@@ -363,8 +376,8 @@ class _AccountsPageState extends State<AccountsPage> {
       children: [
         Text(
           'QUICK START',
-          style: GoogleFonts.inter(
-            fontSize: 9,
+          style: GoogleFonts.dmSans(
+            fontSize: 12,
             letterSpacing: 1.1,
             fontWeight: FontWeight.w800,
             color: AppColors.primary,
@@ -381,8 +394,7 @@ class _AccountsPageState extends State<AccountsPage> {
         LayoutBuilder(
           builder: (context, constraints) {
             final columns = constraints.maxWidth >= 620 ? 4 : 2;
-            final width =
-                (constraints.maxWidth - (columns - 1) * 8) / columns;
+            final width = (constraints.maxWidth - (columns - 1) * 8) / columns;
             return Wrap(
               spacing: 8,
               runSpacing: 8,
@@ -404,12 +416,12 @@ class _AccountsPageState extends State<AccountsPage> {
       label: 'Use ${preset.name} preset',
       child: InkWell(
         onTap: () => _openAccountForm(null, preset),
-        borderRadius: BorderRadius.circular(11),
+        borderRadius: AppRadii.control,
         child: Container(
           padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
             color: Colors.white,
-            borderRadius: BorderRadius.circular(11),
+            borderRadius: AppRadii.control,
             border: Border.all(color: AppColors.line),
           ),
           child: Row(
@@ -420,7 +432,7 @@ class _AccountsPageState extends State<AccountsPage> {
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   color: preset.color.withValues(alpha: .1),
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: AppRadii.control,
                 ),
                 child: Text(preset.icon, style: const TextStyle(fontSize: 16)),
               ),
@@ -433,14 +445,14 @@ class _AccountsPageState extends State<AccountsPage> {
                       preset.name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: ink(11, weight: FontWeight.w700),
+                      style: ink(12, weight: FontWeight.w700),
                     ),
                     const SizedBox(height: 2),
                     Text(
                       preset.description,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: muted(8.5),
+                      style: muted(12),
                     ),
                   ],
                 ),
@@ -507,8 +519,8 @@ class _AccountsPageState extends State<AccountsPage> {
         ),
         const SizedBox(height: 3),
         Text(
-          'Only accounts added to Finora are included. Loans and other liabilities may not appear here.',
-          style: muted(11),
+          'Only accounts added to Finora are included. Loans and other debt may not appear here.',
+          style: muted(12),
         ),
         const SizedBox(height: 18),
         LayoutBuilder(
@@ -562,13 +574,13 @@ class _AccountsPageState extends State<AccountsPage> {
       Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(title, style: ink(11.5, weight: FontWeight.w800)),
+          Text(title, style: ink(12, weight: FontWeight.w800)),
           Text(
             _currency.format(
               values.values.fold<double>(0, (sum, value) => sum + value),
             ),
-            style: GoogleFonts.inter(
-              fontSize: 11,
+            style: GoogleFonts.dmSans(
+              fontSize: 12,
               fontWeight: FontWeight.w700,
               color: color,
             ),
@@ -589,12 +601,12 @@ class _AccountsPageState extends State<AccountsPage> {
                 child: Text(
                   '${group.icon}  ${group.label}',
                   overflow: TextOverflow.ellipsis,
-                  style: ink(10, weight: FontWeight.w700),
+                  style: ink(12, weight: FontWeight.w700),
                 ),
               ),
               Expanded(
                 child: ClipRRect(
-                  borderRadius: BorderRadius.circular(99),
+                  borderRadius: AppRadii.pill,
                   child: LinearProgressIndicator(
                     value: value / maxValue,
                     minHeight: 8,
@@ -610,8 +622,8 @@ class _AccountsPageState extends State<AccountsPage> {
                   _currency.format(value),
                   textAlign: TextAlign.right,
                   overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.inter(
-                    fontSize: 10,
+                  style: GoogleFonts.dmSans(
+                    fontSize: 12,
                     fontWeight: FontWeight.w700,
                     color: value == 0 ? AppColors.muted : color,
                   ),
@@ -633,12 +645,12 @@ class _AccountsPageState extends State<AccountsPage> {
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
         decoration: BoxDecoration(
           color: AppColors.primarySoft,
-          borderRadius: BorderRadius.circular(99),
+          borderRadius: AppRadii.pill,
         ),
         child: Text(
           '${_visibleRows.length} ${_visibleRows.length == 1 ? 'account' : 'accounts'}',
-          style: GoogleFonts.inter(
-            fontSize: 11,
+          style: GoogleFonts.dmSans(
+            fontSize: 12,
             fontWeight: FontWeight.w700,
             color: AppColors.primary,
           ),
@@ -663,7 +675,7 @@ class _AccountsPageState extends State<AccountsPage> {
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     color: group.color.withValues(alpha: .1),
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: AppRadii.card,
                   ),
                   child: Text(group.icon, style: const TextStyle(fontSize: 18)),
                 ),
@@ -679,7 +691,7 @@ class _AccountsPageState extends State<AccountsPage> {
                       if (group.type != 'cash')
                         Text(
                           '${rows.length} ${rows.length == 1 ? 'account' : 'accounts'}',
-                          style: muted(10),
+                          style: muted(12),
                         ),
                     ],
                   ),
@@ -697,7 +709,7 @@ class _AccountsPageState extends State<AccountsPage> {
               padding: const EdgeInsets.all(25),
               child: Text(
                 'No ${group.label.toLowerCase()} added',
-                style: muted(11.5),
+                style: muted(12),
               ),
             )
           else if (group.type == 'cash')
@@ -727,7 +739,7 @@ class _AccountsPageState extends State<AccountsPage> {
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   color: color,
-                  borderRadius: BorderRadius.circular(11),
+                  borderRadius: AppRadii.control,
                 ),
                 child: Text(icon, style: const TextStyle(fontSize: 17)),
               ),
@@ -749,12 +761,12 @@ class _AccountsPageState extends State<AccountsPage> {
                             ),
                             decoration: BoxDecoration(
                               color: AppColors.successSoft,
-                              borderRadius: BorderRadius.circular(99),
+                              borderRadius: AppRadii.pill,
                             ),
                             child: Text(
                               'DEFAULT',
-                              style: GoogleFonts.inter(
-                                fontSize: 8,
+                              style: GoogleFonts.dmSans(
+                                fontSize: 12,
                                 fontWeight: FontWeight.w800,
                                 color: AppColors.successInk,
                               ),
@@ -765,18 +777,17 @@ class _AccountsPageState extends State<AccountsPage> {
                     const SizedBox(height: 3),
                     Text(
                       '${group.singular} · Updated ${row.updatedAtHumanized.isEmpty ? 'recently' : row.updatedAtHumanized}',
-                      style: muted(9.5),
+                      style: muted(12),
                     ),
                   ],
                 ),
               ),
-              if (row.canEdit)
-                TextButton(
-                  onPressed: _loadingEditId == row.id
-                      ? null
-                      : () => _openAccountForm(row),
-                  child: Text(_loadingEditId == row.id ? 'Loading…' : 'Edit'),
-                ),
+              TextButton(
+                onPressed: _loadingEditId == row.id
+                    ? null
+                    : () => _openAccountForm(row),
+                child: Text(_loadingEditId == row.id ? 'Loading…' : 'Edit'),
+              ),
             ],
           ),
           const SizedBox(height: 12),
@@ -788,7 +799,7 @@ class _AccountsPageState extends State<AccountsPage> {
                 alignment: Alignment.centerLeft,
                 child: Text(
                   '${_currency.format(row.availableCredit)} available credit',
-                  style: muted(10),
+                  style: muted(12),
                 ),
               ),
             ),
@@ -886,7 +897,7 @@ class _AccountsPageState extends State<AccountsPage> {
       padding: const EdgeInsets.all(11),
       decoration: BoxDecoration(
         color: const Color(0xFFFAFAFC),
-        borderRadius: BorderRadius.circular(11),
+        borderRadius: AppRadii.control,
       ),
       child: Row(
         children: [
@@ -894,7 +905,7 @@ class _AccountsPageState extends State<AccountsPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(data.label, style: muted(9.5)),
+                Text(data.label, style: muted(12)),
                 const SizedBox(height: 2),
                 Text(
                   _currency.format(data.current),
@@ -902,7 +913,7 @@ class _AccountsPageState extends State<AccountsPage> {
                 ),
                 Text(
                   'Previous ${_currency.format(data.previous)}',
-                  style: muted(8.5),
+                  style: muted(12),
                 ),
               ],
             ),
@@ -910,8 +921,8 @@ class _AccountsPageState extends State<AccountsPage> {
           Text(
             '$arrow ${data.difference > 0 ? '+' : ''}${_currency.format(data.difference)}\n${data.percent == null ? 'New' : '${data.percent!.abs().toStringAsFixed(1)}%'}',
             textAlign: TextAlign.right,
-            style: GoogleFonts.inter(
-              fontSize: 8.5,
+            style: GoogleFonts.dmSans(
+              fontSize: 12,
               height: 1.4,
               fontWeight: FontWeight.w700,
               color: tone,
@@ -1030,9 +1041,17 @@ class _AccountEditorState extends State<_AccountEditor> {
         preset?.color ??
         fallbackGroup.color;
     _isDefault = detail?.isDefault ?? widget.account?.isDefault ?? false;
-    _defaultPaymentMethodId =
+    final savedPaymentMethodId =
         detail?.defaultPaymentMethodId ??
         widget.account?.defaultPaymentMethodId;
+    _defaultPaymentMethodId =
+        _fixedPaymentMethodId(_type) ??
+        (_type == 'bank' &&
+                _paymentMethods.any(
+                  (method) => method.id == savedPaymentMethodId,
+                )
+            ? savedPaymentMethodId
+            : null);
     _linkedBankAccountId = detail?.linkedBankAccountId;
   }
 
@@ -1060,7 +1079,8 @@ class _AccountEditorState extends State<_AccountEditor> {
     };
     if (_type != 'credit_card') {
       values['balance'] = double.parse(_balanceController.text.trim());
-      values['default_payment_method_id'] = _defaultPaymentMethodId;
+      values['default_payment_method_id'] =
+          _fixedPaymentMethodId(_type) ?? _defaultPaymentMethodId;
     } else {
       values['balance'] = -double.parse(_balanceController.text.trim()).abs();
       final creditLimit = double.tryParse(_creditLimitController.text.trim());
@@ -1111,7 +1131,7 @@ class _AccountEditorState extends State<_AccountEditor> {
                   height: 4,
                   decoration: BoxDecoration(
                     color: AppColors.line,
-                    borderRadius: BorderRadius.circular(99),
+                    borderRadius: AppRadii.pill,
                   ),
                 ),
               ),
@@ -1126,8 +1146,8 @@ class _AccountEditorState extends State<_AccountEditor> {
                         Text(
                           (_editing ? 'Custom account' : 'New account')
                               .toUpperCase(),
-                          style: GoogleFonts.inter(
-                            fontSize: 9.5,
+                          style: GoogleFonts.dmSans(
+                            fontSize: 12,
                             letterSpacing: 1.1,
                             fontWeight: FontWeight.w800,
                             color: AppColors.primary,
@@ -1143,7 +1163,7 @@ class _AccountEditorState extends State<_AccountEditor> {
                           _editing
                               ? 'Update your account details and balance.'
                               : 'Enter the opening balance you have today.',
-                          style: muted(11.5),
+                          style: muted(12),
                         ),
                       ],
                     ),
@@ -1193,6 +1213,16 @@ class _AccountEditorState extends State<_AccountEditor> {
                           _type = value;
                           _icon = group.icon;
                           _color = group.color;
+                          _defaultPaymentMethodId =
+                              _fixedPaymentMethodId(value) ??
+                              (value == 'bank' &&
+                                      _paymentMethods.any(
+                                        (method) =>
+                                            method.id ==
+                                            _defaultPaymentMethodId,
+                                      )
+                                  ? _defaultPaymentMethodId
+                                  : null);
                         });
                       },
               ),
@@ -1213,29 +1243,31 @@ class _AccountEditorState extends State<_AccountEditor> {
                       ? 'Enter a valid opening balance'
                       : null,
                 ),
-                const SizedBox(height: 18),
-                DropdownButtonFormField<int?>(
-                  initialValue: _defaultPaymentMethodId,
-                  decoration: const InputDecoration(
-                    labelText: 'Default payment method',
-                    hintText: 'Select a payment method',
-                  ),
-                  items: [
-                    const DropdownMenuItem<int?>(
-                      value: null,
-                      child: Text('None'),
+                if (_type == 'bank') ...[
+                  const SizedBox(height: 18),
+                  DropdownButtonFormField<int?>(
+                    initialValue: _defaultPaymentMethodId,
+                    decoration: const InputDecoration(
+                      labelText: 'Default payment method',
+                      hintText: 'Select a payment method',
                     ),
-                    for (final pm in _paymentMethods)
-                      DropdownMenuItem<int?>(
-                        value: pm.id,
-                        child: Text(pm.name),
+                    items: [
+                      const DropdownMenuItem<int?>(
+                        value: null,
+                        child: Text('None'),
                       ),
-                  ],
-                  onChanged: _saving
-                      ? null
-                      : (value) =>
-                            setState(() => _defaultPaymentMethodId = value),
-                ),
+                      for (final pm in _paymentMethods)
+                        DropdownMenuItem<int?>(
+                          value: pm.id,
+                          child: Text(pm.name),
+                        ),
+                    ],
+                    onChanged: _saving
+                        ? null
+                        : (value) =>
+                              setState(() => _defaultPaymentMethodId = value),
+                  ),
+                ],
               ] else ...[
                 TextFormField(
                   controller: _balanceController,
@@ -1361,7 +1393,7 @@ class _AccountEditorState extends State<_AccountEditor> {
                         onTap: _saving
                             ? null
                             : () => setState(() => _color = color),
-                        borderRadius: BorderRadius.circular(99),
+                        borderRadius: AppRadii.pill,
                         child: Container(
                           width: 34,
                           height: 34,
@@ -1399,7 +1431,7 @@ class _AccountEditorState extends State<_AccountEditor> {
                         onTap: _saving
                             ? null
                             : () => setState(() => _icon = icon),
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: AppRadii.control,
                         child: Container(
                           width: 45,
                           height: 42,
@@ -1408,7 +1440,7 @@ class _AccountEditorState extends State<_AccountEditor> {
                             color: _icon == icon
                                 ? AppColors.primarySoft
                                 : Colors.white,
-                            borderRadius: BorderRadius.circular(10),
+                            borderRadius: AppRadii.control,
                             border: Border.all(
                               color: _icon == icon
                                   ? AppColors.primary
@@ -1434,7 +1466,7 @@ class _AccountEditorState extends State<_AccountEditor> {
                 activeThumbColor: AppColors.primary,
                 tileColor: const Color(0xFFFAFAFF),
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: AppRadii.card,
                   side: const BorderSide(color: AppColors.line),
                 ),
                 title: Text(
@@ -1443,7 +1475,7 @@ class _AccountEditorState extends State<_AccountEditor> {
                 ),
                 subtitle: Text(
                   'It will be preselected when you add a transaction.',
-                  style: muted(9.5),
+                  style: muted(12),
                 ),
                 onChanged: _saving
                     ? null
@@ -1455,7 +1487,7 @@ class _AccountEditorState extends State<_AccountEditor> {
                   padding: const EdgeInsets.all(11),
                   decoration: BoxDecoration(
                     color: AppColors.dangerSoft,
-                    borderRadius: BorderRadius.circular(9),
+                    borderRadius: AppRadii.compact,
                   ),
                   child: Text(
                     _error!,

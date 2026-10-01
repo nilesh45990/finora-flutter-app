@@ -28,7 +28,7 @@ class _GoalsPageState extends State<GoalsPage> {
   bool _initialGoalHandled = false;
 
   TextStyle _style(double size, {FontWeight? weight, Color? color}) =>
-      GoogleFonts.inter(
+      GoogleFonts.dmSans(
         fontSize: size,
         fontWeight: weight,
         color: color ?? AppColors.ink,
@@ -193,7 +193,7 @@ class _GoalsPageState extends State<GoalsPage> {
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 19),
       decoration: BoxDecoration(
         color: AppColors.card,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: AppRadii.card,
         border: Border.all(color: AppColors.cardBorder),
         boxShadow: const [
           BoxShadow(
@@ -220,7 +220,7 @@ class _GoalsPageState extends State<GoalsPage> {
       children: [
         Text(
           label,
-          style: _style(10, weight: FontWeight.w600, color: AppColors.muted),
+          style: _style(12, weight: FontWeight.w600, color: AppColors.muted),
         ),
         const SizedBox(height: 5),
         FittedBox(
@@ -240,7 +240,7 @@ class _GoalsPageState extends State<GoalsPage> {
       padding: const EdgeInsets.fromLTRB(15, 15, 15, 16),
       decoration: BoxDecoration(
         color: AppColors.upgradeCardBackground,
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: AppRadii.card,
         border: Border.all(color: AppColors.upgradeCardBorder),
       ),
       child: Column(
@@ -266,7 +266,7 @@ class _GoalsPageState extends State<GoalsPage> {
                 padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
                 decoration: BoxDecoration(
                   color: AppColors.card,
-                  borderRadius: BorderRadius.circular(99),
+                  borderRadius: AppRadii.pill,
                   border: Border.all(color: AppColors.cardBorder),
                 ),
                 child: Row(
@@ -294,7 +294,7 @@ class _GoalsPageState extends State<GoalsPage> {
           const SizedBox(height: 5),
           Text(
             'Start with a plan and make it yours.',
-            style: _style(11, color: AppColors.bodyText),
+            style: _style(12, color: AppColors.bodyText),
           ),
           const SizedBox(height: 13),
           LayoutBuilder(
@@ -330,7 +330,7 @@ class _GoalsPageState extends State<GoalsPage> {
         color: Colors.transparent,
         child: InkWell(
           onTap: () => _openAdd(presetId: preset.id),
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: AppRadii.card,
           child: Ink(
             width: width,
             padding: const EdgeInsets.all(13),
@@ -341,7 +341,7 @@ class _GoalsPageState extends State<GoalsPage> {
                 colors: [color.withValues(alpha: .09), AppColors.card],
                 stops: const [0, .68],
               ),
-              borderRadius: BorderRadius.circular(18),
+              borderRadius: AppRadii.card,
               border: Border.all(color: color.withValues(alpha: .16)),
               boxShadow: const [
                 BoxShadow(
@@ -363,7 +363,7 @@ class _GoalsPageState extends State<GoalsPage> {
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
                         color: AppColors.card.withValues(alpha: .88),
-                        borderRadius: BorderRadius.circular(13),
+                        borderRadius: AppRadii.card,
                         border: Border.all(color: color.withValues(alpha: .12)),
                       ),
                       child: Text(
@@ -467,7 +467,7 @@ class _GoalsPageState extends State<GoalsPage> {
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
               decoration: BoxDecoration(
                 color: AppColors.primarySoft,
-                borderRadius: BorderRadius.circular(99),
+                borderRadius: AppRadii.pill,
               ),
               child: Text(
                 '${_goals.length} goal${_goals.length == 1 ? '' : 's'}',
@@ -497,12 +497,12 @@ class _GoalsPageState extends State<GoalsPage> {
     return Material(
       color: AppColors.card,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: AppRadii.card,
         side: const BorderSide(color: AppColors.cardBorder),
       ),
       child: InkWell(
         onTap: () => _showGoal(goal),
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: AppRadii.card,
         child: Padding(
           padding: const EdgeInsets.all(15),
           child: Column(
@@ -516,7 +516,7 @@ class _GoalsPageState extends State<GoalsPage> {
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
                       color: color.withValues(alpha: .1),
-                      borderRadius: BorderRadius.circular(15),
+                      borderRadius: AppRadii.card,
                     ),
                     child: Text(
                       goal.icon,
@@ -537,7 +537,7 @@ class _GoalsPageState extends State<GoalsPage> {
                         const SizedBox(height: 4),
                         Text(
                           _targetDate(goal.targetDate),
-                          style: _style(11, color: AppColors.muted),
+                          style: _style(12, color: AppColors.muted),
                         ),
                       ],
                     ),
@@ -562,17 +562,17 @@ class _GoalsPageState extends State<GoalsPage> {
                 children: [
                   Text(
                     '${formatCurrency(goal.contributedAmount)} saved',
-                    style: _style(11, weight: FontWeight.w700),
+                    style: _style(12, weight: FontWeight.w700),
                   ),
                   Text(
                     '${goal.progress.toStringAsFixed(0)}%',
-                    style: _style(11, weight: FontWeight.w800, color: color),
+                    style: _style(12, weight: FontWeight.w800, color: color),
                   ),
                 ],
               ),
               const SizedBox(height: 8),
               ClipRRect(
-                borderRadius: BorderRadius.circular(99),
+                borderRadius: AppRadii.pill,
                 child: LinearProgressIndicator(
                   value: goal.progress / 100,
                   minHeight: 8,
@@ -586,11 +586,11 @@ class _GoalsPageState extends State<GoalsPage> {
                 children: [
                   Text(
                     'Target ${formatCurrency(goal.targetAmount)}',
-                    style: _style(10, color: AppColors.muted),
+                    style: _style(12, color: AppColors.muted),
                   ),
                   Text(
                     '${formatCurrency(goal.remaining)} left',
-                    style: _style(10, color: AppColors.muted),
+                    style: _style(12, color: AppColors.muted),
                   ),
                 ],
               ),
@@ -609,7 +609,7 @@ class _GoalsPageState extends State<GoalsPage> {
       backgroundColor: AppColors.pageBackground,
       showDragHandle: true,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        borderRadius: BorderRadius.vertical(top: AppRadii.sheetRadius),
       ),
       builder: (context) => _GoalDetailsSheet(
         goal: goal,
@@ -636,13 +636,10 @@ class _GoalsPageState extends State<GoalsPage> {
     };
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(99),
-      ),
+      decoration: BoxDecoration(color: background, borderRadius: AppRadii.pill),
       child: Text(
         normalized[0] + normalized.substring(1).toLowerCase(),
-        style: _style(9, weight: FontWeight.w800, color: color),
+        style: _style(12, weight: FontWeight.w800, color: color),
       ),
     );
   }
@@ -680,7 +677,7 @@ class _GoalDetailsSheetState extends State<_GoalDetailsSheet> {
   late Future<GoalContributionsResult> _contributions;
 
   TextStyle _style(double size, {FontWeight? weight, Color? color}) =>
-      GoogleFonts.inter(
+      GoogleFonts.dmSans(
         fontSize: size,
         fontWeight: weight,
         color: color ?? AppColors.ink,
@@ -710,7 +707,7 @@ class _GoalDetailsSheetState extends State<_GoalDetailsSheet> {
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   color: color.withValues(alpha: .1),
-                  borderRadius: BorderRadius.circular(17),
+                  borderRadius: AppRadii.card,
                 ),
                 child: Text(goal.icon, style: const TextStyle(fontSize: 25)),
               ),
@@ -725,7 +722,7 @@ class _GoalDetailsSheetState extends State<_GoalDetailsSheet> {
                       goal.targetDate == null
                           ? 'No target date'
                           : 'Target ${DateFormat('d MMM yyyy').format(DateTime.tryParse(goal.targetDate!) ?? DateTime.now())}',
-                      style: _style(11, color: AppColors.muted),
+                      style: _style(12, color: AppColors.muted),
                     ),
                     const SizedBox(height: 8),
                     Wrap(
@@ -783,7 +780,7 @@ class _GoalDetailsSheetState extends State<_GoalDetailsSheet> {
             padding: const EdgeInsets.fromLTRB(18, 18, 18, 20),
             decoration: BoxDecoration(
               color: AppColors.card,
-              borderRadius: BorderRadius.circular(20),
+              borderRadius: AppRadii.card,
               border: Border.all(color: AppColors.cardBorder),
             ),
             child: Column(
@@ -803,7 +800,7 @@ class _GoalDetailsSheetState extends State<_GoalDetailsSheet> {
                 ),
                 const SizedBox(height: 12),
                 ClipRRect(
-                  borderRadius: BorderRadius.circular(99),
+                  borderRadius: AppRadii.pill,
                   child: LinearProgressIndicator(
                     value: goal.progress / 100,
                     minHeight: 9,
@@ -845,9 +842,7 @@ class _GoalDetailsSheetState extends State<_GoalDetailsSheet> {
               backgroundColor: AppColors.primary,
               foregroundColor: Colors.white,
               minimumSize: const Size.fromHeight(52),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-              ),
+              shape: RoundedRectangleBorder(borderRadius: AppRadii.card),
             ),
           ),
           if (goal.notes?.trim().isNotEmpty == true) ...[
@@ -856,7 +851,7 @@ class _GoalDetailsSheetState extends State<_GoalDetailsSheet> {
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
                 color: AppColors.card,
-                borderRadius: BorderRadius.circular(18),
+                borderRadius: AppRadii.card,
                 border: Border.all(color: AppColors.cardBorder),
               ),
               child: Row(
@@ -867,7 +862,7 @@ class _GoalDetailsSheetState extends State<_GoalDetailsSheet> {
                     height: 34,
                     decoration: BoxDecoration(
                       color: AppColors.primarySoft,
-                      borderRadius: BorderRadius.circular(11),
+                      borderRadius: AppRadii.control,
                     ),
                     child: const Icon(
                       Icons.notes_rounded,
@@ -927,7 +922,7 @@ class _GoalDetailsSheetState extends State<_GoalDetailsSheet> {
                 builder: (context, snapshot) => snapshot.hasData
                     ? Text(
                         '${snapshot.data!.total} transaction${snapshot.data!.total == 1 ? '' : 's'}',
-                        style: _style(10, color: AppColors.muted),
+                        style: _style(12, color: AppColors.muted),
                       )
                     : const SizedBox.shrink(),
               ),
@@ -999,12 +994,12 @@ class _GoalDetailsSheetState extends State<_GoalDetailsSheet> {
     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
     decoration: BoxDecoration(
       color: AppColors.statBackground,
-      borderRadius: BorderRadius.circular(99),
+      borderRadius: AppRadii.pill,
       border: Border.all(color: AppColors.line),
     ),
     child: Text(
       text.replaceAll('_', ' '),
-      style: _style(8, weight: FontWeight.w800, color: AppColors.bodyText),
+      style: _style(12, weight: FontWeight.w800, color: AppColors.bodyText),
     ),
   );
 
@@ -1023,7 +1018,7 @@ class _GoalDetailsSheetState extends State<_GoalDetailsSheet> {
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 15),
       decoration: BoxDecoration(
         color: AppColors.card,
-        borderRadius: BorderRadius.circular(15),
+        borderRadius: AppRadii.card,
         border: Border.all(color: AppColors.cardBorder),
       ),
       child: Row(
@@ -1057,7 +1052,7 @@ class _GoalDetailsSheetState extends State<_GoalDetailsSheet> {
                       color: AppColors.muted,
                     ),
                     const SizedBox(width: 5),
-                    Text(dateLabel, style: _style(10, color: AppColors.muted)),
+                    Text(dateLabel, style: _style(12, color: AppColors.muted)),
                     Container(
                       width: 3,
                       height: 3,
@@ -1072,7 +1067,7 @@ class _GoalDetailsSheetState extends State<_GoalDetailsSheet> {
                         item.sourceAccountName,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: _style(10, color: AppColors.muted),
+                        style: _style(12, color: AppColors.muted),
                       ),
                     ),
                   ],
@@ -1101,13 +1096,13 @@ class _GoalDetailsSheetState extends State<_GoalDetailsSheet> {
     padding: const EdgeInsets.all(18),
     decoration: BoxDecoration(
       color: AppColors.card,
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: AppRadii.card,
       border: Border.all(color: AppColors.cardBorder),
     ),
     child: Row(
       children: [
         Expanded(
-          child: Text(message, style: _style(11, color: AppColors.muted)),
+          child: Text(message, style: _style(12, color: AppColors.muted)),
         ),
         if (action != null) TextButton(onPressed: onTap, child: Text(action)),
       ],
@@ -1161,13 +1156,16 @@ class _Message extends StatelessWidget {
           const SizedBox(height: 14),
           Text(
             title,
-            style: GoogleFonts.inter(fontSize: 17, fontWeight: FontWeight.w800),
+            style: GoogleFonts.dmSans(
+              fontSize: 17,
+              fontWeight: FontWeight.w800,
+            ),
           ),
           const SizedBox(height: 7),
           Text(
             message,
             textAlign: TextAlign.center,
-            style: GoogleFonts.inter(fontSize: 12, color: AppColors.muted),
+            style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.muted),
           ),
           const SizedBox(height: 16),
           FilledButton(onPressed: onAction, child: Text(action)),

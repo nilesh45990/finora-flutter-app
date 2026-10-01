@@ -136,7 +136,7 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
           ),
           title: Text(
             'Change Password',
-            style: GoogleFonts.inter(
+            style: GoogleFonts.dmSans(
               fontSize: 18,
               fontWeight: FontWeight.w700,
               color: AppColors.ink,
@@ -165,7 +165,7 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
                           children: [
                             Text(
                               'Change Password',
-                              style: GoogleFonts.inter(
+                              style: GoogleFonts.dmSans(
                                 fontSize: 16,
                                 fontWeight: FontWeight.w700,
                                 color: AppColors.ink,
@@ -174,7 +174,7 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
                             const SizedBox(height: 4),
                             Text(
                               'Enter your current password, then choose a strong new password.',
-                              style: GoogleFonts.inter(
+                              style: GoogleFonts.dmSans(
                                 fontSize: 12,
                                 height: 1.5,
                                 color: AppColors.muted,
@@ -220,8 +220,8 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
                               const SizedBox(height: 6),
                               Text(
                                 'Passwords do not match.',
-                                style: GoogleFonts.inter(
-                                  fontSize: 11,
+                                style: GoogleFonts.dmSans(
+                                  fontSize: 12,
                                   color: AppColors.danger,
                                 ),
                               ),
@@ -264,7 +264,7 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
       textInputAction: textInputAction,
       onChanged: (_) => _onFieldChanged(),
       onSubmitted: onSubmitted,
-      style: GoogleFonts.inter(fontSize: 14, color: AppColors.ink),
+      style: GoogleFonts.dmSans(fontSize: 14, color: AppColors.ink),
       decoration: _decoration(label, hint).copyWith(
         suffixIcon: IconButton(
           tooltip: _showPasswords ? 'Hide password' : 'Show password',
@@ -284,7 +284,7 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
   Widget _showCheckbox() {
     return InkWell(
       onTap: () => setState(() => _showPasswords = !_showPasswords),
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: AppRadii.compact,
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 4),
         child: Row(
@@ -320,8 +320,8 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     borderRadius: const BorderRadius.vertical(
-                      top: Radius.circular(22),
-                      bottom: Radius.circular(26),
+                      top: AppRadii.cardRadius,
+                      bottom: AppRadii.sheetRadius,
                     ),
                     gradient: const LinearGradient(
                       colors: [AppColors.primary, Color(0xFF8B7CF6)],
@@ -345,7 +345,7 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
                       const SizedBox(height: 4),
                       Text(
                         'Use a password that is difficult to guess and unique to ${Branding.productName}.',
-                        style: GoogleFonts.inter(
+                        style: GoogleFonts.dmSans(
                           fontSize: 12,
                           height: 1.5,
                           color: AppColors.muted,
@@ -378,11 +378,11 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: passed ? AppColors.successSoft : AppColors.shellBackground,
-              borderRadius: BorderRadius.circular(7),
+              borderRadius: AppRadii.compact,
             ),
             child: Text(
               passed ? '✓' : '○',
-              style: GoogleFonts.inter(
+              style: GoogleFonts.dmSans(
                 fontSize: 12,
                 fontWeight: FontWeight.w800,
                 color: passed ? AppColors.success : AppColors.muted,
@@ -393,7 +393,7 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
           Expanded(
             child: Text(
               label,
-              style: GoogleFonts.inter(
+              style: GoogleFonts.dmSans(
                 fontSize: 12,
                 color: color,
                 fontWeight: passed ? FontWeight.w600 : FontWeight.w400,
@@ -433,13 +433,11 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
             style: OutlinedButton.styleFrom(
               minimumSize: const Size.fromHeight(54),
               side: const BorderSide(color: AppColors.fieldBorder),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(18),
-              ),
+              shape: RoundedRectangleBorder(borderRadius: AppRadii.card),
             ),
             child: Text(
               'Cancel',
-              style: GoogleFonts.inter(
+              style: GoogleFonts.dmSans(
                 fontSize: 15,
                 fontWeight: FontWeight.w600,
                 color: AppColors.bodyText,
@@ -457,9 +455,7 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
               disabledBackgroundColor: AppColors.primary.withValues(alpha: .4),
               disabledForegroundColor: Colors.white,
               minimumSize: const Size.fromHeight(54),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(18),
-              ),
+              shape: RoundedRectangleBorder(borderRadius: AppRadii.card),
             ),
             child: _saving
                 ? const SizedBox.square(
@@ -471,7 +467,7 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
                   )
                 : Text(
                     'Change Password',
-                    style: GoogleFonts.inter(
+                    style: GoogleFonts.dmSans(
                       fontSize: 15,
                       fontWeight: FontWeight.w700,
                     ),
@@ -487,7 +483,7 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
     padding: const EdgeInsets.all(12),
     decoration: BoxDecoration(
       color: error ? AppColors.dangerSoft : AppColors.successSoft,
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: AppRadii.control,
       border: Border.all(
         color: (error ? AppColors.danger : AppColors.success).withValues(
           alpha: 0.18,
@@ -496,7 +492,7 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
     ),
     child: Text(
       message,
-      style: GoogleFonts.inter(
+      style: GoogleFonts.dmSans(
         fontSize: 12,
         fontWeight: FontWeight.w600,
         color: error ? AppColors.danger : AppColors.success,
@@ -506,7 +502,7 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
 
   Widget _whiteCard(Widget child) => Material(
     color: AppColors.card,
-    borderRadius: BorderRadius.circular(24),
+    borderRadius: AppRadii.card,
     clipBehavior: Clip.antiAlias,
     child: child,
   );
@@ -515,31 +511,35 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
     labelText: label,
     hintText: hint,
     floatingLabelBehavior: FloatingLabelBehavior.always,
-    labelStyle: GoogleFonts.inter(
+    labelStyle: GoogleFonts.dmSans(
       fontSize: 14,
       fontWeight: FontWeight.w600,
       color: AppColors.bodyText,
     ),
-    hintStyle: GoogleFonts.inter(fontSize: 13, color: AppColors.muted),
+    hintStyle: GoogleFonts.dmSans(fontSize: 13, color: AppColors.muted),
     filled: true,
     fillColor: AppColors.fieldBackground,
     contentPadding: const EdgeInsets.all(16),
     enabledBorder: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: AppRadii.card,
       borderSide: const BorderSide(color: AppColors.fieldBorder),
     ),
     focusedBorder: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: AppRadii.card,
       borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
     ),
   );
 }
 
 TextStyle ink(double size, {FontWeight weight = FontWeight.w400}) =>
-    GoogleFonts.inter(fontSize: size, fontWeight: weight, color: AppColors.ink);
+    GoogleFonts.dmSans(
+      fontSize: size,
+      fontWeight: weight,
+      color: AppColors.ink,
+    );
 
 TextStyle muted(double size, {FontWeight weight = FontWeight.w400}) =>
-    GoogleFonts.inter(
+    GoogleFonts.dmSans(
       fontSize: size,
       fontWeight: weight,
       color: AppColors.muted,

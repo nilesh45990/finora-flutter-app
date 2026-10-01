@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 
 import '../services/auth_api.dart';
 import '../services/dashboard_api.dart';
+import '../services/liabilities_api.dart';
 import '../state/period.dart';
 import '../theme/app_colors.dart';
 import '../widgets/app_shell.dart';
@@ -17,6 +18,7 @@ import 'transaction_view_sheet.dart';
 enum _TxnStatus { loading, ready, empty, error }
 
 const int _pageSize = 30;
+const String _liabilityDestinationType = 'LIABILITY';
 
 class TransactionsPage extends StatefulWidget {
   const TransactionsPage({super.key});
@@ -55,6 +57,7 @@ class _TransactionsPageState extends State<TransactionsPage>
   List<CategoryOption> _categories = const [];
   List<AccountOption> _accounts = const [];
   List<GoalOption> _goals = const [];
+  List<Liability> _liabilities = const [];
   DashboardSummary? _summary;
   bool _summaryLoading = true;
   int _summaryLoadGeneration = 0;
@@ -83,11 +86,13 @@ class _TransactionsPageState extends State<TransactionsPage>
       final cats = await fetchCategories();
       final accts = await fetchAccounts();
       final goals = await fetchGoalOptions();
+      final liabilities = await getLiabilities();
       if (!mounted) return;
       setState(() {
         _categories = cats;
         _accounts = accts;
         _goals = goals;
+        _liabilities = liabilities;
       });
     } catch (_) {}
   }
@@ -222,28 +227,28 @@ class _TransactionsPageState extends State<TransactionsPage>
     return showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        shape: RoundedRectangleBorder(borderRadius: AppRadii.card),
         title: Text(
           'Delete transaction?',
-          style: GoogleFonts.inter(fontWeight: FontWeight.w700),
+          style: GoogleFonts.dmSans(fontWeight: FontWeight.w700),
         ),
         content: Text(
           'This will permanently remove this transaction.',
-          style: GoogleFonts.inter(fontSize: 13, color: AppColors.muted),
+          style: GoogleFonts.dmSans(fontSize: 13, color: AppColors.muted),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
             child: Text(
               'Cancel',
-              style: GoogleFonts.inter(color: AppColors.muted),
+              style: GoogleFonts.dmSans(color: AppColors.muted),
             ),
           ),
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(true),
             child: Text(
               'Delete',
-              style: GoogleFonts.inter(
+              style: GoogleFonts.dmSans(
                 color: AppColors.danger,
                 fontWeight: FontWeight.w700,
               ),
@@ -293,7 +298,7 @@ class _TransactionsPageState extends State<TransactionsPage>
   String _categoryName(String id) =>
       _categories
           .where((category) => category.id.toString() == id)
-          .map((category) => category.name)
+          .map((category) => category.displayName)
           .firstOrNull ??
       'Category';
 
@@ -310,6 +315,13 @@ class _TransactionsPageState extends State<TransactionsPage>
           .map((goal) => goal.name)
           .firstOrNull ??
       'Goal';
+
+  String _liabilityName(String id) =>
+      _liabilities
+          .where((liability) => liability.id.toString() == id)
+          .map((liability) => liability.name)
+          .firstOrNull ??
+      'Debt';
 
   void _setTypeFilter(String type) {
     if (_activeType == type) return;
@@ -338,17 +350,20 @@ class _TransactionsPageState extends State<TransactionsPage>
       backgroundColor: AppColors.card,
       useSafeArea: true,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        borderRadius: BorderRadius.vertical(top: AppRadii.sheetRadius),
       ),
       builder: (sheetContext) => StatefulBuilder(
         builder: (context, setSheetState) {
           final isTransfer = draftType == 'transfer';
           final availableCategories = draftType == 'all'
-              ? _categories
+              ? _categories.where((category) => category.isSelectable).toList()
               : isTransfer
               ? <CategoryOption>[]
               : _categories
-                    .where((category) => category.type == draftType)
+                    .where(
+                      (category) =>
+                          category.type == draftType && category.isSelectable,
+                    )
                     .toList();
 
           void resetDraft() {
@@ -380,7 +395,7 @@ class _TransactionsPageState extends State<TransactionsPage>
                       height: 4,
                       decoration: BoxDecoration(
                         color: AppColors.fieldBorder,
-                        borderRadius: BorderRadius.circular(999),
+                        borderRadius: AppRadii.pill,
                       ),
                     ),
                   ),
@@ -391,7 +406,7 @@ class _TransactionsPageState extends State<TransactionsPage>
                         onPressed: resetDraft,
                         child: Text(
                           'Reset',
-                          style: GoogleFonts.inter(
+                          style: GoogleFonts.dmSans(
                             fontSize: 13,
                             color: AppColors.primary,
                             fontWeight: FontWeight.w600,
@@ -402,7 +417,7 @@ class _TransactionsPageState extends State<TransactionsPage>
                         child: Text(
                           'Filters',
                           textAlign: TextAlign.center,
-                          style: GoogleFonts.inter(
+                          style: GoogleFonts.dmSans(
                             fontSize: 17,
                             fontWeight: FontWeight.w700,
                             color: AppColors.ink,
@@ -449,7 +464,7 @@ class _TransactionsPageState extends State<TransactionsPage>
                                 ? AppColors.primary
                                 : AppColors.fieldBorder,
                           ),
-                          labelStyle: GoogleFonts.inter(
+                          labelStyle: GoogleFonts.dmSans(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
                             color: draftType == option.$1
@@ -476,7 +491,7 @@ class _TransactionsPageState extends State<TransactionsPage>
                           (category) => DropdownMenuItem(
                             value: category.id.toString(),
                             child: AppDropdownOption(
-                              label: category.name,
+                              label: category.displayName,
                               fallbackIcon: categoryIcon(category.icon),
                             ),
                           ),
@@ -556,6 +571,10 @@ class _TransactionsPageState extends State<TransactionsPage>
                           child: Text('Account'),
                         ),
                         DropdownMenuItem(value: 'GOAL', child: Text('Goal')),
+                        DropdownMenuItem(
+                          value: _liabilityDestinationType,
+                          child: Text('Debt'),
+                        ),
                       ],
                       onChanged: (value) {
                         setSheetState(() {
@@ -569,7 +588,9 @@ class _TransactionsPageState extends State<TransactionsPage>
                       Text(
                         draftDestinationType == 'ACCOUNT'
                             ? 'Destination account'
-                            : 'Destination goal',
+                            : draftDestinationType == 'GOAL'
+                            ? 'Destination goal'
+                            : 'Destination debt',
                         style: _filterSectionLabelStyle(),
                       ),
                       const SizedBox(height: 8),
@@ -577,17 +598,23 @@ class _TransactionsPageState extends State<TransactionsPage>
                         value: draftDestination,
                         hint: draftDestinationType == 'ACCOUNT'
                             ? 'All destination accounts'
-                            : 'All destination goals',
+                            : draftDestinationType == 'GOAL'
+                            ? 'All destination goals'
+                            : 'All debts',
                         icon: draftDestinationType == 'ACCOUNT'
                             ? Icons.account_balance_outlined
-                            : Icons.track_changes_outlined,
+                            : draftDestinationType == 'GOAL'
+                            ? Icons.track_changes_outlined
+                            : Icons.receipt_long_outlined,
                         items: [
                           DropdownMenuItem(
                             value: '',
                             child: Text(
                               draftDestinationType == 'ACCOUNT'
                                   ? 'All destination accounts'
-                                  : 'All destination goals',
+                                  : draftDestinationType == 'GOAL'
+                                  ? 'All destination goals'
+                                  : 'All debts',
                             ),
                           ),
                           if (draftDestinationType == 'ACCOUNT')
@@ -602,13 +629,23 @@ class _TransactionsPageState extends State<TransactionsPage>
                                 ),
                               ),
                             )
-                          else
+                          else if (draftDestinationType == 'GOAL')
                             ..._goals.map(
                               (goal) => DropdownMenuItem(
                                 value: goal.id.toString(),
                                 child: AppDropdownOption(
                                   label: goal.name,
                                   fallbackIcon: Icons.flag_outlined,
+                                ),
+                              ),
+                            )
+                          else
+                            ..._liabilities.map(
+                              (liability) => DropdownMenuItem(
+                                value: liability.id.toString(),
+                                child: AppDropdownOption(
+                                  label: liability.name,
+                                  fallbackIcon: Icons.receipt_long_outlined,
                                 ),
                               ),
                             ),
@@ -631,12 +668,12 @@ class _TransactionsPageState extends State<TransactionsPage>
                               color: AppColors.fieldBorder,
                             ),
                             shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14),
+                              borderRadius: AppRadii.card,
                             ),
                           ),
                           child: Text(
                             'Cancel',
-                            style: GoogleFonts.inter(
+                            style: GoogleFonts.dmSans(
                               fontWeight: FontWeight.w600,
                               color: AppColors.fieldLabel,
                             ),
@@ -652,12 +689,12 @@ class _TransactionsPageState extends State<TransactionsPage>
                             minimumSize: const Size.fromHeight(48),
                             backgroundColor: AppColors.primary,
                             shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14),
+                              borderRadius: AppRadii.card,
                             ),
                           ),
                           child: Text(
                             'Apply filters',
-                            style: GoogleFonts.inter(
+                            style: GoogleFonts.dmSans(
                               fontWeight: FontWeight.w700,
                             ),
                           ),
@@ -685,7 +722,7 @@ class _TransactionsPageState extends State<TransactionsPage>
     _load(reset: true);
   }
 
-  TextStyle _filterSectionLabelStyle() => GoogleFonts.inter(
+  TextStyle _filterSectionLabelStyle() => GoogleFonts.dmSans(
     fontSize: 12,
     fontWeight: FontWeight.w700,
     color: AppColors.fieldLabel,
@@ -758,7 +795,7 @@ class _TransactionsPageState extends State<TransactionsPage>
     final isEmpty = _status == _TxnStatus.empty && _txns.isEmpty;
     // Keep enough tolerance for text-metric rounding without leaving a visible
     // dead zone between the quick filters and the first result group.
-    final filterHeight = _advancedFilterCount > 0 ? 154.0 : 108.0;
+    final filterHeight = _advancedFilterCount > 0 ? 140.0 : 100.0;
 
     return RefreshIndicator(
       onRefresh: _refresh,
@@ -838,8 +875,8 @@ class _TransactionsPageState extends State<TransactionsPage>
           decoration: BoxDecoration(
             color: AppColors.card,
             borderRadius: BorderRadius.vertical(
-              top: startsDay ? const Radius.circular(18) : Radius.zero,
-              bottom: endsDay ? const Radius.circular(18) : Radius.zero,
+              top: startsDay ? AppRadii.cardRadius : Radius.zero,
+              bottom: endsDay ? AppRadii.cardRadius : Radius.zero,
             ),
             border: Border(
               left: const BorderSide(color: AppColors.cardBorder),
@@ -861,15 +898,23 @@ class _TransactionsPageState extends State<TransactionsPage>
               margin: const EdgeInsets.only(bottom: 1),
               decoration: BoxDecoration(
                 color: AppColors.danger,
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: AppRadii.card,
               ),
               child: const Icon(Icons.delete_outline, color: Colors.white),
             ),
             confirmDismiss: (_) => _confirmDelete(txn),
             onDismissed: (_) => _doDelete(txn),
-            child: GestureDetector(
-              onTap: () => _viewTxn(txn),
-              child: _txnRow(txn, showDivider: !startsDay),
+            child: Semantics(
+              button: true,
+              label:
+                  'View transaction ${txn.title}${txn.isRecurring ? ', recurring transaction' : ''}',
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  onTap: () => _viewTxn(txn),
+                  child: _txnRow(txn, showDivider: !startsDay),
+                ),
+              ),
             ),
           ),
         ),
@@ -914,7 +959,7 @@ class _TransactionsPageState extends State<TransactionsPage>
         header: true,
         child: Text(
           label,
-          style: GoogleFonts.inter(
+          style: GoogleFonts.dmSans(
             fontSize: 12,
             fontWeight: FontWeight.w700,
             color: AppColors.fieldLabel,
@@ -978,7 +1023,7 @@ class _TransactionsPageState extends State<TransactionsPage>
             },
             onFilterPressed: _showFilters,
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
@@ -1041,8 +1086,12 @@ class _TransactionsPageState extends State<TransactionsPage>
                   if (_destinationTypeFilter.isNotEmpty)
                     _ActiveFilterChip(
                       label: _destinationFilter.isEmpty
-                          ? 'To ${_destinationTypeFilter.toLowerCase()}'
-                          : 'To ${_destinationTypeFilter == 'GOAL' ? _goalName(_destinationFilter) : _accountName(_destinationFilter)}',
+                          ? 'To ${_destinationTypeFilter == _liabilityDestinationType ? 'debt' : _destinationTypeFilter.toLowerCase()}'
+                          : 'To ${_destinationTypeFilter == 'GOAL'
+                                ? _goalName(_destinationFilter)
+                                : _destinationTypeFilter == _liabilityDestinationType
+                                ? _liabilityName(_destinationFilter)
+                                : _accountName(_destinationFilter)}',
                       onDeleted: () {
                         setState(() {
                           _destinationTypeFilter = '';
@@ -1055,7 +1104,7 @@ class _TransactionsPageState extends State<TransactionsPage>
                     onPressed: _clearFilters,
                     child: Text(
                       'Clear all',
-                      style: GoogleFonts.inter(
+                      style: GoogleFonts.dmSans(
                         fontSize: 12,
                         color: AppColors.muted,
                       ),
@@ -1090,16 +1139,16 @@ class _TransactionsPageState extends State<TransactionsPage>
           vertical: 12,
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: AppRadii.card,
           borderSide: const BorderSide(color: AppColors.fieldBorder),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: AppRadii.card,
           borderSide: const BorderSide(color: AppColors.primary),
         ),
       ),
       hint: Text(hint),
-      style: GoogleFonts.inter(fontSize: 13, color: AppColors.ink),
+      style: GoogleFonts.dmSans(fontSize: 13, color: AppColors.ink),
       items: items,
       onChanged: onChanged,
     );
@@ -1158,7 +1207,7 @@ class _TransactionsPageState extends State<TransactionsPage>
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: toneSoft(tone),
-              borderRadius: BorderRadius.circular(13),
+              borderRadius: AppRadii.card,
             ),
             child: Icon(icon, size: 20, color: toneColor(tone)),
           ),
@@ -1171,21 +1220,41 @@ class _TransactionsPageState extends State<TransactionsPage>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Expanded(
-                      child: Text(
-                        txn.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: GoogleFonts.inter(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.ink,
-                        ),
+                      child: Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              txn.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.dmSans(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.ink,
+                              ),
+                            ),
+                          ),
+                          if (txn.isRecurring) ...[
+                            const SizedBox(width: 5),
+                            Tooltip(
+                              message: 'Recurring transaction',
+                              child: Semantics(
+                                label: 'Recurring transaction',
+                                child: const Icon(
+                                  Icons.repeat_rounded,
+                                  size: 15,
+                                  color: AppColors.primary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
                     ),
                     const SizedBox(width: 10),
                     Text(
                       '$prefix${formatCurrency(txn.amount)}',
-                      style: GoogleFonts.inter(
+                      style: GoogleFonts.dmSans(
                         fontWeight: FontWeight.w700,
                         color: toneColor(tone),
                       ),
@@ -1203,8 +1272,8 @@ class _TransactionsPageState extends State<TransactionsPage>
                           contextLabel,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: GoogleFonts.inter(
-                            fontSize: 11,
+                          style: GoogleFonts.dmSans(
+                            fontSize: 12,
                             fontWeight: FontWeight.w500,
                             color: AppColors.bodyText,
                           ),
@@ -1304,7 +1373,7 @@ class _MoneySummary extends StatelessWidget {
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: AppColors.card,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: AppRadii.card,
         border: Border.all(color: AppColors.cardBorder),
       ),
       child: Column(
@@ -1317,13 +1386,13 @@ class _MoneySummary extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Available balance', style: muted(11)),
+                    Text('Available balance', style: muted(12)),
                     const SizedBox(height: 4),
                     Text(
                       availableBalance,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.inter(
+                      style: GoogleFonts.dmSans(
                         fontSize: 22,
                         fontWeight: FontWeight.w800,
                         letterSpacing: -0.5,
@@ -1335,12 +1404,12 @@ class _MoneySummary extends StatelessWidget {
               ),
               Padding(
                 padding: const EdgeInsets.only(bottom: 2),
-                child: Text('$transactionCount transactions', style: muted(10)),
+                child: Text('$transactionCount transactions', style: muted(12)),
               ),
             ],
           ),
           const SizedBox(height: 5),
-          Text('Bank, cash and wallet balance at period end', style: muted(10)),
+          Text('Bank, cash and wallet balance at period end', style: muted(12)),
           const SizedBox(height: 11),
           Row(
             children: [
@@ -1372,7 +1441,7 @@ class _MoneySummary extends StatelessWidget {
           const SizedBox(height: 10),
           Text(
             'Money left accounts excludes transfers between your own accounts. Everyday spending includes purchases made on credit.',
-            style: muted(9),
+            style: muted(12),
           ),
         ],
       ),
@@ -1411,7 +1480,7 @@ class _SummaryMetric extends StatelessWidget {
                 ),
                 const SizedBox(width: 5),
               ],
-              Flexible(child: Text(label, style: muted(10), maxLines: 1)),
+              Flexible(child: Text(label, style: muted(12), maxLines: 1)),
             ],
           ),
           const SizedBox(height: 3),
@@ -1419,7 +1488,7 @@ class _SummaryMetric extends StatelessWidget {
             value,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: GoogleFonts.inter(
+            style: GoogleFonts.dmSans(
               fontSize: 13,
               fontWeight: FontWeight.w700,
               color: AppColors.ink,
@@ -1467,7 +1536,7 @@ class _QuickFilterChip extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
           child: Text(
             label,
-            style: GoogleFonts.inter(
+            style: GoogleFonts.dmSans(
               fontSize: 12,
               fontWeight: FontWeight.w600,
               color: selected ? AppColors.primaryStrong : AppColors.fieldLabel,
@@ -1497,8 +1566,8 @@ class _ActiveFilterChip extends StatelessWidget {
         visualDensity: VisualDensity.compact,
         backgroundColor: AppColors.primarySoft,
         side: BorderSide.none,
-        labelStyle: GoogleFonts.inter(
-          fontSize: 11,
+        labelStyle: GoogleFonts.dmSans(
+          fontSize: 12,
           fontWeight: FontWeight.w600,
           color: AppColors.primaryStrong,
         ),

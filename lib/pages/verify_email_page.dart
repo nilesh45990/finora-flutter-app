@@ -19,11 +19,7 @@ class VerifyEmailPage extends StatefulWidget {
   final String email;
   final String token;
 
-  const VerifyEmailPage({
-    super.key,
-    required this.email,
-    this.token = '',
-  });
+  const VerifyEmailPage({super.key, required this.email, this.token = ''});
 
   @override
   State<VerifyEmailPage> createState() => _VerifyEmailPageState();
@@ -103,17 +99,13 @@ class _VerifyEmailPageState extends State<VerifyEmailPage> {
         _status = VerificationStatus.failed;
         if (e.code == 'VERIFICATION_TOKEN_EXPIRED') {
           _issue = VerificationIssue.expired;
-          _message =
-              'This verification link has expired. Request a fresh link below to finish setting up your account.';
+          _message = 'This verification link has expired. Request a fresh link below to finish setting up your account.';
         } else if (e.code == 'INVALID_VERIFICATION_TOKEN') {
           _issue = VerificationIssue.invalidOrUsed;
-          _message =
-              'This verification link is no longer valid. It may have already been used to verify your account.';
+          _message = 'This verification link is no longer valid. It may have already been used to verify your account.';
         } else {
           _issue = VerificationIssue.other;
-          _message = e.message.isNotEmpty
-              ? e.message
-              : 'We could not verify this link. Please request a fresh one and try again.';
+          _message = e.message.isNotEmpty ? e.message : 'We could not verify this link. Please request a fresh one and try again.';
         }
       });
     } catch (_) {
@@ -121,8 +113,7 @@ class _VerifyEmailPageState extends State<VerifyEmailPage> {
       setState(() {
         _status = VerificationStatus.failed;
         _issue = VerificationIssue.other;
-        _message =
-            'We could not verify this link. Please request a fresh one and try again.';
+        _message = 'We could not verify this link. Please request a fresh one and try again.';
       });
     }
   }
@@ -133,7 +124,8 @@ class _VerifyEmailPageState extends State<VerifyEmailPage> {
       setState(() {
         _status = VerificationStatus.failed;
         _issue = VerificationIssue.other;
-        _message = 'Enter your email address to receive a new verification link.';
+        _message =
+            'Enter your email address to receive a new verification link.';
       });
       return;
     }
@@ -146,8 +138,7 @@ class _VerifyEmailPageState extends State<VerifyEmailPage> {
       setState(() {
         _status = VerificationStatus.waiting;
         _issue = null;
-        _message =
-            'A fresh verification link is on its way. It will expire in 1 hour.';
+        _message = 'A fresh verification link is on its way. It will expire in 1 hour.';
       });
       _startCooldown(60);
     } on ApiException catch (e) {
@@ -216,7 +207,11 @@ class _VerifyEmailPageState extends State<VerifyEmailPage> {
                     padding: EdgeInsets.all(isWide ? 56 : 28),
                     decoration: BoxDecoration(
                       color: AppColors.card,
-                      borderRadius: BorderRadius.circular(isWide ? 32 : 24),
+                      borderRadius: BorderRadius.circular(
+                        isWide
+                            ? AppRadii.pagePanelWideValue
+                            : AppRadii.pagePanelValue,
+                      ),
                       border: Border.all(color: AppColors.cardBorder),
                       boxShadow: const [
                         BoxShadow(
@@ -239,7 +234,8 @@ class _VerifyEmailPageState extends State<VerifyEmailPage> {
 
   Widget _buildContent(bool isWide) {
     final heading = _getHeading();
-    final hasLinkIssue = _issue == VerificationIssue.invalidOrUsed ||
+    final hasLinkIssue =
+        _issue == VerificationIssue.invalidOrUsed ||
         _issue == VerificationIssue.expired;
 
     return Column(
@@ -250,8 +246,8 @@ class _VerifyEmailPageState extends State<VerifyEmailPage> {
         const SizedBox(height: 25),
         Text(
           'SECURE ACCOUNT VERIFICATION',
-          style: GoogleFonts.inter(
-            fontSize: 11,
+          style: GoogleFonts.dmSans(
+            fontSize: 12,
             fontWeight: FontWeight.w800,
             letterSpacing: 1.8,
             color: AppColors.loginPurpleDark,
@@ -262,7 +258,7 @@ class _VerifyEmailPageState extends State<VerifyEmailPage> {
         const SizedBox(height: 16),
         Text(
           _message,
-          style: GoogleFonts.inter(
+          style: GoogleFonts.dmSans(
             fontSize: 15,
             height: 1.7,
             color: _status == VerificationStatus.failed
@@ -273,10 +269,7 @@ class _VerifyEmailPageState extends State<VerifyEmailPage> {
                 : FontWeight.normal,
           ),
         ),
-        if (hasLinkIssue) ...[
-          const SizedBox(height: 24),
-          _buildIssueCard(),
-        ],
+        if (hasLinkIssue) ...[const SizedBox(height: 24), _buildIssueCard()],
         const SizedBox(height: 32),
         if (_status == VerificationStatus.verifying)
           _buildVerifyingIndicator()
@@ -293,16 +286,20 @@ class _VerifyEmailPageState extends State<VerifyEmailPage> {
               children: [
                 Text(
                   'Already verified? ',
-                  style: GoogleFonts.inter(
+                  style: GoogleFonts.dmSans(
                     fontSize: 13,
                     color: AppColors.loginMuted,
                   ),
                 ),
-                GestureDetector(
-                  onTap: _goLogin,
+                TextButton(
+                  onPressed: _goLogin,
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(48, 48),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
                   child: Text(
                     'Return to login',
-                    style: GoogleFonts.inter(
+                    style: GoogleFonts.dmSans(
                       fontSize: 13,
                       fontWeight: FontWeight.w800,
                       color: AppColors.loginPurpleDark,
@@ -335,7 +332,7 @@ class _VerifyEmailPageState extends State<VerifyEmailPage> {
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: AppColors.loginPurpleSoft,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: AppRadii.card,
         border: Border.all(color: AppColors.loginPurpleBorder),
       ),
       child: Column(
@@ -343,7 +340,7 @@ class _VerifyEmailPageState extends State<VerifyEmailPage> {
         children: [
           Text(
             isInvalid ? 'You may already be verified' : 'Links last for 1 hour',
-            style: GoogleFonts.inter(
+            style: GoogleFonts.dmSans(
               fontSize: 14,
               fontWeight: FontWeight.w800,
               color: AppColors.recoveryTitle,
@@ -354,7 +351,7 @@ class _VerifyEmailPageState extends State<VerifyEmailPage> {
             isInvalid
                 ? 'Try logging in first. If your account still needs verification, request a new email below.'
                 : 'Enter your email below and we’ll send a new secure, one-time link.',
-            style: GoogleFonts.inter(
+            style: GoogleFonts.dmSans(
               fontSize: 13,
               height: 1.5,
               color: AppColors.recoveryBody,
@@ -370,7 +367,7 @@ class _VerifyEmailPageState extends State<VerifyEmailPage> {
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: AppColors.pageBackground,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: AppRadii.card,
         border: Border.all(color: AppColors.cardBorder),
       ),
       child: Row(
@@ -390,7 +387,7 @@ class _VerifyEmailPageState extends State<VerifyEmailPage> {
               children: [
                 Text(
                   'Verifying your secure link',
-                  style: GoogleFonts.inter(
+                  style: GoogleFonts.dmSans(
                     fontSize: 14,
                     fontWeight: FontWeight.w700,
                     color: AppColors.ink,
@@ -398,7 +395,7 @@ class _VerifyEmailPageState extends State<VerifyEmailPage> {
                 ),
                 Text(
                   'This usually takes only a moment.',
-                  style: GoogleFonts.inter(
+                  style: GoogleFonts.dmSans(
                     fontSize: 12,
                     color: AppColors.muted,
                   ),
@@ -433,17 +430,15 @@ class _VerifyEmailPageState extends State<VerifyEmailPage> {
         const SizedBox(height: 16),
         Text(
           'Your account is ready whenever you are.',
-          style: GoogleFonts.inter(
-            fontSize: 14,
-            color: AppColors.loginMuted,
-          ),
+          style: GoogleFonts.dmSans(fontSize: 14, color: AppColors.loginMuted),
         ),
       ],
     );
   }
 
   Widget _buildForm() {
-    final hasLinkIssue = _issue == VerificationIssue.invalidOrUsed ||
+    final hasLinkIssue =
+        _issue == VerificationIssue.invalidOrUsed ||
         _issue == VerificationIssue.expired;
 
     return Column(
@@ -451,8 +446,8 @@ class _VerifyEmailPageState extends State<VerifyEmailPage> {
       children: [
         Text(
           'EMAIL ADDRESS',
-          style: GoogleFonts.inter(
-            fontSize: 11,
+          style: GoogleFonts.dmSans(
+            fontSize: 12,
             fontWeight: FontWeight.w800,
             letterSpacing: 0.8,
             color: AppColors.fieldLabel,
@@ -464,9 +459,7 @@ class _VerifyEmailPageState extends State<VerifyEmailPage> {
           controller: TextEditingController(text: _email)
             ..selection = TextSelection.collapsed(offset: _email.length),
           keyboardType: TextInputType.emailAddress,
-          decoration: const InputDecoration(
-            hintText: 'you@company.com',
-          ),
+          decoration: const InputDecoration(hintText: 'you@company.com'),
           enabled: !_isResending,
         ),
         const SizedBox(height: 24),
@@ -512,8 +505,8 @@ class _VerifyEmailPageState extends State<VerifyEmailPage> {
               _isResending
                   ? 'Sending a new link…'
                   : _cooldown > 0
-                      ? 'Resend available in ${_cooldown}s'
-                      : 'Resend verification email',
+                  ? 'Resend available in ${_cooldown}s'
+                  : 'Resend verification email',
             ),
           ),
         ),
@@ -546,10 +539,7 @@ class _StatusIcon extends StatelessWidget {
         width: 54,
         height: 54,
         alignment: Alignment.center,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(17),
-          color: bgColor,
-        ),
+        decoration: BoxDecoration(borderRadius: AppRadii.card, color: bgColor),
         child: const SizedBox(
           width: 24,
           height: 24,
@@ -565,15 +555,8 @@ class _StatusIcon extends StatelessWidget {
       width: 54,
       height: 54,
       alignment: Alignment.center,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(17),
-        color: bgColor,
-      ),
-      child: Icon(
-        icon,
-        size: 24,
-        color: iconColor,
-      ),
+      decoration: BoxDecoration(borderRadius: AppRadii.card, color: bgColor),
+      child: Icon(icon, size: 24, color: iconColor),
     );
   }
 }

@@ -1,5 +1,7 @@
 import '../constants/api.dart';
 import '../state/period.dart';
+import '../utils/coercion.dart';
+import '../utils/number_parsers.dart';
 import 'auth_api.dart';
 
 const List<String> accountTypes = [
@@ -9,25 +11,6 @@ const List<String> accountTypes = [
   'credit_card',
   'investment',
 ];
-
-double _number(dynamic value) {
-  if (value is num) return value.toDouble();
-  return double.tryParse('${value ?? ''}'.trim()) ?? 0;
-}
-
-bool? _optionalBool(dynamic value) {
-  if (value is bool) return value;
-  if (value is num) return value != 0;
-  final normalized = value?.toString().trim().toLowerCase();
-  if (normalized == 'true' || normalized == '1') return true;
-  if (normalized == 'false' || normalized == '0') return false;
-  return null;
-}
-
-int? _optionalInt(dynamic value) {
-  if (value is num) return value.toInt();
-  return int.tryParse('${value ?? ''}'.trim());
-}
 
 class AccountPeriodRange {
   final String from;
@@ -57,12 +40,6 @@ class AccountSummaryRow {
   final String id;
   final String name;
   final String type;
-  final bool? isSystem;
-  final bool? isGlobal;
-  final bool? isManual;
-  final bool? editable;
-  final String? sourceType;
-  final String? source;
   final String? colorCode;
   final String? icon;
   final bool isDefault;
@@ -93,12 +70,6 @@ class AccountSummaryRow {
     required this.id,
     required this.name,
     required this.type,
-    this.isSystem,
-    this.isGlobal,
-    this.isManual,
-    this.editable,
-    this.sourceType,
-    this.source,
     this.colorCode,
     this.icon,
     required this.isDefault,
@@ -129,74 +100,49 @@ class AccountSummaryRow {
   factory AccountSummaryRow.fromJson(Map<String, dynamic> json) {
     String direction(dynamic value) =>
         value == 'up' || value == 'down' ? value.toString() : 'flat';
-    double? percent(dynamic value) => value == null ? null : _number(value);
+    double? percent(dynamic value) => value == null ? null : parseDouble(value);
 
     return AccountSummaryRow(
       id: '${json['id'] ?? ''}',
       name: json['name']?.toString() ?? '',
       type: json['type']?.toString() ?? '',
-      isSystem: _optionalBool(json['is_system']),
-      isGlobal: _optionalBool(json['is_global']),
-      isManual: _optionalBool(json['is_manual']),
-      editable: _optionalBool(json['editable']),
-      sourceType: json['source_type']?.toString(),
-      source: json['source']?.toString(),
       colorCode: json['color_code']?.toString(),
       icon: json['icon']?.toString(),
       isDefault: json['is_default'] == true || json['is_default'] == 1,
       defaultPaymentMethodId: json['default_payment_method_id']?.toInt(),
       creditLimit: json['credit_limit'] == null
           ? null
-          : _number(json['credit_limit']),
+          : parseDouble(json['credit_limit']),
       lastStatementBalance: json['last_statement_balance'] == null
           ? null
-          : _number(json['last_statement_balance']),
-      dueDay: _optionalInt(json['due_day']),
+          : parseDouble(json['last_statement_balance']),
+      dueDay: parseOptionalInt(json['due_day']),
       linkedBankAccountId: json['linked_bank_account_id']?.toInt(),
       availableCredit: json['available_credit'] == null
           ? null
-          : _number(json['available_credit']),
-      currentBalance: _number(json['current_period_balance']),
-      currentIncome: _number(json['current_period_income']),
-      currentExpense: _number(json['current_period_expense']),
-      previousBalance: _number(json['previous_period_balance']),
-      previousIncome: _number(json['previous_period_income']),
-      previousExpense: _number(json['previous_period_expense']),
-      balanceDifference: _number(json['balance_difference']),
+          : parseDouble(json['available_credit']),
+      currentBalance: parseDouble(json['current_period_balance']),
+      currentIncome: parseDouble(json['current_period_income']),
+      currentExpense: parseDouble(json['current_period_expense']),
+      previousBalance: parseDouble(json['previous_period_balance']),
+      previousIncome: parseDouble(json['previous_period_income']),
+      previousExpense: parseDouble(json['previous_period_expense']),
+      balanceDifference: parseDouble(json['balance_difference']),
       balanceChangePercent: percent(json['balance_change_percent']),
       balanceDirection: direction(json['balance_change_direction']),
-      incomeDifference: _number(json['income_difference']),
+      incomeDifference: parseDouble(json['income_difference']),
       incomeChangePercent: percent(json['income_change_percent']),
       incomeDirection: direction(json['income_change_direction']),
-      expenseDifference: _number(json['expense_difference']),
+      expenseDifference: parseDouble(json['expense_difference']),
       expenseChangePercent: percent(json['expense_change_percent']),
       expenseDirection: direction(json['expense_change_direction']),
       updatedAtHumanized: json['updated_at_humanized']?.toString() ?? '',
     );
   }
 
-  bool get isVisible {
-    if (type == 'cash') return true;
-    if (isSystem == true || isGlobal == true) return false;
-    final normalized = (sourceType ?? source ?? '').trim().toLowerCase();
-    if (const ['system', 'global'].contains(normalized)) return false;
-    if (isSystem == false || isGlobal == false) return true;
-    if (editable != null) return editable!;
-    if (isManual != null) return isManual!;
-    return normalized.isEmpty ||
-        const ['manual', 'user', 'custom'].contains(normalized);
-  }
+  bool get isVisible => true;
 
-  bool get canEdit {
-    if (isSystem == true || isGlobal == true) return false;
-    final normalized = (sourceType ?? source ?? '').trim().toLowerCase();
-    if (const ['system', 'global'].contains(normalized)) return false;
-    if (!isVisible) return false;
-    if (editable != null) return editable!;
-    if (isManual != null) return isManual!;
-    return normalized.isEmpty ||
-        const ['manual', 'user', 'custom'].contains(normalized);
-  }
+  bool get canEdit => true;
 }
 
 class AccountsSummary {
@@ -243,29 +189,22 @@ class AccountDetail {
     id: '${json['id'] ?? json['source_account_id'] ?? ''}',
     name: (json['name'] ?? json['account_name'] ?? '').toString().trim(),
     type: (json['type'] ?? json['account_type'] ?? 'bank').toString(),
-    balance: json['balance'] == null ? null : _number(json['balance']),
+    balance: json['balance'] == null ? null : parseDouble(json['balance']),
     colorCode: json['color_code']?.toString(),
     icon: json['icon']?.toString(),
     isDefault: json['is_default'] == true || json['is_default'] == 1,
     defaultPaymentMethodId: json['default_payment_method_id']?.toInt(),
     creditLimit: json['credit_limit'] == null
         ? null
-        : _number(json['credit_limit']),
+        : parseDouble(json['credit_limit']),
     lastStatementBalance: json['last_statement_balance'] == null
         ? null
-        : _number(json['last_statement_balance']),
-    statementBillingDay: _optionalInt(json['statement_billing_day']),
-    dueDay: _optionalInt(json['due_day']),
-    manualPayment: _optionalBool(json['manual_payment']),
+        : parseDouble(json['last_statement_balance']),
+    statementBillingDay: parseOptionalInt(json['statement_billing_day']),
+    dueDay: parseOptionalInt(json['due_day']),
+    manualPayment: parseOptionalBool(json['manual_payment']),
     linkedBankAccountId: json['linked_bank_account_id']?.toInt(),
   );
-}
-
-Map<String, dynamic>? _record(dynamic payload) {
-  final raw = payload is Map<String, dynamic> && payload['data'] != null
-      ? payload['data']
-      : payload;
-  return raw is Map<String, dynamic> ? raw : null;
 }
 
 Future<AccountsSummary> fetchAccountsSummary(PeriodSelection period) async {
@@ -304,7 +243,7 @@ Future<AccountsSummary> fetchAccountsSummary(PeriodSelection period) async {
 }
 
 Future<AccountDetail> fetchAccount(String id) async {
-  final record = _record(
+  final record = coerceRecord(
     await apiGet('${ApiConfig.apiBase}/api/v1/accounts/$id'),
   );
   if (record == null) throw const ApiException('Account not found', 404);
@@ -312,7 +251,7 @@ Future<AccountDetail> fetchAccount(String id) async {
 }
 
 Future<AccountDetail> createAccount(Map<String, dynamic> values) async {
-  final record = _record(
+  final record = coerceRecord(
     await apiPost('${ApiConfig.apiBase}/api/v1/accounts', values),
   );
   if (record == null) throw const ApiException('Account creation failed', 500);
@@ -323,7 +262,7 @@ Future<AccountDetail> updateAccount(
   String id,
   Map<String, dynamic> values,
 ) async {
-  final record = _record(
+  final record = coerceRecord(
     await apiPatch('${ApiConfig.apiBase}/api/v1/accounts/$id', values),
   );
   if (record == null) throw const ApiException('Account update failed', 500);

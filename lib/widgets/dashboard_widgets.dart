@@ -37,10 +37,14 @@ Color toneSoft(String tone) {
 }
 
 TextStyle ink(double size, {FontWeight weight = FontWeight.w400}) =>
-    GoogleFonts.inter(fontSize: size, fontWeight: weight, color: AppColors.ink);
+    GoogleFonts.dmSans(
+      fontSize: size,
+      fontWeight: weight,
+      color: AppColors.ink,
+    );
 
 TextStyle muted(double size, {FontWeight weight = FontWeight.w400}) =>
-    GoogleFonts.inter(
+    GoogleFonts.dmSans(
       fontSize: size,
       fontWeight: weight,
       color: AppColors.muted,
@@ -53,25 +57,95 @@ IconData categoryIcon(String? name) {
 }
 
 const Map<String, IconData> _iconMap = {
-  'utensils-crossed': Icons.restaurant,
+  'utensils-crossed': Icons.restaurant_menu,
+  'more-horizontal': Icons.more_horiz,
   'shopping-bag': Icons.shopping_bag,
+  'package': Icons.inventory_2_outlined,
+  'shopping-cart': Icons.shopping_cart_outlined,
   'car': Icons.directions_car,
+  'compass': Icons.explore_outlined,
+  'route': Icons.alt_route,
   'receipt': Icons.receipt_long,
+  'receipt-text': Icons.article_outlined,
+  'plug': Icons.electrical_services,
+  'house-plug': Icons.home_work_outlined,
   'badge-indian-rupee': Icons.payments_outlined,
+  'wallet-cards': Icons.account_balance_wallet_outlined,
+  'id-card': Icons.badge_outlined,
   'film': Icons.movie,
+  'popcorn': Icons.local_movies_outlined,
   'heart-pulse': Icons.favorite,
+  'first-aid': Icons.medical_services_outlined,
+  'stethoscope': Icons.health_and_safety_outlined,
+  'pill': Icons.medication_outlined,
+  'dumbbell': Icons.fitness_center,
   'graduation-cap': Icons.school,
+  'notebook-tabs': Icons.menu_book_outlined,
+  'school': Icons.account_balance_outlined,
+  'laptop': Icons.laptop_mac,
+  'book-open': Icons.auto_stories_outlined,
   'home': Icons.home,
+  'key-round': Icons.key_outlined,
   'credit-card': Icons.credit_card,
+  'hand-coins': Icons.volunteer_activism_outlined,
+  'landmark': Icons.account_balance,
+  'umbrella': Icons.umbrella_outlined,
+  'file-text': Icons.description_outlined,
   'trending-up': Icons.trending_up,
+  'chart-spline': Icons.show_chart,
+  'chart-candlestick': Icons.stacked_line_chart,
+  'chart-no-axes-combined': Icons.query_stats,
+  'vault': Icons.savings_outlined,
+  'piggy-bank': Icons.savings,
   'shield': Icons.shield,
   'gift': Icons.card_giftcard,
+  'heart-handshake': Icons.handshake_outlined,
+  'badge-gift': Icons.redeem_outlined,
   'plane': Icons.flight,
+  'plane-takeoff': Icons.flight_takeoff,
+  'train-front': Icons.train_outlined,
+  'bed-double': Icons.hotel_outlined,
+  'car-key-round': Icons.car_rental,
+  'camera': Icons.photo_camera_outlined,
+  'passport': Icons.airplane_ticket_outlined,
+  'shield-check': Icons.verified_user_outlined,
+  'ticket-check': Icons.confirmation_number_outlined,
+  'luggage': Icons.luggage,
   'help-circle': Icons.help_outline,
+  'layout-grid': Icons.grid_view_outlined,
+  'shapes': Icons.category_outlined,
   'banknote': Icons.payments_outlined,
+  'badge-dollar-sign': Icons.monetization_on_outlined,
+  'badge-percent': Icons.trending_down,
+  '📉': Icons.trending_down,
+  'circle-dollar-sign': Icons.paid_outlined,
+  'badge-help': Icons.help_center_outlined,
+  'badge-plus': Icons.add_card_outlined,
   'briefcase': Icons.business,
+  'briefcase-business': Icons.business_center_outlined,
+  'file-question': Icons.contact_support_outlined,
+  'laptop-minimal': Icons.computer_outlined,
   'coins': Icons.attach_money,
+  'rotate-ccw': Icons.replay,
   'hand-holding-heart': Icons.handshake,
+  'chef-hat': Icons.restaurant,
+  'bike': Icons.two_wheeler,
+  'shirt': Icons.checkroom,
+  'monitor-smartphone': Icons.devices_outlined,
+  'sparkles': Icons.auto_awesome,
+  'fuel': Icons.local_gas_station,
+  'bus': Icons.directions_bus,
+  'taxi': Icons.local_taxi,
+  'wrench': Icons.build_outlined,
+  'zap': Icons.bolt,
+  'droplets': Icons.water_drop_outlined,
+  'flame': Icons.local_fire_department_outlined,
+  'wifi': Icons.wifi,
+  'smartphone': Icons.smartphone,
+  'hammer': Icons.handyman_outlined,
+  'party-popper': Icons.celebration_outlined,
+  'store': Icons.storefront_outlined,
+  'percent': Icons.percent,
 };
 
 class FinCard extends StatelessWidget {
@@ -92,14 +166,14 @@ class FinCard extends StatelessWidget {
       padding: padding,
       decoration: BoxDecoration(
         color: AppColors.card,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: AppRadii.card,
         border: Border.all(color: AppColors.cardBorder),
         boxShadow: showShadow
             ? const [
                 BoxShadow(
-                  color: Color(0x0D211D35),
-                  blurRadius: 20,
-                  offset: Offset(0, 7),
+                  color: Color(0x14102A43),
+                  blurRadius: 16,
+                  offset: Offset(0, 5),
                 ),
               ]
             : null,
@@ -136,7 +210,7 @@ class CardTitleRow extends StatelessWidget {
               children: [
                 Text(
                   title,
-                  style: GoogleFonts.inter(
+                  style: GoogleFonts.dmSans(
                     fontSize: 15,
                     fontWeight: FontWeight.w600,
                     color: AppColors.ink,
@@ -150,11 +224,16 @@ class CardTitleRow extends StatelessWidget {
             ),
           ),
           if (linkLabel != null)
-            GestureDetector(
-              onTap: onLink,
+            TextButton(
+              onPressed: onLink,
+              style: TextButton.styleFrom(
+                minimumSize: const Size(48, 48),
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                tapTargetSize: MaterialTapTargetSize.padded,
+              ),
               child: Text(
                 linkLabel!,
-                style: GoogleFonts.inter(
+                style: GoogleFonts.dmSans(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
                   color: AppColors.primary,
@@ -174,6 +253,8 @@ class DashboardEmpty extends StatelessWidget {
   final String description;
   final String? actionLabel;
   final VoidCallback? onAction;
+  final String? secondaryActionLabel;
+  final VoidCallback? onSecondaryAction;
   final bool compact;
 
   const DashboardEmpty({
@@ -183,6 +264,8 @@ class DashboardEmpty extends StatelessWidget {
     required this.description,
     this.actionLabel,
     this.onAction,
+    this.secondaryActionLabel,
+    this.onSecondaryAction,
     this.compact = false,
   });
 
@@ -193,7 +276,7 @@ class DashboardEmpty extends StatelessWidget {
       height: compact ? 34 : 42,
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(compact ? 12 : 15),
+        borderRadius: AppRadii.card,
         border: Border.all(color: AppColors.primary.withValues(alpha: 0.1)),
         gradient: const LinearGradient(
           colors: [Color(0xFFF4F1FF), Color(0xFFEBE7FF)],
@@ -219,7 +302,7 @@ class DashboardEmpty extends StatelessWidget {
       children: [
         Text(
           title,
-          style: GoogleFonts.inter(
+          style: GoogleFonts.dmSans(
             fontSize: 13,
             fontWeight: FontWeight.w700,
             color: AppColors.ink,
@@ -229,8 +312,8 @@ class DashboardEmpty extends StatelessWidget {
         Text(
           description,
           textAlign: compact ? TextAlign.left : TextAlign.center,
-          style: GoogleFonts.inter(
-            fontSize: 11.5,
+          style: GoogleFonts.dmSans(
+            fontSize: 12,
             height: 1.4,
             color: AppColors.muted,
           ),
@@ -238,31 +321,21 @@ class DashboardEmpty extends StatelessWidget {
       ],
     );
 
-    final action = (actionLabel != null)
-        ? GestureDetector(
-            onTap: onAction,
-            child: Container(
-              margin: EdgeInsets.only(top: compact ? 0 : 10),
-              padding: compact
-                  ? EdgeInsets.zero
-                  : const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-              decoration: compact
-                  ? null
-                  : BoxDecoration(
-                      color: AppColors.primarySoft,
-                      borderRadius: BorderRadius.circular(9),
-                      border: Border.all(
-                        color: AppColors.primary.withValues(alpha: 0.14),
-                      ),
-                    ),
-              child: Text(
-                compact ? '$actionLabel →' : '$actionLabel →',
-                style: GoogleFonts.inter(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.primary,
-                ),
-              ),
+    final action = actionLabel != null && onAction != null
+        ? Padding(
+            padding: EdgeInsets.only(top: compact ? 2 : 10),
+            child: Wrap(
+              alignment: compact ? WrapAlignment.start : WrapAlignment.center,
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                TextButton(onPressed: onAction, child: Text('$actionLabel →')),
+                if (secondaryActionLabel != null && onSecondaryAction != null)
+                  TextButton(
+                    onPressed: onSecondaryAction,
+                    child: Text(secondaryActionLabel!),
+                  ),
+              ],
             ),
           )
         : const SizedBox.shrink();
@@ -311,7 +384,7 @@ class ProgressTrack extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ClipRRect(
-      borderRadius: BorderRadius.circular(999),
+      borderRadius: AppRadii.pill,
       child: Container(
         height: height,
         color: const Color(0xFFF0F1F5),
@@ -319,10 +392,7 @@ class ProgressTrack extends StatelessWidget {
         child: FractionallySizedBox(
           widthFactor: fraction.clamp(0, 1).toDouble(),
           child: Container(
-            decoration: BoxDecoration(
-              color: fill,
-              borderRadius: BorderRadius.circular(999),
-            ),
+            decoration: BoxDecoration(color: fill, borderRadius: AppRadii.pill),
           ),
         ),
       ),
@@ -510,24 +580,41 @@ class _ExpenseChartState extends State<ExpenseChart> {
 
   @override
   Widget build(BuildContext context) {
+    final totalIncome = widget.points.fold<double>(
+      0,
+      (total, point) => total + point.income,
+    );
+    final totalExpenses = widget.points.fold<double>(
+      0,
+      (total, point) => total + point.expenses,
+    );
     return SizedBox(
       height: 240,
       width: double.infinity,
-      child: LayoutBuilder(
-        builder: (context, constraints) => MouseRegion(
-          onHover: (e) => _resolveHover(e.localPosition, constraints),
-          onExit: (_) {
-            if (_activeIdx != null) setState(() => _activeIdx = null);
-          },
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTapDown: (d) => _resolveHover(d.localPosition, constraints),
-            onPanUpdate: (d) => _resolveHover(d.localPosition, constraints),
-            onPanEnd: (_) {
-              if (_activeIdx != null) setState(() => _activeIdx = null);
-            },
-            child: CustomPaint(
-              painter: _ExpenseChartPainter(widget.points, _activeIdx),
+      child: Semantics(
+        label:
+            'Income and expense chart with ${widget.points.length} periods. '
+            'Total income ${totalIncome.toStringAsFixed(0)}. '
+            'Total expenses ${totalExpenses.toStringAsFixed(0)}.',
+        image: true,
+        child: ExcludeSemantics(
+          child: LayoutBuilder(
+            builder: (context, constraints) => MouseRegion(
+              onHover: (e) => _resolveHover(e.localPosition, constraints),
+              onExit: (_) {
+                if (_activeIdx != null) setState(() => _activeIdx = null);
+              },
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTapDown: (d) => _resolveHover(d.localPosition, constraints),
+                onPanUpdate: (d) => _resolveHover(d.localPosition, constraints),
+                onPanEnd: (_) {
+                  if (_activeIdx != null) setState(() => _activeIdx = null);
+                },
+                child: CustomPaint(
+                  painter: _ExpenseChartPainter(widget.points, _activeIdx),
+                ),
+              ),
             ),
           ),
         ),
@@ -614,7 +701,7 @@ void _paintLabel(
   final tp = TextPainter(
     text: TextSpan(
       text: text,
-      style: GoogleFonts.inter(
+      style: GoogleFonts.dmSans(
         fontSize: size,
         color: color,
         fontWeight: weight,
@@ -782,11 +869,11 @@ class _ExpenseChartPainter extends CustomPainter {
       var by = (yAnchor - boxH - 10).clamp(4, height).toDouble();
       if (by + boxH > height - 8) by = height - boxH - 8;
       canvas.drawRRect(
-        RRect.fromLTRBR(bx, by, bx + boxW, by + boxH, const Radius.circular(8)),
+        RRect.fromLTRBR(bx, by, bx + boxW, by + boxH, AppRadii.compactRadius),
         Paint()..color = Colors.white,
       );
       canvas.drawRRect(
-        RRect.fromLTRBR(bx, by, bx + boxW, by + boxH, const Radius.circular(8)),
+        RRect.fromLTRBR(bx, by, bx + boxW, by + boxH, AppRadii.compactRadius),
         Paint()
           ..color = AppColors.line
           ..style = PaintingStyle.stroke,
@@ -870,13 +957,13 @@ class CategoryDonut extends StatelessWidget {
             children: [
               Text(
                 formatCurrency(total),
-                style: GoogleFonts.inter(
+                style: GoogleFonts.dmSans(
                   fontSize: 15,
                   fontWeight: FontWeight.w800,
                   color: AppColors.ink,
                 ),
               ),
-              Text('total', style: muted(10)),
+              Text('total', style: muted(12)),
             ],
           ),
         ],
@@ -970,7 +1057,7 @@ class HealthRing extends StatelessWidget {
               fit: BoxFit.scaleDown,
               child: Text(
                 score == null ? '—' : '${score!.round()}',
-                style: GoogleFonts.inter(
+                style: GoogleFonts.dmSans(
                   fontSize: size * .3,
                   fontWeight: FontWeight.w800,
                   color: AppColors.ink,

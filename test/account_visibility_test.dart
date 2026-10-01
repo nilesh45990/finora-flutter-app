@@ -4,54 +4,32 @@ import 'package:finora_app/services/dashboard_api.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  group('account visibility', () {
-    test('summary rows exclude system and global accounts', () {
-      expect(_summaryRow({'is_system': true}).isVisible, isFalse);
-      expect(_summaryRow({'is_system': 1}).isVisible, isFalse);
-      expect(_summaryRow({'is_global': 'true'}).isVisible, isFalse);
-      expect(_summaryRow({'source_type': 'global'}).isVisible, isFalse);
-      expect(_summaryRow({'source': 'system'}).isVisible, isFalse);
+  group('user-owned accounts', () {
+    test('summary rows are visible and editable', () {
+      final row = _summaryRow();
+      expect(row.isVisible, isTrue);
+      expect(row.canEdit, isTrue);
     });
 
-    test('summary rows keep user accounts visible', () {
-      expect(_summaryRow({'is_system': false}).isVisible, isTrue);
-      expect(_summaryRow({'source_type': 'manual'}).isVisible, isTrue);
+    test('account options are selectable', () {
+      expect(_accountOption().isSelectable, isTrue);
     });
 
-    test('account options exclude system and global choices', () {
-      expect(_accountOption({'is_system': '1'}).isSelectable, isFalse);
-      expect(_accountOption({'is_global': true}).isSelectable, isFalse);
-      expect(_accountOption({'source_type': 'system'}).isSelectable, isFalse);
-      expect(_accountOption({'source': 'global'}).isSelectable, isFalse);
-      expect(_accountOption({'source_type': 'manual'}).isSelectable, isTrue);
-    });
-
-    test('chat account options use the same visibility rules', () {
+    test('chat options keep every returned user account', () {
       final options = ChatQuickOptions.fromJson({
         'accounts': [
-          {'id': 1, 'name': 'Global', 'is_global': true},
-          {'id': 2, 'name': 'System', 'source_type': 'system'},
-          {'id': 3, 'name': 'Personal', 'source_type': 'manual'},
+          {'id': 1, 'name': 'Cash', 'type': 'cash'},
+          {'id': 2, 'name': 'Bank', 'type': 'bank'},
         ],
       });
 
-      expect(options.accounts.map((account) => account.name), ['Personal']);
+      expect(options.accounts.map((account) => account.name), ['Cash', 'Bank']);
     });
   });
 }
 
-AccountSummaryRow _summaryRow(Map<String, dynamic> values) =>
-    AccountSummaryRow.fromJson({
-      'id': 1,
-      'name': 'Account',
-      'type': 'bank',
-      ...values,
-    });
+AccountSummaryRow _summaryRow() =>
+    AccountSummaryRow.fromJson({'id': 1, 'name': 'Account', 'type': 'bank'});
 
-AccountOption _accountOption(Map<String, dynamic> values) =>
-    AccountOption.fromJson({
-      'id': 1,
-      'name': 'Account',
-      'type': 'bank',
-      ...values,
-    });
+AccountOption _accountOption() =>
+    AccountOption.fromJson({'id': 1, 'name': 'Account', 'type': 'bank'});

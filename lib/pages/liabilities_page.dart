@@ -20,9 +20,9 @@ enum _LiabilityStatus { loading, ready, error }
 const _orderedGroups = [
   'Due soon',
   'Loans',
-  'Credit cards and revolving credit',
+  'Credit cards & reusable credit',
   'Installments',
-  'Other liabilities',
+  'Other debt',
   'Paid off',
   'Closed',
 ];
@@ -93,9 +93,9 @@ String _groupName(Liability item) {
   if (_isDueSoon(item)) return 'Due soon';
   return switch (item.repaymentModel) {
     'AMORTIZED' => 'Loans',
-    'REVOLVING' => 'Credit cards and revolving credit',
+    'REVOLVING' => 'Credit cards & reusable credit',
     'INSTALLMENT' => 'Installments',
-    _ => 'Other liabilities',
+    _ => 'Other debt',
   };
 }
 
@@ -273,7 +273,7 @@ class _LiabilitiesPageState extends State<LiabilitiesPage> {
       useSafeArea: true,
       builder: (sheetContext) => StatefulBuilder(
         builder: (context, setSheetState) => AppFilterSheet(
-          title: 'Filter liabilities',
+          title: 'Filter loans and debt',
           onReset: () => setSheetState(() {
             status = 'ACTIVE';
             type = 'ALL';
@@ -304,7 +304,7 @@ class _LiabilitiesPageState extends State<LiabilitiesPage> {
                 ],
               ),
               const SizedBox(height: 18),
-              const AppFilterSectionLabel('Liability type'),
+              const AppFilterSectionLabel('Type of loan or debt'),
               const SizedBox(height: 8),
               DropdownButtonFormField<String>(
                 initialValue: type,
@@ -417,7 +417,7 @@ class _LiabilitiesPageState extends State<LiabilitiesPage> {
         if (mounted) {
           Navigator.of(context).pop();
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Could not load liability: $error')),
+            SnackBar(content: Text('Could not load debt details: $error')),
           );
         }
         return;
@@ -450,11 +450,13 @@ class _LiabilitiesPageState extends State<LiabilitiesPage> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(paidOff ? 'Mark as paid off?' : 'Close liability?'),
+        title: Text(
+          paidOff ? 'Mark as fully paid?' : 'Stop tracking this debt?',
+        ),
         content: Text(
           paidOff
               ? 'This records a balance adjustment of ${formatCurrency(-item.currentBalance)}.'
-              : 'This closes the liability without changing its balance.',
+              : 'This stops tracking the debt without changing the amount still owed.',
         ),
         actions: [
           TextButton(
@@ -463,7 +465,7 @@ class _LiabilitiesPageState extends State<LiabilitiesPage> {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: Text(paidOff ? 'Mark paid off' : 'Close'),
+            child: Text(paidOff ? 'Mark fully paid' : 'Stop tracking'),
           ),
         ],
       ),
@@ -483,7 +485,7 @@ class _LiabilitiesPageState extends State<LiabilitiesPage> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not update liability: $error')),
+          SnackBar(content: Text('Could not update this debt: $error')),
         );
       }
     }
@@ -491,7 +493,7 @@ class _LiabilitiesPageState extends State<LiabilitiesPage> {
 
   @override
   Widget build(BuildContext context) => AppShell(
-    title: 'Liabilities',
+    title: 'Loans & Debt',
     sub: 'Everything you owe, in one place',
     selectedId: 'liabilities',
     body: Stack(
@@ -512,12 +514,12 @@ class _LiabilitiesPageState extends State<LiabilitiesPage> {
               SliverPersistentHeader(
                 pinned: true,
                 delegate: PinnedFilterHeaderDelegate(
-                  height: 68,
+                  height: 60,
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   child: SearchFilterBar(
                     controller: _searchController,
-                    hintText: 'Search liability or lender',
-                    filterTooltip: 'Filter liabilities',
+                    hintText: 'Search loan, debt, bank or person',
+                    filterTooltip: 'Filter loans and debt',
                     activeFilterCount: _filterCount,
                     onChanged: _onSearchChanged,
                     onClear: _clearSearch,
@@ -535,7 +537,7 @@ class _LiabilitiesPageState extends State<LiabilitiesPage> {
           bottom: 20,
           child: FloatingActionButton(
             onPressed: _openEditor,
-            tooltip: 'Add liability',
+            tooltip: 'Add loan or debt',
             child: const Icon(Icons.add_rounded),
           ),
         ),
@@ -559,8 +561,8 @@ class _LiabilitiesPageState extends State<LiabilitiesPage> {
               label: 'Total outstanding',
               value: formatCurrency(stats?.totalOutstanding),
               note: stats == null
-                  ? 'Loading liability stats…'
-                  : '${stats.activeCount} active liabilities',
+                  ? 'Loading debt summary…'
+                  : '${stats.activeCount} active loans or debts',
               icon: Icons.account_balance_wallet_outlined,
               tone: AppColors.primary,
             ),
@@ -574,7 +576,7 @@ class _LiabilitiesPageState extends State<LiabilitiesPage> {
             ),
             _SummaryCard(
               width: width,
-              label: 'Monthly committed',
+              label: 'Expected monthly payments',
               value: formatCurrency(stats?.monthlyCommitted),
               note: 'Regular and minimum payments',
               icon: Icons.payments_outlined,
@@ -584,7 +586,7 @@ class _LiabilitiesPageState extends State<LiabilitiesPage> {
               width: width,
               label: 'Interest this month',
               value: formatCurrency(stats?.interestPaidThisMonth),
-              note: 'From recorded allocations',
+              note: 'From recorded payments',
               icon: Icons.percent_rounded,
               tone: AppColors.success,
             ),
@@ -600,7 +602,7 @@ class _LiabilitiesPageState extends State<LiabilitiesPage> {
       padding: const EdgeInsets.fromLTRB(15, 15, 15, 16),
       decoration: BoxDecoration(
         color: AppColors.upgradeCardBackground,
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: AppRadii.card,
         border: Border.all(color: AppColors.upgradeCardBorder),
       ),
       child: Column(
@@ -614,8 +616,8 @@ class _LiabilitiesPageState extends State<LiabilitiesPage> {
                   children: [
                     Text(
                       'QUICK START',
-                      style: GoogleFonts.inter(
-                        fontSize: 9,
+                      style: GoogleFonts.dmSans(
+                        fontSize: 12,
                         fontWeight: FontWeight.w800,
                         letterSpacing: 1,
                         color: AppColors.primary,
@@ -624,7 +626,7 @@ class _LiabilitiesPageState extends State<LiabilitiesPage> {
                     const SizedBox(height: 4),
                     Text(
                       'Start with a preset',
-                      style: GoogleFonts.inter(
+                      style: GoogleFonts.dmSans(
                         fontSize: 18,
                         fontWeight: FontWeight.w800,
                         color: AppColors.ink,
@@ -637,13 +639,13 @@ class _LiabilitiesPageState extends State<LiabilitiesPage> {
                 padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
                 decoration: BoxDecoration(
                   color: AppColors.card,
-                  borderRadius: BorderRadius.circular(99),
+                  borderRadius: AppRadii.pill,
                   border: Border.all(color: AppColors.cardBorder),
                 ),
                 child: Text(
                   '${_availablePresets.length} available',
-                  style: GoogleFonts.inter(
-                    fontSize: 9,
+                  style: GoogleFonts.dmSans(
+                    fontSize: 12,
                     fontWeight: FontWeight.w700,
                     color: AppColors.muted,
                   ),
@@ -653,8 +655,8 @@ class _LiabilitiesPageState extends State<LiabilitiesPage> {
           ),
           const SizedBox(height: 5),
           Text(
-            'Pick a common liability, then add your balance and lender details.',
-            style: GoogleFonts.inter(fontSize: 11, color: AppColors.bodyText),
+            'Choose the closest match, then tell us how much you owe.',
+            style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.bodyText),
           ),
           const SizedBox(height: 13),
           SizedBox(
@@ -681,13 +683,13 @@ class _LiabilitiesPageState extends State<LiabilitiesPage> {
       color: Colors.transparent,
       child: InkWell(
         onTap: () => _openEditor(null, preset.id),
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: AppRadii.card,
         child: Ink(
           width: 166,
           padding: const EdgeInsets.all(13),
           decoration: BoxDecoration(
             color: AppColors.card,
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: AppRadii.card,
             border: Border.all(color: AppColors.loginPurpleBorder),
           ),
           child: Column(
@@ -701,7 +703,7 @@ class _LiabilitiesPageState extends State<LiabilitiesPage> {
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
                       color: AppColors.primarySoft,
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: AppRadii.card,
                     ),
                     child: Text(
                       preset.icon,
@@ -721,7 +723,7 @@ class _LiabilitiesPageState extends State<LiabilitiesPage> {
                 preset.name,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: GoogleFonts.inter(
+                style: GoogleFonts.dmSans(
                   fontSize: 12,
                   fontWeight: FontWeight.w800,
                   color: AppColors.ink,
@@ -732,7 +734,7 @@ class _LiabilitiesPageState extends State<LiabilitiesPage> {
                 preset.description,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: GoogleFonts.inter(fontSize: 9, color: AppColors.muted),
+                style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.muted),
               ),
             ],
           ),
@@ -756,7 +758,7 @@ class _LiabilitiesPageState extends State<LiabilitiesPage> {
           hasScrollBody: false,
           child: DashboardEmpty(
             icon: Icons.cloud_off_rounded,
-            title: 'Could not load liabilities',
+            title: 'Could not load loans and debt',
             description: _error ?? 'Please try again.',
             actionLabel: 'Try again',
             onAction: _load,
@@ -803,10 +805,10 @@ class _LiabilitiesPageState extends State<LiabilitiesPage> {
           child: DashboardEmpty(
             icon: Icons.receipt_long_outlined,
             title: hasFilters
-                ? 'No matching liabilities'
-                : 'No liabilities added',
+                ? 'No matching loans or debt'
+                : 'No loans or debt added',
             description: hasFilters ? 'Try changing or clearing your filters.' : 'Track loans, credit cards, BNPL, taxes, bills owed, and personal debt.',
-            actionLabel: hasFilters ? 'Clear filters' : 'Add liability',
+            actionLabel: hasFilters ? 'Clear filters' : 'Add loan or debt',
             onAction: hasFilters ? _clearFilters : _openEditor,
           ),
         ),
@@ -917,7 +919,7 @@ class _GroupHeading extends StatelessWidget {
     children: [
       Text(
         title,
-        style: GoogleFonts.inter(
+        style: GoogleFonts.dmSans(
           fontSize: 17,
           fontWeight: FontWeight.w800,
           color: AppColors.ink,
@@ -928,12 +930,12 @@ class _GroupHeading extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
         decoration: BoxDecoration(
           color: AppColors.primarySoft,
-          borderRadius: BorderRadius.circular(99),
+          borderRadius: AppRadii.pill,
         ),
         child: Text(
           '$count',
-          style: GoogleFonts.inter(
-            fontSize: 11,
+          style: GoogleFonts.dmSans(
+            fontSize: 12,
             fontWeight: FontWeight.w700,
             color: AppColors.primaryStrong,
           ),
@@ -1033,7 +1035,7 @@ class _CreditCardPanel extends StatelessWidget {
     return FinCard(
       padding: EdgeInsets.zero,
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: AppRadii.card,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -1052,7 +1054,7 @@ class _CreditCardPanel extends StatelessWidget {
                         children: [
                           _metric(
                             width,
-                            'Revolving balance',
+                            'Card purchases still unpaid',
                             formatCurrency(card.currentBalance),
                           ),
                           _metric(
@@ -1075,7 +1077,7 @@ class _CreditCardPanel extends StatelessWidget {
                   if (utilization != null) ...[
                     const SizedBox(height: 14),
                     ClipRRect(
-                      borderRadius: BorderRadius.circular(99),
+                      borderRadius: AppRadii.pill,
                       child: LinearProgressIndicator(
                         value: utilization,
                         minHeight: 6,
@@ -1088,16 +1090,16 @@ class _CreditCardPanel extends StatelessWidget {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text(
-                          '${(utilization * 100).round()}% total credit utilized',
-                          style: GoogleFonts.inter(
-                            fontSize: 9,
+                          '${(utilization * 100).round()}% of credit limit used',
+                          style: GoogleFonts.dmSans(
+                            fontSize: 12,
                             color: AppColors.muted,
                           ),
                         ),
                         Text(
                           'Limit ${formatCurrency(card.creditLimit)}',
-                          style: GoogleFonts.inter(
-                            fontSize: 9,
+                          style: GoogleFonts.dmSans(
+                            fontSize: 12,
                             color: AppColors.muted,
                           ),
                         ),
@@ -1195,7 +1197,7 @@ class _CreditCardPanel extends StatelessWidget {
   ) => Container(
     padding: const EdgeInsets.all(18),
     decoration: const BoxDecoration(
-      gradient: LinearGradient(colors: [Color(0xFFFAF9FF), Color(0xFFEFEDFF)]),
+      gradient: LinearGradient(colors: [Color(0xFFF7FBFE), Color(0xFFEAF4FB)]),
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1208,7 +1210,7 @@ class _CreditCardPanel extends StatelessWidget {
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: Colors.white,
-                borderRadius: BorderRadius.circular(13),
+                borderRadius: AppRadii.card,
                 border: Border.all(color: AppColors.loginPurpleBorder),
               ),
               child: const Icon(
@@ -1223,8 +1225,8 @@ class _CreditCardPanel extends StatelessWidget {
                 children: [
                   Text(
                     'CREDIT CARD · ${card.status.replaceAll('_', ' ')}',
-                    style: GoogleFonts.inter(
-                      fontSize: 9,
+                    style: GoogleFonts.dmSans(
+                      fontSize: 12,
                       fontWeight: FontWeight.w800,
                       color: AppColors.primary,
                     ),
@@ -1232,16 +1234,16 @@ class _CreditCardPanel extends StatelessWidget {
                   const SizedBox(height: 3),
                   Text(
                     card.name,
-                    style: GoogleFonts.inter(
+                    style: GoogleFonts.dmSans(
                       fontSize: 18,
                       fontWeight: FontWeight.w800,
                       color: AppColors.ink,
                     ),
                   ),
                   Text(
-                    '${card.lenderName?.isNotEmpty == true && card.lenderName != card.name ? card.lenderName! : 'Revolving credit account'}${card.accountNumberLastFour?.isNotEmpty == true ? ' · •••• ${card.accountNumberLastFour}' : ''}',
-                    style: GoogleFonts.inter(
-                      fontSize: 10,
+                    '${card.lenderName?.isNotEmpty == true && card.lenderName != card.name ? card.lenderName! : 'Reusable credit account'}${card.accountNumberLastFour?.isNotEmpty == true ? ' · •••• ${card.accountNumberLastFour}' : ''}',
+                    style: GoogleFonts.dmSans(
+                      fontSize: 12,
                       color: AppColors.muted,
                     ),
                   ),
@@ -1257,7 +1259,7 @@ class _CreditCardPanel extends StatelessWidget {
               child: _headerTotal(
                 'TOTAL OUTSTANDING',
                 total,
-                '${formatCurrency(card.currentBalance)} revolving · ${formatCurrency(emiOutstanding)} EMI principal',
+                '${formatCurrency(card.currentBalance)} card purchases · ${formatCurrency(emiOutstanding)} EMI amount',
               ),
             ),
             Container(width: 1, height: 56, color: AppColors.loginPurpleBorder),
@@ -1287,8 +1289,8 @@ class _CreditCardPanel extends StatelessWidget {
       children: [
         Text(
           label,
-          style: GoogleFonts.inter(
-            fontSize: 8,
+          style: GoogleFonts.dmSans(
+            fontSize: 12,
             fontWeight: FontWeight.w800,
             color: AppColors.muted,
           ),
@@ -1297,7 +1299,7 @@ class _CreditCardPanel extends StatelessWidget {
         FittedBox(
           child: Text(
             formatCurrency(value),
-            style: GoogleFonts.inter(
+            style: GoogleFonts.dmSans(
               fontSize: 20,
               fontWeight: FontWeight.w800,
               color: highlight ? AppColors.primaryStrong : AppColors.ink,
@@ -1309,8 +1311,8 @@ class _CreditCardPanel extends StatelessWidget {
           note,
           maxLines: 2,
           textAlign: TextAlign.right,
-          style: GoogleFonts.inter(
-            fontSize: 8,
+          style: GoogleFonts.dmSans(
+            fontSize: 12,
             height: 1.3,
             color: AppColors.muted,
           ),
@@ -1324,7 +1326,7 @@ class _CreditCardPanel extends StatelessWidget {
     padding: const EdgeInsets.all(11),
     decoration: BoxDecoration(
       color: const Color(0xFFFAFAFE),
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: AppRadii.card,
       border: Border.all(color: AppColors.line),
     ),
     child: Column(
@@ -1332,14 +1334,14 @@ class _CreditCardPanel extends StatelessWidget {
       children: [
         Text(
           label,
-          style: GoogleFonts.inter(fontSize: 9, color: AppColors.muted),
+          style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.muted),
         ),
         const SizedBox(height: 4),
         Text(
           value,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: GoogleFonts.inter(
+          style: GoogleFonts.dmSans(
             fontSize: 12,
             fontWeight: FontWeight.w800,
             color: AppColors.ink,
@@ -1371,8 +1373,8 @@ class _CreditCardPanel extends StatelessWidget {
                 children: [
                   Text(
                     kicker,
-                    style: GoogleFonts.inter(
-                      fontSize: 8,
+                    style: GoogleFonts.dmSans(
+                      fontSize: 12,
                       fontWeight: FontWeight.w800,
                       color: AppColors.primary,
                     ),
@@ -1380,7 +1382,7 @@ class _CreditCardPanel extends StatelessWidget {
                   const SizedBox(height: 3),
                   Text(
                     title,
-                    style: GoogleFonts.inter(
+                    style: GoogleFonts.dmSans(
                       fontSize: 13,
                       fontWeight: FontWeight.w800,
                       color: AppColors.ink,
@@ -1415,15 +1417,15 @@ class _CreditCardPanel extends StatelessWidget {
                   children: [
                     Text(
                       emi.name,
-                      style: GoogleFonts.inter(
-                        fontSize: 11,
+                      style: GoogleFonts.dmSans(
+                        fontSize: 12,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
                     Text(
                       '${emi.status.replaceAll('_', ' ')} · Due ${_dueLabel(emi)}',
-                      style: GoogleFonts.inter(
-                        fontSize: 9,
+                      style: GoogleFonts.dmSans(
+                        fontSize: 12,
                         color: AppColors.muted,
                       ),
                     ),
@@ -1435,7 +1437,7 @@ class _CreditCardPanel extends StatelessWidget {
                 children: [
                   Text(
                     formatCurrency(emi.currentBalance),
-                    style: GoogleFonts.inter(
+                    style: GoogleFonts.dmSans(
                       fontSize: 12,
                       fontWeight: FontWeight.w800,
                     ),
@@ -1444,8 +1446,8 @@ class _CreditCardPanel extends StatelessWidget {
                     emi.regularPaymentAmount == null
                         ? 'Flexible'
                         : '${formatCurrency(emi.regularPaymentAmount)}/month',
-                    style: GoogleFonts.inter(
-                      fontSize: 8,
+                    style: GoogleFonts.dmSans(
+                      fontSize: 12,
                       color: AppColors.muted,
                     ),
                   ),
@@ -1462,14 +1464,14 @@ class _CreditCardPanel extends StatelessWidget {
           LinearProgressIndicator(
             value: progress,
             minHeight: 5,
-            borderRadius: BorderRadius.circular(99),
+            borderRadius: AppRadii.pill,
             backgroundColor: AppColors.trackBackground,
             color: AppColors.success,
           ),
           const SizedBox(height: 4),
           Text(
             '${emi.installmentsPaid}/${emi.tenureMonths ?? '—'} paid',
-            style: GoogleFonts.inter(fontSize: 8, color: AppColors.muted),
+            style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.muted),
           ),
         ],
       ),
@@ -1488,14 +1490,14 @@ class _CreditCardPanel extends StatelessWidget {
             children: [
               Text(
                 due.name,
-                style: GoogleFonts.inter(
-                  fontSize: 11,
+                style: GoogleFonts.dmSans(
+                  fontSize: 12,
                   fontWeight: FontWeight.w700,
                 ),
               ),
               Text(
                 '${_dueLabel(due.item, includeYear: true)} · ${_dueTimingLabel(due.item)}',
-                style: GoogleFonts.inter(fontSize: 9, color: AppColors.muted),
+                style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.muted),
               ),
             ],
           ),
@@ -1505,14 +1507,14 @@ class _CreditCardPanel extends StatelessWidget {
           children: [
             Text(
               formatCurrency(due.amount),
-              style: GoogleFonts.inter(
+              style: GoogleFonts.dmSans(
                 fontSize: 12,
                 fontWeight: FontWeight.w800,
               ),
             ),
             Text(
               due.kind == 'Minimum' ? 'Payment option' : 'Amount due',
-              style: GoogleFonts.inter(fontSize: 8, color: AppColors.muted),
+              style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.muted),
             ),
           ],
         ),
@@ -1527,7 +1529,7 @@ class _CreditCardPanel extends StatelessWidget {
             transaction.destinationType == 'ACCOUNT' &&
             transaction.destinationId == '${card.linkedAccountId}');
     final label = transaction.destinationType == 'LIABILITY'
-        ? 'EMI payment · ${transaction.destinationName.isEmpty ? 'Liability' : transaction.destinationName}'
+        ? 'EMI payment · ${transaction.destinationName.isEmpty ? 'Debt' : transaction.destinationName}'
         : incoming
         ? 'Statement payment'
         : transaction.type == 'expense'
@@ -1562,8 +1564,8 @@ class _CreditCardPanel extends StatelessWidget {
                     transaction.title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.inter(
-                      fontSize: 11,
+                    style: GoogleFonts.dmSans(
+                      fontSize: 12,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
@@ -1571,8 +1573,8 @@ class _CreditCardPanel extends StatelessWidget {
                     '$label${date == null ? '' : ' · ${_longDate.format(date)}'}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.inter(
-                      fontSize: 9,
+                    style: GoogleFonts.dmSans(
+                      fontSize: 12,
                       color: AppColors.muted,
                     ),
                   ),
@@ -1581,8 +1583,8 @@ class _CreditCardPanel extends StatelessWidget {
             ),
             Text(
               '${incoming ? '+' : '−'}${formatCurrency(transaction.amount)}',
-              style: GoogleFonts.inter(
-                fontSize: 11,
+              style: GoogleFonts.dmSans(
+                fontSize: 12,
                 fontWeight: FontWeight.w800,
                 color: incoming ? AppColors.successInk : AppColors.dangerInk,
               ),
@@ -1597,7 +1599,7 @@ class _CreditCardPanel extends StatelessWidget {
     padding: const EdgeInsets.symmetric(vertical: 14),
     child: Text(
       text,
-      style: GoogleFonts.inter(fontSize: 10, color: AppColors.muted),
+      style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.muted),
     ),
   );
 }
@@ -1621,14 +1623,11 @@ class _DueBadge extends StatelessWidget {
         : AppColors.warningSoft;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-      decoration: BoxDecoration(
-        color: soft,
-        borderRadius: BorderRadius.circular(99),
-      ),
+      decoration: BoxDecoration(color: soft, borderRadius: AppRadii.pill),
       child: Text(
         kind.toUpperCase(),
-        style: GoogleFonts.inter(
-          fontSize: 7,
+        style: GoogleFonts.dmSans(
+          fontSize: 12,
           fontWeight: FontWeight.w800,
           color: color,
         ),
@@ -1645,12 +1644,12 @@ class _CountBadge extends StatelessWidget {
     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
     decoration: BoxDecoration(
       color: const Color(0xFFF0F1F5),
-      borderRadius: BorderRadius.circular(99),
+      borderRadius: AppRadii.pill,
     ),
     child: Text(
       '$count',
-      style: GoogleFonts.inter(
-        fontSize: 9,
+      style: GoogleFonts.dmSans(
+        fontSize: 12,
         fontWeight: FontWeight.w700,
         color: AppColors.muted,
       ),
@@ -1690,8 +1689,8 @@ class _SummaryCard extends StatelessWidget {
                   label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.inter(
-                    fontSize: 11,
+                  style: GoogleFonts.dmSans(
+                    fontSize: 12,
                     fontWeight: FontWeight.w700,
                     color: AppColors.muted,
                   ),
@@ -1705,7 +1704,7 @@ class _SummaryCard extends StatelessWidget {
             value,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: GoogleFonts.inter(
+            style: GoogleFonts.dmSans(
               fontSize: 18,
               fontWeight: FontWeight.w800,
               color: AppColors.ink,
@@ -1716,7 +1715,7 @@ class _SummaryCard extends StatelessWidget {
             note,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: GoogleFonts.inter(fontSize: 10, color: AppColors.muted),
+            style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.muted),
           ),
         ],
       ),
@@ -1763,7 +1762,7 @@ class _LiabilityCard extends StatelessWidget {
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   color: AppColors.primarySoft,
-                  borderRadius: BorderRadius.circular(13),
+                  borderRadius: AppRadii.card,
                 ),
                 child: Text(type.icon, style: const TextStyle(fontSize: 20)),
               ),
@@ -1776,7 +1775,7 @@ class _LiabilityCard extends StatelessWidget {
                       item.name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.inter(
+                      style: GoogleFonts.dmSans(
                         fontSize: 14,
                         fontWeight: FontWeight.w800,
                         color: AppColors.ink,
@@ -1789,8 +1788,8 @@ class _LiabilityCard extends StatelessWidget {
                           : type.label,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.inter(
-                        fontSize: 11,
+                      style: GoogleFonts.dmSans(
+                        fontSize: 12,
                         color: AppColors.muted,
                       ),
                     ),
@@ -1800,7 +1799,7 @@ class _LiabilityCard extends StatelessWidget {
               const SizedBox(width: 8),
               Text(
                 formatCurrency(item.currentBalance),
-                style: GoogleFonts.inter(
+                style: GoogleFonts.dmSans(
                   fontSize: 15,
                   fontWeight: FontWeight.w800,
                   color: AppColors.ink,
@@ -1811,7 +1810,7 @@ class _LiabilityCard extends StatelessWidget {
           if (progress != null) ...[
             const SizedBox(height: 14),
             ClipRRect(
-              borderRadius: BorderRadius.circular(99),
+              borderRadius: AppRadii.pill,
               child: LinearProgressIndicator(
                 value: progress,
                 minHeight: 7,
@@ -1824,16 +1823,16 @@ class _LiabilityCard extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  '${(progress * 100).round()}% ${utilization ? 'utilized' : 'repaid'}',
-                  style: GoogleFonts.inter(
-                    fontSize: 10,
+                  '${(progress * 100).round()}% ${utilization ? 'of limit used' : 'repaid'}',
+                  style: GoogleFonts.dmSans(
+                    fontSize: 12,
                     color: AppColors.muted,
                   ),
                 ),
                 Text(
                   'of ${formatCurrency(utilization ? item.creditLimit! : item.originalAmount!)}',
-                  style: GoogleFonts.inter(
-                    fontSize: 10,
+                  style: GoogleFonts.dmSans(
+                    fontSize: 12,
                     color: AppColors.muted,
                   ),
                 ),
@@ -1902,7 +1901,7 @@ class _LiabilityCard extends StatelessWidget {
                       minimumSize: const Size.fromHeight(44),
                       padding: const EdgeInsets.symmetric(horizontal: 10),
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
+                        borderRadius: AppRadii.card,
                       ),
                     ),
                   ),
@@ -1918,9 +1917,7 @@ class _LiabilityCard extends StatelessWidget {
                     foregroundColor: AppColors.primaryStrong,
                     side: const BorderSide(color: AppColors.loginPurpleBorder),
                     padding: const EdgeInsets.symmetric(horizontal: 10),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
+                    shape: RoundedRectangleBorder(borderRadius: AppRadii.card),
                   ),
                 ),
               ),
@@ -1942,15 +1939,15 @@ class _CardFact extends StatelessWidget {
     children: [
       Text(
         label,
-        style: GoogleFonts.inter(fontSize: 10, color: AppColors.muted),
+        style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.muted),
       ),
       const SizedBox(height: 3),
       Text(
         value,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: GoogleFonts.inter(
-          fontSize: 11,
+        style: GoogleFonts.dmSans(
+          fontSize: 12,
           fontWeight: FontWeight.w700,
           color: AppColors.ink,
         ),
@@ -1968,7 +1965,7 @@ class _InlineError extends StatelessWidget {
     padding: const EdgeInsets.all(12),
     decoration: BoxDecoration(
       color: AppColors.dangerSoft,
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: AppRadii.card,
     ),
     child: Row(
       children: [
@@ -2009,7 +2006,7 @@ class _LiabilityDetailsSheet extends StatelessWidget {
               const SizedBox(height: 24),
               _sectionHeading(
                 icon: Icons.grid_view_rounded,
-                title: 'Liability details',
+                title: 'Loan or debt details',
               ),
               const SizedBox(height: 10),
               _detailGrid(),
@@ -2017,14 +2014,14 @@ class _LiabilityDetailsSheet extends StatelessWidget {
                 const SizedBox(height: 24),
                 _sectionHeading(
                   icon: Icons.donut_small_rounded,
-                  title: 'Payment allocation',
+                  title: 'Payment breakdown',
                 ),
                 const SizedBox(height: 10),
                 Row(
                   children: [
                     Expanded(
                       child: _AllocationMetric(
-                        label: 'Principal',
+                        label: 'Borrowed amount',
                         value: details!.principalTotal,
                         icon: Icons.account_balance_wallet_outlined,
                         tone: AppColors.primary,
@@ -2113,12 +2110,12 @@ class _LiabilityDetailsSheet extends StatelessWidget {
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
                     color: AppColors.card,
-                    borderRadius: BorderRadius.circular(18),
+                    borderRadius: AppRadii.card,
                     border: Border.all(color: AppColors.cardBorder),
                   ),
                   child: Text(
                     item.notes!,
-                    style: GoogleFonts.inter(
+                    style: GoogleFonts.dmSans(
                       fontSize: 13,
                       height: 1.5,
                       color: AppColors.bodyText,
@@ -2147,7 +2144,7 @@ class _LiabilityDetailsSheet extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: AppRadii.card,
         gradient: const LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
@@ -2172,7 +2169,7 @@ class _LiabilityDetailsSheet extends StatelessWidget {
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   color: Colors.white.withValues(alpha: .16),
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: AppRadii.card,
                   border: Border.all(
                     color: Colors.white.withValues(alpha: .18),
                   ),
@@ -2188,8 +2185,8 @@ class _LiabilityDetailsSheet extends StatelessWidget {
                       type.label,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.inter(
-                        fontSize: 11,
+                      style: GoogleFonts.dmSans(
+                        fontSize: 12,
                         fontWeight: FontWeight.w600,
                         color: Colors.white.withValues(alpha: .7),
                       ),
@@ -2199,7 +2196,7 @@ class _LiabilityDetailsSheet extends StatelessWidget {
                       item.name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.inter(
+                      style: GoogleFonts.dmSans(
                         fontSize: 19,
                         fontWeight: FontWeight.w800,
                         color: Colors.white,
@@ -2215,14 +2212,14 @@ class _LiabilityDetailsSheet extends StatelessWidget {
                 ),
                 decoration: BoxDecoration(
                   color: Colors.white.withValues(alpha: .15),
-                  borderRadius: BorderRadius.circular(99),
+                  borderRadius: AppRadii.pill,
                 ),
                 child: Text(
                   item.isAccountProjection
                       ? 'LINKED CARD'
                       : item.status.replaceAll('_', ' '),
-                  style: GoogleFonts.inter(
-                    fontSize: 9,
+                  style: GoogleFonts.dmSans(
+                    fontSize: 12,
                     fontWeight: FontWeight.w800,
                     letterSpacing: .45,
                     color: Colors.white,
@@ -2234,8 +2231,8 @@ class _LiabilityDetailsSheet extends StatelessWidget {
           const SizedBox(height: 22),
           Text(
             'OUTSTANDING BALANCE',
-            style: GoogleFonts.inter(
-              fontSize: 10,
+            style: GoogleFonts.dmSans(
+              fontSize: 12,
               fontWeight: FontWeight.w700,
               letterSpacing: .7,
               color: Colors.white.withValues(alpha: .65),
@@ -2244,7 +2241,7 @@ class _LiabilityDetailsSheet extends StatelessWidget {
           const SizedBox(height: 5),
           Text(
             formatCurrency(item.currentBalance),
-            style: GoogleFonts.inter(
+            style: GoogleFonts.dmSans(
               fontSize: 30,
               height: 1.1,
               fontWeight: FontWeight.w800,
@@ -2255,7 +2252,7 @@ class _LiabilityDetailsSheet extends StatelessWidget {
           if (progress != null) ...[
             const SizedBox(height: 18),
             ClipRRect(
-              borderRadius: BorderRadius.circular(99),
+              borderRadius: AppRadii.pill,
               child: LinearProgressIndicator(
                 value: progress,
                 minHeight: 7,
@@ -2270,17 +2267,17 @@ class _LiabilityDetailsSheet extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  '${(progress * 100).round()}% ${repaid != null ? 'repaid' : 'utilized'}',
-                  style: GoogleFonts.inter(
-                    fontSize: 10,
+                  '${(progress * 100).round()}% ${repaid != null ? 'repaid' : 'of limit used'}',
+                  style: GoogleFonts.dmSans(
+                    fontSize: 12,
                     fontWeight: FontWeight.w600,
                     color: Colors.white.withValues(alpha: .78),
                   ),
                 ),
                 Text(
                   'of ${formatCurrency(repaid != null ? item.originalAmount! : item.creditLimit!)}',
-                  style: GoogleFonts.inter(
-                    fontSize: 10,
+                  style: GoogleFonts.dmSans(
+                    fontSize: 12,
                     color: Colors.white.withValues(alpha: .68),
                   ),
                 ),
@@ -2303,7 +2300,7 @@ class _LiabilityDetailsSheet extends StatelessWidget {
       Expanded(
         child: Text(
           title,
-          style: GoogleFonts.inter(
+          style: GoogleFonts.dmSans(
             fontSize: 15,
             fontWeight: FontWeight.w800,
             color: AppColors.ink,
@@ -2313,7 +2310,7 @@ class _LiabilityDetailsSheet extends StatelessWidget {
       if (trailing != null)
         Text(
           trailing,
-          style: GoogleFonts.inter(fontSize: 10, color: AppColors.muted),
+          style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.muted),
         ),
     ],
   );
@@ -2327,8 +2324,8 @@ class _LiabilityDetailsSheet extends StatelessWidget {
       ),
       (
         icon: Icons.sync_alt_rounded,
-        label: 'Repayment model',
-        value: _readable(item.repaymentModel),
+        label: 'How it is repaid',
+        value: _repaymentLabel(item.repaymentModel),
       ),
       (
         icon: Icons.event_repeat_outlined,
@@ -2337,14 +2334,14 @@ class _LiabilityDetailsSheet extends StatelessWidget {
       ),
       (
         icon: Icons.account_balance_outlined,
-        label: 'Lender',
+        label: 'Bank or person owed',
         value: item.lenderName?.isNotEmpty == true
             ? item.lenderName!
             : 'Not set',
       ),
       (
         icon: Icons.percent_rounded,
-        label: 'APR',
+        label: 'Yearly interest rate (APR)',
         value: item.interestRate == null
             ? 'Not set'
             : '${item.interestRate!.toStringAsFixed(2)}%',
@@ -2388,7 +2385,7 @@ class _LiabilityDetailsSheet extends StatelessWidget {
                   padding: const EdgeInsets.all(13),
                   decoration: BoxDecoration(
                     color: AppColors.card,
-                    borderRadius: BorderRadius.circular(17),
+                    borderRadius: AppRadii.card,
                     border: Border.all(color: AppColors.cardBorder),
                   ),
                   child: Row(
@@ -2400,7 +2397,7 @@ class _LiabilityDetailsSheet extends StatelessWidget {
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
                           color: AppColors.primarySoft,
-                          borderRadius: BorderRadius.circular(10),
+                          borderRadius: AppRadii.control,
                         ),
                         child: Icon(
                           row.icon,
@@ -2415,8 +2412,8 @@ class _LiabilityDetailsSheet extends StatelessWidget {
                           children: [
                             Text(
                               row.label,
-                              style: GoogleFonts.inter(
-                                fontSize: 9,
+                              style: GoogleFonts.dmSans(
+                                fontSize: 12,
                                 color: AppColors.muted,
                               ),
                             ),
@@ -2425,8 +2422,8 @@ class _LiabilityDetailsSheet extends StatelessWidget {
                               row.value,
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
-                              style: GoogleFonts.inter(
-                                fontSize: 11,
+                              style: GoogleFonts.dmSans(
+                                fontSize: 12,
                                 height: 1.25,
                                 fontWeight: FontWeight.w700,
                                 color: AppColors.ink,
@@ -2448,7 +2445,7 @@ class _LiabilityDetailsSheet extends StatelessWidget {
   Widget _historyCard({required List<Widget> children}) => Container(
     decoration: BoxDecoration(
       color: AppColors.card,
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: AppRadii.card,
       border: Border.all(color: AppColors.cardBorder),
     ),
     child: Column(children: children),
@@ -2478,7 +2475,7 @@ class _LiabilityDetailsSheet extends StatelessWidget {
             children: [
               Text(
                 formatCurrency(payment.paymentAmount),
-                style: GoogleFonts.inter(
+                style: GoogleFonts.dmSans(
                   fontSize: 13,
                   fontWeight: FontWeight.w800,
                   color: AppColors.ink,
@@ -2493,7 +2490,7 @@ class _LiabilityDetailsSheet extends StatelessWidget {
                         ),
                       )
                     : 'Payment',
-                style: GoogleFonts.inter(fontSize: 10, color: AppColors.muted),
+                style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.muted),
               ),
             ],
           ),
@@ -2503,15 +2500,15 @@ class _LiabilityDetailsSheet extends StatelessWidget {
           children: [
             Text(
               formatCurrency(payment.balanceAfter),
-              style: GoogleFonts.inter(
-                fontSize: 11,
+              style: GoogleFonts.dmSans(
+                fontSize: 12,
                 fontWeight: FontWeight.w700,
                 color: AppColors.bodyText,
               ),
             ),
             Text(
               'remaining',
-              style: GoogleFonts.inter(fontSize: 9, color: AppColors.muted),
+              style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.muted),
             ),
           ],
         ),
@@ -2546,7 +2543,7 @@ class _LiabilityDetailsSheet extends StatelessWidget {
             children: [
               Text(
                 '${adjustment.amountDelta > 0 ? '+' : ''}${formatCurrency(adjustment.amountDelta)}',
-                style: GoogleFonts.inter(
+                style: GoogleFonts.dmSans(
                   fontSize: 13,
                   fontWeight: FontWeight.w800,
                   color: AppColors.ink,
@@ -2557,15 +2554,15 @@ class _LiabilityDetailsSheet extends StatelessWidget {
                 adjustment.reason,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: GoogleFonts.inter(fontSize: 10, color: AppColors.muted),
+                style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.muted),
               ),
             ],
           ),
         ),
         Text(
           formatCurrency(adjustment.balanceAfter),
-          style: GoogleFonts.inter(
-            fontSize: 11,
+          style: GoogleFonts.dmSans(
+            fontSize: 12,
             fontWeight: FontWeight.w700,
             color: AppColors.bodyText,
           ),
@@ -2610,7 +2607,7 @@ class _LiabilityDetailsSheet extends StatelessWidget {
                       onPressed: () =>
                           Navigator.pop(context, _DetailAction.edit),
                       icon: const Icon(Icons.edit_outlined, size: 18),
-                      label: const Text('Edit liability'),
+                      label: const Text('Edit details'),
                       style: OutlinedButton.styleFrom(
                         minimumSize: const Size.fromHeight(50),
                         foregroundColor: AppColors.primaryStrong,
@@ -2618,7 +2615,7 @@ class _LiabilityDetailsSheet extends StatelessWidget {
                           color: AppColors.loginPurpleBorder,
                         ),
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
+                          borderRadius: AppRadii.card,
                         ),
                       ),
                     ),
@@ -2634,7 +2631,7 @@ class _LiabilityDetailsSheet extends StatelessWidget {
                       onPressed: () =>
                           Navigator.pop(context, _DetailAction.paidOff),
                       icon: const Icon(Icons.check_circle_outline, size: 18),
-                      label: const Text('Mark paid off'),
+                      label: const Text('Mark fully paid'),
                       style: OutlinedButton.styleFrom(
                         minimumSize: const Size.fromHeight(46),
                         foregroundColor: AppColors.successInk,
@@ -2642,7 +2639,7 @@ class _LiabilityDetailsSheet extends StatelessWidget {
                           color: AppColors.success.withValues(alpha: .38),
                         ),
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
+                          borderRadius: AppRadii.card,
                         ),
                       ),
                     ),
@@ -2653,7 +2650,7 @@ class _LiabilityDetailsSheet extends StatelessWidget {
                       onPressed: () =>
                           Navigator.pop(context, _DetailAction.close),
                       icon: const Icon(Icons.block_outlined, size: 18),
-                      label: const Text('Close liability'),
+                      label: const Text('Stop tracking'),
                       style: OutlinedButton.styleFrom(
                         minimumSize: const Size.fromHeight(46),
                         foregroundColor: AppColors.dangerInk,
@@ -2661,7 +2658,7 @@ class _LiabilityDetailsSheet extends StatelessWidget {
                           color: AppColors.danger.withValues(alpha: .32),
                         ),
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
+                          borderRadius: AppRadii.card,
                         ),
                       ),
                     ),
@@ -2681,6 +2678,13 @@ class _LiabilityDetailsSheet extends StatelessWidget {
         .map((word) => '${word[0].toUpperCase()}${word.substring(1)}')
         .join(' ');
   }
+
+  String _repaymentLabel(String value) => switch (value) {
+    'AMORTIZED' => 'Regular loan payments',
+    'REVOLVING' => 'Reusable credit',
+    'INSTALLMENT' => 'Fixed instalments',
+    _ => 'Track amount owed',
+  };
 }
 
 class _AllocationMetric extends StatelessWidget {
@@ -2701,7 +2705,7 @@ class _AllocationMetric extends StatelessWidget {
     padding: const EdgeInsets.all(12),
     decoration: BoxDecoration(
       color: background.withValues(alpha: .62),
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: AppRadii.card,
       border: Border.all(color: tone.withValues(alpha: .1)),
     ),
     child: Column(
@@ -2713,15 +2717,15 @@ class _AllocationMetric extends StatelessWidget {
           label,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: GoogleFonts.inter(fontSize: 9, color: AppColors.muted),
+          style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.muted),
         ),
         const SizedBox(height: 3),
         Text(
           formatCurrency(value),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: GoogleFonts.inter(
-            fontSize: 11,
+          style: GoogleFonts.dmSans(
+            fontSize: 12,
             fontWeight: FontWeight.w800,
             color: AppColors.ink,
           ),

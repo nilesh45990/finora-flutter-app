@@ -46,7 +46,7 @@ class AppFilterSheet extends StatelessWidget {
                   child: Text(
                     title,
                     textAlign: TextAlign.center,
-                    style: GoogleFonts.inter(
+                    style: GoogleFonts.dmSans(
                       fontSize: 17,
                       fontWeight: FontWeight.w700,
                       color: AppColors.ink,
@@ -73,7 +73,7 @@ class AppFilterSheet extends StatelessWidget {
                       minimumSize: const Size.fromHeight(48),
                       side: const BorderSide(color: AppColors.fieldBorder),
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
+                        borderRadius: AppRadii.card,
                       ),
                     ),
                     child: const Text('Cancel'),
@@ -104,7 +104,7 @@ class AppFilterSectionLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Text(
     label,
-    style: GoogleFonts.inter(
+    style: GoogleFonts.dmSans(
       fontSize: 12,
       fontWeight: FontWeight.w700,
       color: AppColors.fieldLabel,
@@ -133,7 +133,7 @@ class AppFilterChoice extends StatelessWidget {
     side: BorderSide(
       color: selected ? AppColors.primary : AppColors.fieldBorder,
     ),
-    labelStyle: GoogleFonts.inter(
+    labelStyle: GoogleFonts.dmSans(
       fontSize: 12,
       fontWeight: FontWeight.w600,
       color: selected ? AppColors.primaryStrong : AppColors.fieldLabel,
@@ -159,7 +159,7 @@ class AppFilterSwitch extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SwitchListTile.adaptive(
     contentPadding: EdgeInsets.zero,
-    title: Text(label, style: GoogleFonts.inter(fontWeight: FontWeight.w600)),
+    title: Text(label, style: GoogleFonts.dmSans(fontWeight: FontWeight.w600)),
     subtitle: subtitle == null ? null : Text(subtitle!),
     value: value,
     activeTrackColor: AppColors.primary,

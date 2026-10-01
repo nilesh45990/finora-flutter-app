@@ -18,26 +18,26 @@ const int _maxTenureMonths = 600;
 const _repaymentModelOptions = [
   (
     value: 'AMORTIZED',
-    label: 'Amortized',
-    description: 'Regular principal and interest payments',
+    label: 'Regular loan payments',
+    description: 'A loan repaid with regular payments',
     icon: Icons.trending_down_rounded,
   ),
   (
     value: 'REVOLVING',
-    label: 'Revolving',
-    description: 'A reusable balance such as credit or overdraft',
+    label: 'Reusable credit',
+    description: 'A credit card, credit line, or overdraft',
     icon: Icons.sync_alt_rounded,
   ),
   (
     value: 'INSTALLMENT',
-    label: 'Installment',
-    description: 'A fixed purchase or balance repaid over time',
+    label: 'Fixed instalments',
+    description: 'A purchase or balance repaid over time',
     icon: Icons.calendar_view_month_rounded,
   ),
   (
     value: 'BALANCE_ONLY',
-    label: 'Balance only',
-    description: 'Track the amount without a repayment structure',
+    label: 'Just track what I owe',
+    description: 'Track the amount without a fixed payment plan',
     icon: Icons.account_balance_wallet_outlined,
   ),
 ];
@@ -202,7 +202,7 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
     double size, {
     FontWeight weight = FontWeight.w500,
     Color color = AppColors.ink,
-  }) => GoogleFonts.inter(fontSize: size, fontWeight: weight, color: color);
+  }) => GoogleFonts.dmSans(fontSize: size, fontWeight: weight, color: color);
 
   double? _optionalValue(TextEditingController controller) =>
       controller.text.trim().isEmpty
@@ -274,7 +274,7 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
           padding: const EdgeInsets.fromLTRB(20, 6, 20, 28),
           children: [
             Text(
-              'Choose liability type',
+              'What kind of debt is it?',
               style: _style(19, weight: FontWeight.w800),
             ),
             const SizedBox(height: 16),
@@ -320,7 +320,7 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
           children: [
             Text(
-              'Choose repayment model',
+              'How is this repaid?',
               style: _style(19, weight: FontWeight.w800),
             ),
             const SizedBox(height: 14),
@@ -499,7 +499,7 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
             icon: const Icon(Icons.arrow_back_rounded),
           ),
           title: Text(
-            _editing ? 'Edit liability' : 'New liability',
+            _editing ? 'Edit loan or debt' : 'Add a loan or debt',
             style: _style(18, weight: FontWeight.w700),
           ),
         ),
@@ -572,7 +572,7 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
               ),
               const SizedBox(height: 8),
               Text(
-                'Choose a credit-card account to prefill the lender and account details, or enter the liability yourself.',
+                'Choose a credit-card account to fill in its details, or add another loan or debt yourself.',
                 style: _style(13, color: AppColors.bodyText),
               ),
               const SizedBox(height: 24),
@@ -622,7 +622,7 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
               OutlinedButton.icon(
                 onPressed: () => setState(() => _setupComplete = true),
                 icon: const Icon(Icons.edit_outlined),
-                label: const Text('Enter liability manually'),
+                label: const Text('Add another loan or debt'),
                 style: OutlinedButton.styleFrom(
                   minimumSize: const Size.fromHeight(54),
                 ),
@@ -631,7 +631,7 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
               Text(
                 'Linked card balances stay synchronized with Accounts. Prefilled details can still be reviewed before saving.',
                 textAlign: TextAlign.center,
-                style: _style(11, color: AppColors.muted),
+                style: _style(12, color: AppColors.muted),
               ),
             ],
           ),
@@ -662,7 +662,7 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        _sectionLabel('LIABILITY DETAILS'),
+                        _sectionLabel('WHAT DO YOU OWE?'),
                         const SizedBox(height: 10),
                         _whiteCard(_identityFields()),
                         const SizedBox(height: 24),
@@ -684,30 +684,16 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
                           _scheduleCard(),
                         ],
                         const SizedBox(height: 24),
-                        _sectionLabel('A LITTLE CONTEXT'),
+                        _financeTermsCard(),
                         const SizedBox(height: 10),
-                        _whiteCard(
-                          Padding(
-                            padding: const EdgeInsets.all(18),
-                            child: TextFormField(
-                              controller: _notes,
-                              minLines: 3,
-                              maxLines: 5,
-                              textCapitalization: TextCapitalization.sentences,
-                              decoration: const InputDecoration(
-                                labelText: 'Notes (optional)',
-                                hintText: 'Anything useful to remember',
-                              ),
-                            ),
-                          ),
-                        ),
+                        _advancedCard(),
                         if (_saveError != null) ...[
                           const SizedBox(height: 16),
                           Container(
                             padding: const EdgeInsets.all(13),
                             decoration: BoxDecoration(
                               color: AppColors.dangerSoft,
-                              borderRadius: BorderRadius.circular(14),
+                              borderRadius: AppRadii.card,
                             ),
                             child: Row(
                               children: [
@@ -742,11 +728,72 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
     );
   }
 
+  Widget _advancedCard() => _whiteCard(
+    ExpansionTile(
+      shape: const Border(),
+      collapsedShape: const Border(),
+      tilePadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
+      childrenPadding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
+      title: Text('More options', style: _style(14, weight: FontWeight.w700)),
+      subtitle: Text(
+        'Optional settings for how this debt is tracked',
+        style: _style(12, color: AppColors.muted),
+      ),
+      children: [
+        if (_editing) ...[
+          InkWell(
+            onTap: _linkedCardEmi ? null : _pickRepaymentModel,
+            borderRadius: AppRadii.card,
+            child: InputDecorator(
+              decoration: InputDecoration(
+                labelText: 'How is this repaid?',
+                helperText: _linkedCardEmi
+                    ? 'Set by the card purchase.'
+                    : 'Finora selected this from the debt type.',
+                suffixIcon: _linkedCardEmi
+                    ? null
+                    : const Icon(Icons.keyboard_arrow_down_rounded),
+              ),
+              child: Text(
+                _repaymentModelLabel,
+                style: _style(14, weight: FontWeight.w600),
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+        ],
+        TextFormField(
+          controller: _accountLastFour,
+          keyboardType: TextInputType.number,
+          inputFormatters: [
+            FilteringTextInputFormatter.digitsOnly,
+            LengthLimitingTextInputFormatter(4),
+          ],
+          decoration: const InputDecoration(
+            labelText: 'Account last four (optional)',
+            hintText: '1234',
+          ),
+        ),
+        const SizedBox(height: 16),
+        TextFormField(
+          controller: _notes,
+          minLines: 3,
+          maxLines: 5,
+          textCapitalization: TextCapitalization.sentences,
+          decoration: const InputDecoration(
+            labelText: 'Notes (optional)',
+            hintText: 'Anything useful to remember',
+          ),
+        ),
+      ],
+    ),
+  );
+
   Widget _amountCard() => Container(
     padding: const EdgeInsets.fromLTRB(24, 22, 24, 18),
     decoration: BoxDecoration(
       color: AppColors.primarySoft.withValues(alpha: .68),
-      borderRadius: BorderRadius.circular(28),
+      borderRadius: AppRadii.pagePanel,
     ),
     child: Column(
       children: [
@@ -804,7 +851,7 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
               ? 'Change this through payments or adjustments'
               : 'INR · Opening balance',
           textAlign: TextAlign.center,
-          style: _style(11, color: AppColors.bodyText),
+          style: _style(12, color: AppColors.bodyText),
         ),
       ],
     ),
@@ -816,10 +863,10 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
       children: [
         InkWell(
           onTap: _linkedCardEmi ? null : _pickType,
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: AppRadii.card,
           child: InputDecorator(
             decoration: InputDecoration(
-              labelText: 'Liability type',
+              labelText: 'What kind of debt is it?',
               suffixIcon: _linkedCardEmi
                   ? null
                   : const Icon(Icons.keyboard_arrow_down_rounded),
@@ -844,26 +891,6 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
           ),
         ),
         const SizedBox(height: 16),
-        if (_editing) ...[
-          InkWell(
-            onTap: _linkedCardEmi ? null : _pickRepaymentModel,
-            borderRadius: BorderRadius.circular(14),
-            child: InputDecorator(
-              decoration: InputDecoration(
-                labelText: 'Repayment model',
-                helperText: _linkedCardEmi ? 'Set by the card purchase.' : 'Change a flexible balance to an installment when needed.',
-                suffixIcon: _linkedCardEmi
-                    ? null
-                    : const Icon(Icons.keyboard_arrow_down_rounded),
-              ),
-              child: Text(
-                _repaymentModelLabel,
-                style: _style(14, weight: FontWeight.w600),
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-        ],
         if (_type == 'CREDIT_CARD') ...[
           DropdownButtonFormField<String>(
             initialValue: _linkedAccountId,
@@ -929,7 +956,7 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
             hintText: 'e.g. Home loan or GST due',
           ),
           validator: (value) => value == null || value.trim().isEmpty
-              ? 'Liability name is required.'
+              ? 'Enter a name for this loan or debt.'
               : null,
         ),
         const SizedBox(height: 16),
@@ -938,25 +965,10 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
           textCapitalization: TextCapitalization.words,
           textInputAction: TextInputAction.next,
           decoration: const InputDecoration(
-            labelText: 'Lender or person owed',
+            labelText: 'Bank or person you owe (optional)',
             hintText: 'Optional',
           ),
         ),
-        if (_editing) ...[
-          const SizedBox(height: 16),
-          TextFormField(
-            controller: _accountLastFour,
-            keyboardType: TextInputType.number,
-            inputFormatters: [
-              FilteringTextInputFormatter.digitsOnly,
-              LengthLimitingTextInputFormatter(4),
-            ],
-            decoration: const InputDecoration(
-              labelText: 'Account last four (optional)',
-              hintText: '1234',
-            ),
-          ),
-        ],
       ],
     ),
   );
@@ -971,17 +983,17 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
             enabled: !_linkedCardEmi,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             decoration: const InputDecoration(
-              labelText: 'Original amount',
+              labelText: 'Amount originally borrowed',
               prefixText: '₹ ',
             ),
             validator: (value) {
               final amount = double.tryParse(value?.trim() ?? '');
               if (amount == null || !amount.isFinite || amount <= 0) {
-                return 'Original amount is required.';
+                return 'Enter the amount originally borrowed.';
               }
               final balance = double.tryParse(_balance.text.trim());
               return balance != null && balance > amount
-                  ? 'Original amount cannot be below the balance.'
+                  ? 'The original amount cannot be below the amount still owed.'
                   : null;
             },
           ),
@@ -1006,8 +1018,9 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
             controller: _interestRate,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             decoration: const InputDecoration(
-              labelText: 'APR (optional)',
+              labelText: 'Yearly interest rate (APR, optional)',
               suffixText: '%',
+              helperText: 'APR is the yearly cost of borrowing. Leave it blank if you do not know it.',
             ),
             validator: (value) => _validateOptionalPositiveNumber(
               value,
@@ -1016,6 +1029,42 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
             ),
           ),
         ],
+      ],
+    ),
+  );
+
+  Widget _financeTermsCard() => _whiteCard(
+    ExpansionTile(
+      shape: const Border(),
+      collapsedShape: const Border(),
+      tilePadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
+      childrenPadding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
+      title: Text(
+        'Finance terms explained',
+        style: _style(14, weight: FontWeight.w700),
+      ),
+      subtitle: Text(
+        'Plain-language help for APR, EMI, tenure, and credit limits',
+        style: _style(12, color: AppColors.muted),
+      ),
+      children: const [
+        _FinanceTerm(
+          term: 'APR',
+          meaning: 'The yearly interest rate charged on borrowed money.',
+        ),
+        _FinanceTerm(
+          term: 'EMI',
+          meaning: 'A fixed instalment usually paid every month.',
+        ),
+        _FinanceTerm(
+          term: 'Tenure',
+          meaning: 'The total number of months or years allowed for repayment.',
+        ),
+        _FinanceTerm(
+          term: 'Credit-limit usage',
+          meaning:
+              'How much of your available card limit is currently being used.',
+        ),
       ],
     ),
   );
@@ -1066,7 +1115,7 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
               : _paymentFrequency == 'MONTHLY'
               ? 'Payment is expected each month.'
               : 'Payment is expected each year. Set the next due date below.',
-          style: _style(11, color: AppColors.muted),
+          style: _style(12, color: AppColors.muted),
         ),
         const SizedBox(height: 16),
         if (_model == 'REVOLVING') ...[
@@ -1180,7 +1229,7 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
     required VoidCallback onClear,
   }) => InkWell(
     onTap: onPick,
-    borderRadius: BorderRadius.circular(14),
+    borderRadius: AppRadii.card,
     child: InputDecorator(
       decoration: InputDecoration(
         labelText: label,
@@ -1270,8 +1319,8 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
           if (_model == 'REVOLVING') ...[
             const SizedBox(height: 8),
             Text(
-              'Revolving balances can use reminders, but payments must be recorded after the statement split is known.',
-              style: _style(11, color: AppColors.muted),
+              'Reusable credit can use reminders, but payments must be recorded after the statement breakdown is known.',
+              style: _style(12, color: AppColors.muted),
             ),
           ],
           if (_schedule != 'NONE') ...[
@@ -1345,7 +1394,7 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
                     ? 'Saving…'
                     : _editing
                     ? 'Save changes'
-                    : 'Add liability',
+                    : 'Add loan or debt',
               ),
               style: FilledButton.styleFrom(
                 minimumSize: const Size.fromHeight(54),
@@ -1360,7 +1409,7 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
   Widget _whiteCard(Widget child) => Container(
     decoration: BoxDecoration(
       color: AppColors.card,
-      borderRadius: BorderRadius.circular(22),
+      borderRadius: AppRadii.card,
       border: Border.all(color: AppColors.cardBorder),
       boxShadow: const [
         BoxShadow(
@@ -1380,5 +1429,44 @@ class _LiabilityEditorState extends State<LiabilityEditor> {
       weight: FontWeight.w800,
       color: AppColors.muted,
     ).copyWith(letterSpacing: .8),
+  );
+}
+
+class _FinanceTerm extends StatelessWidget {
+  final String term;
+  final String meaning;
+
+  const _FinanceTerm({required this.term, required this.meaning});
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 12),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: 112,
+          child: Text(
+            term,
+            style: GoogleFonts.dmSans(
+              fontSize: 12,
+              fontWeight: FontWeight.w800,
+              color: AppColors.ink,
+            ),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            meaning,
+            style: GoogleFonts.dmSans(
+              fontSize: 12,
+              height: 1.45,
+              color: AppColors.muted,
+            ),
+          ),
+        ),
+      ],
+    ),
   );
 }

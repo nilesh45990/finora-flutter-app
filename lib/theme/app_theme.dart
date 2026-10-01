@@ -3,8 +3,8 @@ import 'package:google_fonts/google_fonts.dart';
 
 import 'app_colors.dart';
 
-/// App theme matching the Finora web login page:
-/// Inter for body, Georgia/serif for big headings, purple primary.
+/// Finora's shared visual language: calm financial blue, cool neutral
+/// surfaces, and DM Sans for clear numbers and compact mobile labels.
 class AppTheme {
   AppTheme._();
 
@@ -20,57 +20,57 @@ class AppTheme {
     );
 
     return base.copyWith(
-      textTheme: GoogleFonts.interTextTheme(base.textTheme).copyWith(
-        displayLarge: GoogleFonts.inter(
+      textTheme: GoogleFonts.dmSansTextTheme(base.textTheme).copyWith(
+        displayLarge: GoogleFonts.dmSans(
           fontSize: 42,
           height: 0.98,
           letterSpacing: -1.9,
           color: AppColors.loginInk,
         ),
-        headlineLarge: GoogleFonts.inter(
-          fontSize: 22,
+        headlineLarge: GoogleFonts.dmSans(
+          fontSize: 24,
           fontWeight: FontWeight.w700,
           color: AppColors.ink,
         ),
-        headlineMedium: GoogleFonts.inter(
-          fontSize: 18,
+        headlineMedium: GoogleFonts.dmSans(
+          fontSize: 20,
           fontWeight: FontWeight.w700,
           color: AppColors.ink,
         ),
-        headlineSmall: GoogleFonts.inter(
+        headlineSmall: GoogleFonts.dmSans(
+          fontSize: 17,
+          fontWeight: FontWeight.w700,
+          color: AppColors.ink,
+        ),
+        titleLarge: GoogleFonts.dmSans(
           fontSize: 16,
           fontWeight: FontWeight.w700,
           color: AppColors.ink,
         ),
-        titleLarge: GoogleFonts.inter(
-          fontSize: 15,
-          fontWeight: FontWeight.w600,
-          color: AppColors.ink,
-        ),
-        titleMedium: GoogleFonts.inter(
+        titleMedium: GoogleFonts.dmSans(
           fontSize: 14,
           fontWeight: FontWeight.w600,
           color: AppColors.ink,
         ),
-        titleSmall: GoogleFonts.inter(
+        titleSmall: GoogleFonts.dmSans(
           fontSize: 13,
           fontWeight: FontWeight.w600,
           color: AppColors.ink,
         ),
-        bodyLarge: GoogleFonts.inter(fontSize: 14, color: AppColors.bodyText),
-        bodyMedium: GoogleFonts.inter(fontSize: 13, color: AppColors.bodyText),
-        bodySmall: GoogleFonts.inter(fontSize: 12, color: AppColors.muted),
-        labelLarge: GoogleFonts.inter(
+        bodyLarge: GoogleFonts.dmSans(fontSize: 14, color: AppColors.bodyText),
+        bodyMedium: GoogleFonts.dmSans(fontSize: 13, color: AppColors.bodyText),
+        bodySmall: GoogleFonts.dmSans(fontSize: 12, color: AppColors.muted),
+        labelLarge: GoogleFonts.dmSans(
           fontSize: 14,
           fontWeight: FontWeight.w700,
           color: AppColors.ink,
         ),
-        labelMedium: GoogleFonts.inter(
+        labelMedium: GoogleFonts.dmSans(
           fontSize: 12,
           fontWeight: FontWeight.w600,
           color: AppColors.muted,
         ),
-        labelSmall: GoogleFonts.inter(
+        labelSmall: GoogleFonts.dmSans(
           fontSize: 11,
           fontWeight: FontWeight.w500,
           color: AppColors.muted,
@@ -79,7 +79,7 @@ class AppTheme {
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: AppColors.fieldBackground,
-        hintStyle: GoogleFonts.inter(
+        hintStyle: GoogleFonts.dmSans(
           color: AppColors.fieldPlaceholder,
           fontSize: 14,
         ),
@@ -88,29 +88,29 @@ class AppTheme {
           vertical: 16,
         ),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: AppRadii.control,
           borderSide: const BorderSide(color: AppColors.fieldBorder),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: AppRadii.control,
           borderSide: const BorderSide(color: AppColors.fieldBorder),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: AppRadii.control,
           borderSide: const BorderSide(color: AppColors.primary, width: 1.4),
         ),
         errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: AppRadii.control,
           borderSide: const BorderSide(color: AppColors.errorText),
         ),
       ),
       cardTheme: CardThemeData(
         color: AppColors.card,
-        elevation: 1,
-        shadowColor: const Color(0x12211D35),
+        elevation: 0.7,
+        shadowColor: const Color(0x1A102A43),
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: AppRadii.card,
           side: const BorderSide(color: AppColors.cardBorder),
         ),
       ),
@@ -120,13 +120,11 @@ class AppTheme {
           foregroundColor: Colors.white,
           minimumSize: const Size(44, 48),
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-          textStyle: GoogleFonts.inter(
+          textStyle: GoogleFonts.dmSans(
             fontSize: 13,
             fontWeight: FontWeight.w700,
           ),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-          ),
+          shape: RoundedRectangleBorder(borderRadius: AppRadii.control),
         ),
       ),
       floatingActionButtonTheme: const FloatingActionButtonThemeData(
@@ -140,13 +138,13 @@ class AppTheme {
         surfaceTintColor: Colors.transparent,
         showDragHandle: true,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          borderRadius: BorderRadius.vertical(top: AppRadii.sheetRadius),
         ),
       ),
       dialogTheme: DialogThemeData(
         backgroundColor: AppColors.card,
         surfaceTintColor: Colors.transparent,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        shape: RoundedRectangleBorder(borderRadius: AppRadii.card),
       ),
       dividerTheme: const DividerThemeData(
         color: AppColors.line,
@@ -163,15 +161,40 @@ class AppTheme {
           foregroundColor: Colors.white,
           minimumSize: const Size.fromHeight(54),
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-          textStyle: GoogleFonts.inter(
+          textStyle: GoogleFonts.dmSans(
             fontSize: 14,
             fontWeight: FontWeight.w800,
           ),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(13),
-          ),
-          elevation: 8,
+          shape: RoundedRectangleBorder(borderRadius: AppRadii.control),
+          elevation: 2,
           shadowColor: AppColors.primary.withValues(alpha: 0.24),
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: AppColors.primary,
+          side: const BorderSide(color: AppColors.primary),
+          minimumSize: const Size(44, 48),
+          textStyle: GoogleFonts.dmSans(fontWeight: FontWeight.w700),
+          shape: RoundedRectangleBorder(borderRadius: AppRadii.control),
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          foregroundColor: AppColors.primary,
+          textStyle: GoogleFonts.dmSans(fontWeight: FontWeight.w700),
+          shape: RoundedRectangleBorder(borderRadius: AppRadii.compact),
+        ),
+      ),
+      chipTheme: base.chipTheme.copyWith(
+        backgroundColor: AppColors.primarySoft,
+        selectedColor: AppColors.primary,
+        side: const BorderSide(color: AppColors.cardBorder),
+        shape: RoundedRectangleBorder(borderRadius: AppRadii.compact),
+        labelStyle: GoogleFonts.dmSans(
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+          color: AppColors.ink,
         ),
       ),
     );

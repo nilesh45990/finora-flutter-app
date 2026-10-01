@@ -5,6 +5,7 @@
          bank and payment SMS messages. Require Google Play declaration approval. -->
     <uses-permission android:name="android.permission.READ_SMS"/>
     <uses-permission android:name="android.permission.RECEIVE_SMS"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <!-- Dev API runs over plain http (see API_BASE). Production builds
          should switch API_BASE to https and remove this flag. -->
     <application

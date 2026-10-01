@@ -7,7 +7,7 @@ import '../theme/app_colors.dart';
 import '../utils/navigation.dart';
 
 const _editorWidth = 560.0;
-const _defaultColor = '#635BFF';
+const _defaultColor = '#0868B2';
 const _icons = [
   '🍔',
   '🍽️',
@@ -29,7 +29,7 @@ const _icons = [
   '⭐',
 ];
 const _colors = [
-  '#635BFF',
+  '#0868B2',
   '#3B82F6',
   '#14B8A6',
   '#22C55E',
@@ -92,7 +92,7 @@ class _CategoryEditorState extends State<CategoryEditor> {
   }
 
   TextStyle _style(double size, {FontWeight? weight, Color? color}) =>
-      GoogleFonts.inter(
+      GoogleFonts.dmSans(
         fontSize: size,
         fontWeight: weight,
         color: color ?? AppColors.ink,
@@ -289,11 +289,11 @@ class _CategoryEditorState extends State<CategoryEditor> {
                                       onChanged: (_) => setState(() {}),
                                       validator: (value) =>
                                           _normalizedColor(value) == null
-                                          ? 'Use a 6-digit hex color, such as #635BFF.'
+                                          ? 'Use a 6-digit hex color, such as #0868B2.'
                                           : null,
                                       decoration: _decoration(
                                         'Custom color',
-                                        '#635BFF',
+                                        '#0868B2',
                                       ),
                                     ),
                                   ],
@@ -306,7 +306,7 @@ class _CategoryEditorState extends State<CategoryEditor> {
                                 padding: const EdgeInsets.all(14),
                                 decoration: BoxDecoration(
                                   color: AppColors.errorBackground,
-                                  borderRadius: BorderRadius.circular(14),
+                                  borderRadius: AppRadii.card,
                                   border: Border.all(
                                     color: AppColors.errorBorder,
                                   ),
@@ -336,7 +336,7 @@ class _CategoryEditorState extends State<CategoryEditor> {
     padding: const EdgeInsets.all(22),
     decoration: BoxDecoration(
       color: _previewColor().withValues(alpha: .10),
-      borderRadius: BorderRadius.circular(28),
+      borderRadius: AppRadii.pagePanel,
     ),
     child: Row(
       children: [
@@ -346,7 +346,7 @@ class _CategoryEditorState extends State<CategoryEditor> {
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: _previewColor(),
-            borderRadius: BorderRadius.circular(20),
+            borderRadius: AppRadii.card,
           ),
           child: Text(
             _icon.text.trim().isEmpty ? '🏷️' : _icon.text.trim(),
@@ -381,7 +381,7 @@ class _CategoryEditorState extends State<CategoryEditor> {
     final selected = _icon.text.trim() == icon;
     return InkWell(
       onTap: () => setState(() => _icon.text = icon),
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: AppRadii.card,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 160),
         width: 48,
@@ -389,7 +389,7 @@ class _CategoryEditorState extends State<CategoryEditor> {
         alignment: Alignment.center,
         decoration: BoxDecoration(
           color: selected ? AppColors.primarySoft : AppColors.pageBackground,
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: AppRadii.card,
           border: Border.all(
             color: selected ? AppColors.primary : AppColors.cardBorder,
             width: selected ? 2 : 1,
@@ -447,9 +447,7 @@ class _CategoryEditorState extends State<CategoryEditor> {
                 style: FilledButton.styleFrom(
                   backgroundColor: AppColors.primary,
                   minimumSize: const Size.fromHeight(52),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                  ),
+                  shape: RoundedRectangleBorder(borderRadius: AppRadii.card),
                 ),
                 icon: _saving
                     ? const SizedBox(
@@ -484,7 +482,7 @@ class _CategoryEditorState extends State<CategoryEditor> {
   Widget _card(Widget child) => Container(
     decoration: BoxDecoration(
       color: AppColors.card,
-      borderRadius: BorderRadius.circular(22),
+      borderRadius: AppRadii.card,
       border: Border.all(color: AppColors.cardBorder),
       boxShadow: const [
         BoxShadow(
@@ -515,15 +513,15 @@ class _CategoryEditorState extends State<CategoryEditor> {
     filled: true,
     fillColor: AppColors.fieldBackground,
     border: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: AppRadii.card,
       borderSide: const BorderSide(color: AppColors.fieldBorder),
     ),
     enabledBorder: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: AppRadii.card,
       borderSide: const BorderSide(color: AppColors.fieldBorder),
     ),
     focusedBorder: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: AppRadii.card,
       borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
     ),
   );

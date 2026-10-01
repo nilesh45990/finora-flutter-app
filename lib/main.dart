@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'constants/branding.dart';
 import 'pages/accounts_page.dart';
@@ -43,9 +44,36 @@ import 'theme/app_theme.dart';
 import 'utils/navigation.dart';
 
 final navigatorKey = GlobalKey<NavigatorState>();
+const _messageSyncChannel = MethodChannel('com.finora.finora_app/message_sync');
+String? _pendingNativeRoute;
+bool _startupResolved = false;
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  _messageSyncChannel.setMethodCallHandler((call) async {
+    if (call.method != 'openNavigationRoute') return;
+    final route = call.arguments?.toString();
+    if (route != '/message-imports') return;
+    _openNativeRoute(route!);
+    await _messageSyncChannel.invokeMethod<void>('clearPendingNavigationRoute');
+  });
+  try {
+    final route = await _messageSyncChannel.invokeMethod<String>(
+      'takePendingNavigationRoute',
+    );
+    if (route == '/message-imports') _pendingNativeRoute = route;
+  } on MissingPluginException {
+    // Message-sync navigation is Android-only.
+  }
   runApp(const FinoraApp());
+}
+
+void _openNativeRoute(String route) {
+  if (!_startupResolved) {
+    _pendingNativeRoute = route;
+    return;
+  }
+  navigatorKey.currentState?.pushNamed(route);
 }
 
 /// Route table mirroring the web router in finora-web/src/App.tsx.
@@ -92,8 +120,10 @@ class FinoraApp extends StatelessWidget {
           final liability = ModalRoute.of(context)?.settings.arguments;
           if (liability is! Liability) {
             return Scaffold(
-              appBar: AppBar(title: const Text('Liability')),
-              body: const Center(child: Text('Invalid liability')),
+              appBar: AppBar(title: const Text('Loan or debt')),
+              body: const Center(
+                child: Text('This loan or debt is unavailable'),
+              ),
             );
           }
           return LiabilityEditPage(liability: liability);
@@ -191,8 +221,16 @@ class _StartupGateState extends State<_StartupGate> {
     await periodStore.load();
     final authed = await isAuthenticated();
     if (!mounted) return;
-    Navigator.of(context)
-        .pushReplacementNamed(authed ? '/dashboard' : '/login');
+    final pendingRoute = _pendingNativeRoute;
+    _pendingNativeRoute = null;
+    _startupResolved = true;
+    Navigator.of(context).pushReplacementNamed(
+      authed && pendingRoute == '/message-imports'
+          ? pendingRoute!
+          : authed
+          ? '/dashboard'
+          : '/login',
+    );
   }
 
   @override

@@ -49,7 +49,7 @@ const List<NavDestination> appDestinations = [
   ),
   NavDestination(
     id: 'liabilities',
-    label: 'Liabilities',
+    label: 'Loans & Debt',
     icon: Icons.credit_card_outlined,
   ),
   NavDestination(
@@ -98,6 +98,20 @@ const List<NavDestination> appDestinations = [
     label: 'Settings',
     icon: Icons.settings_outlined,
   ),
+];
+
+const _navigationGroups = [
+  (
+    label: 'EVERYDAY',
+    ids: ['dashboard', 'transactions', 'accounts', 'chat-transactions'],
+  ),
+  (
+    label: 'PLAN',
+    ids: ['liabilities', 'budget', 'goals', 'recurring-payments'],
+  ),
+  (label: 'GROW', ids: ['investments']),
+  (label: 'UNDERSTAND', ids: ['insights', 'reports']),
+  (label: 'MORE', ids: ['categories', 'notifications', 'settings']),
 ];
 
 class AppShell extends StatefulWidget {
@@ -261,7 +275,7 @@ class _AppShellState extends State<AppShell> {
   void _goBack() => goBackOrTo(context, '/dashboard');
 
   Future<void> _signOut() async {
-    await clearAuth();
+    await logout();
     clearPremiumAccess();
     if (!mounted) return;
     Navigator.of(context).pushNamedAndRemoveUntil('/login', (_) => false);
@@ -274,7 +288,7 @@ class _AppShellState extends State<AppShell> {
       builder: (context) => Dialog(
         alignment: Alignment.topRight,
         insetPadding: const EdgeInsets.only(top: 70, right: 16),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        shape: RoundedRectangleBorder(borderRadius: AppRadii.card),
         child: SizedBox(
           width: 280,
           child: Padding(
@@ -292,7 +306,7 @@ class _AppShellState extends State<AppShell> {
                         height: 44,
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(14),
+                          borderRadius: AppRadii.card,
                           gradient: const LinearGradient(
                             colors: [
                               AppColors.avatarGradientStart,
@@ -302,7 +316,7 @@ class _AppShellState extends State<AppShell> {
                         ),
                         child: Text(
                           user?.initials ?? 'U',
-                          style: GoogleFonts.inter(
+                          style: GoogleFonts.dmSans(
                             color: Colors.white,
                             fontWeight: FontWeight.w900,
                           ),
@@ -315,7 +329,7 @@ class _AppShellState extends State<AppShell> {
                           children: [
                             Text(
                               user?.name ?? 'User',
-                              style: GoogleFonts.inter(
+                              style: GoogleFonts.dmSans(
                                 fontSize: 14,
                                 fontWeight: FontWeight.w700,
                                 color: AppColors.ink,
@@ -326,7 +340,7 @@ class _AppShellState extends State<AppShell> {
                               (user?.email.isNotEmpty == true)
                                   ? user!.email
                                   : 'No email found',
-                              style: GoogleFonts.inter(
+                              style: GoogleFonts.dmSans(
                                 fontSize: 12,
                                 color: AppColors.muted,
                               ),
@@ -373,7 +387,7 @@ class _AppShellState extends State<AppShell> {
   }) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: AppRadii.compact,
       child: Padding(
         padding: const EdgeInsets.all(10),
         child: Row(
@@ -386,7 +400,7 @@ class _AppShellState extends State<AppShell> {
             const SizedBox(width: 12),
             Text(
               label,
-              style: GoogleFonts.inter(
+              style: GoogleFonts.dmSans(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
                 color: danger ? AppColors.danger : AppColors.ink,
@@ -419,26 +433,45 @@ class _AppShellState extends State<AppShell> {
                 0,
               );
 
-        final content = Padding(
-          padding: pagePadding,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _TopBar(
-                isHome: widget.selectedId == 'dashboard',
-                title: widget.title,
-                sub: widget.sub,
-                showMenuButton: !isDesktop,
-                user: _user,
-                unreadCount: _unreadCount,
-                onBell: () => _go('notifications'),
-                onAvatar: _showAvatarMenu,
-                onBack: _goBack,
-              ),
-              Expanded(child: widget.body),
-            ],
-          ),
+        final topBar = _TopBar(
+          isHome: widget.selectedId == 'dashboard',
+          title: widget.title,
+          sub: widget.sub,
+          showMenuButton: !isDesktop,
+          user: _user,
+          unreadCount: _unreadCount,
+          onBell: () => _go('notifications'),
+          onAvatar: _showAvatarMenu,
+          onBack: _goBack,
         );
+        final content = constraints.maxWidth <= 640
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  topBar,
+                  Expanded(
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        widget.selectedId == 'dashboard' ? 20 : 14,
+                        16,
+                        widget.selectedId == 'dashboard' ? 20 : 14,
+                        0,
+                      ),
+                      child: widget.body,
+                    ),
+                  ),
+                ],
+              )
+            : Padding(
+                padding: pagePadding,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    topBar,
+                    Expanded(child: widget.body),
+                  ],
+                ),
+              );
 
         if (isDesktop) {
           return Scaffold(
@@ -468,13 +501,21 @@ class _AppShellState extends State<AppShell> {
         }
 
         return AnnotatedRegion<SystemUiOverlayStyle>(
-          value: const SystemUiOverlayStyle(
-            statusBarColor: Colors.transparent,
-            statusBarIconBrightness: Brightness.dark,
-            statusBarBrightness: Brightness.light,
-            systemNavigationBarColor: Colors.white,
-            systemNavigationBarIconBrightness: Brightness.dark,
-          ),
+          value: constraints.maxWidth <= 640
+              ? const SystemUiOverlayStyle(
+                  statusBarColor: AppColors.primary,
+                  statusBarIconBrightness: Brightness.light,
+                  statusBarBrightness: Brightness.dark,
+                  systemNavigationBarColor: Colors.white,
+                  systemNavigationBarIconBrightness: Brightness.dark,
+                )
+              : const SystemUiOverlayStyle(
+                  statusBarColor: Colors.transparent,
+                  statusBarIconBrightness: Brightness.dark,
+                  statusBarBrightness: Brightness.light,
+                  systemNavigationBarColor: Colors.white,
+                  systemNavigationBarIconBrightness: Brightness.dark,
+                ),
           child: Scaffold(
             backgroundColor: shellBackground,
             drawer: Drawer(
@@ -525,20 +566,23 @@ class _AppShellState extends State<AppShell> {
     // on desktop instead of floating as a pill.
     return Material(
       elevation: 8,
-      borderRadius: BorderRadius.circular(999),
+      borderRadius: AppRadii.pill,
       color: Colors.transparent,
       child: InkWell(
         onTap: () => _go('chat-transactions'),
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: AppRadii.pill,
         child: Container(
           height: 48,
           padding: EdgeInsets.symmetric(horizontal: compact ? 0 : 17),
           width: compact ? 48 : null,
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(999),
+            borderRadius: AppRadii.pill,
             border: Border.all(color: Colors.white.withValues(alpha: 0.32)),
             gradient: const LinearGradient(
-              colors: [AppColors.primary, Color(0xFF806CF0)],
+              colors: [
+                AppColors.balanceGradientStart,
+                AppColors.balanceGradientEnd,
+              ],
             ),
             boxShadow: const [
               BoxShadow(
@@ -569,7 +613,7 @@ class _AppShellState extends State<AppShell> {
                 const SizedBox(width: 9),
                 Text(
                   'Chat Agent',
-                  style: GoogleFonts.inter(
+                  style: GoogleFonts.dmSans(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
                     color: Colors.white,
@@ -621,14 +665,14 @@ class _Sidebar extends StatelessWidget {
                     height: 30,
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: AppRadii.compact,
                       gradient: const LinearGradient(
                         colors: [AppColors.primary, AppColors.logoGradientEnd],
                       ),
                     ),
                     child: Text(
                       'F',
-                      style: GoogleFonts.inter(
+                      style: GoogleFonts.dmSans(
                         color: Colors.white,
                         fontWeight: FontWeight.w800,
                       ),
@@ -638,7 +682,7 @@ class _Sidebar extends StatelessWidget {
                   Expanded(
                     child: Text(
                       Branding.productName,
-                      style: GoogleFonts.inter(
+                      style: GoogleFonts.dmSans(
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
                         color: AppColors.ink,
@@ -658,13 +702,31 @@ class _Sidebar extends StatelessWidget {
               child: ListView(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 children: [
-                  for (final dest in appDestinations)
-                    _NavTile(
-                      dest: dest,
-                      active: dest.id == selectedId,
-                      badgeCount: dest.id == 'notifications' ? unreadCount : 0,
-                      onTap: () => onSelect(dest.id),
+                  for (final group in _navigationGroups) ...[
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+                      child: Text(
+                        group.label,
+                        style: GoogleFonts.dmSans(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: .8,
+                          color: AppColors.muted,
+                        ),
+                      ),
                     ),
+                    for (final dest in appDestinations.where(
+                      (destination) => group.ids.contains(destination.id),
+                    ))
+                      _NavTile(
+                        dest: dest,
+                        active: dest.id == selectedId,
+                        badgeCount: dest.id == 'notifications'
+                            ? unreadCount
+                            : 0,
+                        onTap: () => onSelect(dest.id),
+                      ),
+                  ],
                   if (access?.active == true)
                     _NavTile(
                       dest: const NavDestination(
@@ -682,7 +744,7 @@ class _Sidebar extends StatelessWidget {
                       padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(
                         color: AppColors.upgradeCardBackground,
-                        borderRadius: BorderRadius.circular(14),
+                        borderRadius: AppRadii.card,
                         border: Border.all(color: AppColors.upgradeCardBorder),
                       ),
                       child: Column(
@@ -690,7 +752,7 @@ class _Sidebar extends StatelessWidget {
                         children: [
                           Text(
                             '⭐ Upgrade to Premium',
-                            style: GoogleFonts.inter(
+                            style: GoogleFonts.dmSans(
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
                               color: AppColors.ink,
@@ -699,8 +761,8 @@ class _Sidebar extends StatelessWidget {
                           const SizedBox(height: 8),
                           Text(
                             'Unlock AI insights, forecasts and reports.',
-                            style: GoogleFonts.inter(
-                              fontSize: 11,
+                            style: GoogleFonts.dmSans(
+                              fontSize: 12,
                               color: AppColors.bodyText,
                               height: 1.5,
                             ),
@@ -715,12 +777,12 @@ class _Sidebar extends StatelessWidget {
                                 padding: const EdgeInsets.symmetric(
                                   vertical: 9,
                                 ),
-                                textStyle: GoogleFonts.inter(
+                                textStyle: GoogleFonts.dmSans(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w600,
                                 ),
                                 shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(9),
+                                  borderRadius: AppRadii.compact,
                                 ),
                               ),
                               child: const Text('Upgrade Now'),
@@ -751,7 +813,7 @@ class _Sidebar extends StatelessWidget {
                     ),
                     child: Text(
                       user?.initials ?? 'U',
-                      style: GoogleFonts.inter(
+                      style: GoogleFonts.dmSans(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
                         color: Colors.white,
@@ -766,7 +828,7 @@ class _Sidebar extends StatelessWidget {
                         Text(
                           user?.name ?? 'User',
                           overflow: TextOverflow.ellipsis,
-                          style: GoogleFonts.inter(
+                          style: GoogleFonts.dmSans(
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
                             color: AppColors.ink,
@@ -777,8 +839,8 @@ class _Sidebar extends StatelessWidget {
                               ? user!.email
                               : 'No email found',
                           overflow: TextOverflow.ellipsis,
-                          style: GoogleFonts.inter(
-                            fontSize: 11,
+                          style: GoogleFonts.dmSans(
+                            fontSize: 12,
                             color: AppColors.muted,
                           ),
                         ),
@@ -823,10 +885,10 @@ class _NavTile extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 6),
       child: Material(
         color: active ? AppColors.primarySoft : Colors.transparent,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: AppRadii.control,
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: AppRadii.control,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             child: Row(
@@ -840,7 +902,7 @@ class _NavTile extends StatelessWidget {
                 Expanded(
                   child: Text(
                     dest.label,
-                    style: GoogleFonts.inter(
+                    style: GoogleFonts.dmSans(
                       fontSize: 13.5,
                       fontWeight: active ? FontWeight.w600 : FontWeight.w500,
                       color: active ? AppColors.primary : AppColors.muted,
@@ -856,13 +918,13 @@ class _NavTile extends StatelessWidget {
                     ),
                     decoration: BoxDecoration(
                       color: AppColors.dangerSoft,
-                      borderRadius: BorderRadius.circular(999),
+                      borderRadius: AppRadii.pill,
                     ),
                     child: Text(
                       badgeCount > 99 ? '99+' : '$badgeCount',
                       textAlign: TextAlign.center,
-                      style: GoogleFonts.inter(
-                        fontSize: 10,
+                      style: GoogleFonts.dmSans(
+                        fontSize: 12,
                         fontWeight: FontWeight.w700,
                         color: AppColors.dangerInk,
                       ),
@@ -907,42 +969,37 @@ class _TopBar extends StatelessWidget {
         final narrow = constraints.maxWidth <= 640;
         if (narrow) {
           final condensedPeriod = constraints.maxWidth < 400;
-          final name = user?.name.trim().split(RegExp(r'\s+')).firstOrNull;
-          final hour = DateTime.now().hour;
-          final greeting = hour < 12
-              ? 'Good morning'
-              : hour < 17
-              ? 'Good afternoon'
-              : 'Good evening';
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          return Container(
+            color: AppColors.primary,
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+            child: Row(
               children: [
-                Row(
-                  children: [
-                    if (!isHome) ...[
-                      _HeaderBackButton(onTap: onBack),
-                      const SizedBox(width: 8),
-                    ],
-                    Expanded(
-                      child: Text(
-                        isHome
-                            ? '$greeting, ${name == null || name.isEmpty ? 'there' : name}'
-                            : title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: GoogleFonts.inter(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -.6,
-                          color: AppColors.ink,
-                        ),
-                      ),
+                _HeaderIconButton(
+                  icon: isHome ? Icons.menu_rounded : Icons.arrow_back_rounded,
+                  tooltip: isHome ? 'Open menu' : 'Back',
+                  onTap: isHome
+                      ? () => Scaffold.of(context).openDrawer()
+                      : onBack,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.dmSans(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -.25,
+                      color: Colors.white,
                     ),
-                    const SizedBox(width: 8),
-                    _PeriodPill(compact: true, condensed: condensedPeriod),
-                  ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                _PeriodPill(
+                  compact: true,
+                  condensed: condensedPeriod,
+                  inverted: true,
                 ),
               ],
             ),
@@ -973,7 +1030,7 @@ class _TopBar extends StatelessWidget {
                       children: [
                         Text(
                           title,
-                          style: GoogleFonts.inter(
+                          style: GoogleFonts.dmSans(
                             fontSize: 22,
                             fontWeight: FontWeight.w700,
                             color: AppColors.ink,
@@ -982,7 +1039,7 @@ class _TopBar extends StatelessWidget {
                         const SizedBox(height: 4),
                         Text(
                           sub,
-                          style: GoogleFonts.inter(
+                          style: GoogleFonts.dmSans(
                             fontSize: 13,
                             color: AppColors.muted,
                           ),
@@ -991,8 +1048,6 @@ class _TopBar extends StatelessWidget {
                     ),
                   ),
                   if (!narrow) const _PeriodPill(),
-                  if (!narrow) const SizedBox(width: 12),
-                  if (!narrow) _searchBox(220),
                   if (!narrow) const SizedBox(width: 12),
                   _BellButton(unreadCount: unreadCount, onTap: onBell),
                   const SizedBox(width: 12),
@@ -1006,36 +1061,6 @@ class _TopBar extends StatelessWidget {
           ),
         );
       },
-    );
-  }
-
-  Widget _searchBox(double width) {
-    return Container(
-      width: width,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppColors.line),
-      ),
-      child: Row(
-        children: [
-          const Icon(Icons.search, size: 14, color: AppColors.muted),
-          const SizedBox(width: 8),
-          Expanded(
-            child: TextField(
-              decoration: InputDecoration.collapsed(
-                hintText: 'Search anything...',
-                hintStyle: GoogleFonts.inter(
-                  fontSize: 13,
-                  color: AppColors.muted,
-                ),
-              ),
-              style: GoogleFonts.inter(fontSize: 13, color: AppColors.ink),
-            ),
-          ),
-        ],
-      ),
     );
   }
 }
@@ -1122,44 +1147,23 @@ class _MobileBottomBar extends StatelessWidget {
         button: true,
         child: InkWell(
           onTap: id == 'more' ? onMore : () => onSelect(id),
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: AppRadii.card,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Container(
                 width: 42,
-                height: 34,
+                height: 30,
                 alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: active
-                      ? prominent
-                            ? AppColors.primary
-                            : AppColors.primarySoft
-                      : Colors.transparent,
-                  borderRadius: BorderRadius.circular(12),
-                  boxShadow: active
-                      ? [
-                          BoxShadow(
-                            color: AppColors.primary.withValues(alpha: .16),
-                            blurRadius: 9,
-                            offset: const Offset(0, 3),
-                          ),
-                        ]
-                      : null,
-                ),
                 child: Stack(
                   clipBehavior: Clip.none,
                   alignment: Alignment.center,
                   children: [
                     Icon(
                       icon,
-                      size: prominent ? 22 : 21,
-                      color: active
-                          ? prominent
-                                ? Colors.white
-                                : AppColors.primary
-                          : AppColors.muted,
+                      size: prominent ? 23 : 22,
+                      color: active ? AppColors.primary : AppColors.muted,
                     ),
                     if (badgeCount > 0)
                       Positioned(
@@ -1181,16 +1185,53 @@ class _MobileBottomBar extends StatelessWidget {
               const SizedBox(height: 2),
               Text(
                 label,
-                style: GoogleFonts.inter(
-                  fontSize: 9,
+                style: GoogleFonts.dmSans(
+                  fontSize: 12,
                   fontWeight: active ? FontWeight.w700 : FontWeight.w500,
                   color: active ? AppColors.primary : AppColors.muted,
+                ),
+              ),
+              const SizedBox(height: 3),
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                width: active ? 20 : 0,
+                height: 2,
+                decoration: BoxDecoration(
+                  color: AppColors.primary,
+                  borderRadius: AppRadii.pill,
                 ),
               ),
             ],
           ),
         ),
       ),
+    );
+  }
+}
+
+class _HeaderIconButton extends StatelessWidget {
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  const _HeaderIconButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      onPressed: onTap,
+      tooltip: tooltip,
+      style: IconButton.styleFrom(
+        backgroundColor: Colors.transparent,
+        foregroundColor: Colors.white,
+        minimumSize: const Size.square(40),
+        padding: EdgeInsets.zero,
+      ),
+      icon: Icon(icon, size: 24),
     );
   }
 }
@@ -1210,16 +1251,16 @@ class _ToolButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return Material(
       color: Colors.white,
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: AppRadii.control,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: AppRadii.control,
         child: Container(
           width: 38,
           height: 38,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: AppRadii.control,
             border: Border.all(color: AppColors.line),
           ),
           child: Icon(icon, size: 18, color: AppColors.ink),
@@ -1276,7 +1317,7 @@ class _AvatarButton extends StatelessWidget {
         backgroundColor: AppColors.primarySoft,
         child: Text(
           initials,
-          style: GoogleFonts.inter(
+          style: GoogleFonts.dmSans(
             fontSize: 14,
             fontWeight: FontWeight.w700,
             color: AppColors.primaryStrong,
@@ -1307,7 +1348,7 @@ class ShellPlaceholder extends StatelessWidget {
       body: Center(
         child: Text(
           '$title — coming soon',
-          style: GoogleFonts.inter(color: AppColors.muted),
+          style: GoogleFonts.dmSans(color: AppColors.muted),
         ),
       ),
     );
@@ -1363,8 +1404,13 @@ class _BellButton extends StatelessWidget {
 class _PeriodPill extends StatelessWidget {
   final bool compact;
   final bool condensed;
+  final bool inverted;
 
-  const _PeriodPill({this.compact = false, this.condensed = false});
+  const _PeriodPill({
+    this.compact = false,
+    this.condensed = false,
+    this.inverted = false,
+  });
 
   static final DateTime _firstMonth = DateTime(2000);
 
@@ -1376,7 +1422,7 @@ class _PeriodPill extends StatelessWidget {
         showDragHandle: true,
         backgroundColor: Colors.white,
         shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          borderRadius: BorderRadius.vertical(top: AppRadii.sheetRadius),
         ),
         builder: (_) => const SafeArea(
           top: false,
@@ -1388,9 +1434,7 @@ class _PeriodPill extends StatelessWidget {
     return showDialog<void>(
       context: context,
       builder: (_) => Dialog(
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.all(Radius.circular(14)),
-        ),
+        shape: const RoundedRectangleBorder(borderRadius: AppRadii.card),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 360),
           child: const SingleChildScrollView(child: _PeriodPickerDialog()),
@@ -1449,11 +1493,15 @@ class _PeriodPill extends StatelessWidget {
           ),
           decoration: BoxDecoration(
             color: compact
-                ? AppColors.primarySoft.withValues(alpha: .65)
+                ? inverted
+                      ? Colors.white.withValues(alpha: .14)
+                      : AppColors.primarySoft.withValues(alpha: .65)
                 : Colors.white,
-            borderRadius: BorderRadius.circular(compact ? 10 : 14),
+            borderRadius: compact ? AppRadii.control : AppRadii.card,
             border: Border.all(
-              color: AppColors.primary.withValues(alpha: compact ? .12 : .18),
+              color: inverted
+                  ? Colors.white.withValues(alpha: .25)
+                  : AppColors.primary.withValues(alpha: compact ? .12 : .18),
             ),
             boxShadow: compact
                 ? null
@@ -1478,7 +1526,7 @@ class _PeriodPill extends StatelessWidget {
               Flexible(
                 child: InkWell(
                   onTap: () => _openPicker(context),
-                  borderRadius: BorderRadius.circular(compact ? 8 : 10),
+                  borderRadius: compact ? AppRadii.compact : AppRadii.control,
                   child: ConstrainedBox(
                     constraints: BoxConstraints(minHeight: compact ? 30 : 46),
                     child: Padding(
@@ -1499,7 +1547,9 @@ class _PeriodPill extends StatelessWidget {
                             Icon(
                               Icons.calendar_today_outlined,
                               size: compact ? 14 : 16,
-                              color: AppColors.primary,
+                              color: inverted
+                                  ? Colors.white
+                                  : AppColors.primary,
                             ),
                             SizedBox(width: compact ? 5 : 8),
                           ],
@@ -1508,10 +1558,10 @@ class _PeriodPill extends StatelessWidget {
                               label,
                               overflow: TextOverflow.ellipsis,
                               textAlign: TextAlign.center,
-                              style: GoogleFonts.inter(
+                              style: GoogleFonts.dmSans(
                                 fontSize: compact ? 12 : 14,
                                 fontWeight: FontWeight.w600,
-                                color: AppColors.ink,
+                                color: inverted ? Colors.white : AppColors.ink,
                               ),
                             ),
                           ),
@@ -1519,7 +1569,9 @@ class _PeriodPill extends StatelessWidget {
                           Icon(
                             Icons.keyboard_arrow_down_rounded,
                             size: compact ? 16 : 18,
-                            color: AppColors.muted,
+                            color: inverted
+                                ? Colors.white.withValues(alpha: .8)
+                                : AppColors.muted,
                           ),
                         ],
                       ),
@@ -1709,7 +1761,7 @@ class _PeriodPickerDialogState extends State<_PeriodPickerDialog> {
             padding: const EdgeInsets.all(3),
             decoration: BoxDecoration(
               color: AppColors.shellBackground,
-              borderRadius: BorderRadius.circular(9),
+              borderRadius: AppRadii.compact,
             ),
             child: Row(
               children: [
@@ -1760,7 +1812,7 @@ class _PeriodPickerDialogState extends State<_PeriodPickerDialog> {
               padding: const EdgeInsets.symmetric(horizontal: 10),
               decoration: BoxDecoration(
                 border: Border.all(color: AppColors.line),
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: AppRadii.compact,
               ),
               child: DropdownButtonHideUnderline(
                 child: DropdownButton<String>(
@@ -1774,7 +1826,7 @@ class _PeriodPickerDialogState extends State<_PeriodPickerDialog> {
                     _draft.mode == PeriodMode.month
                         ? _monthLabel(_draft.month)
                         : 'Select month',
-                    style: GoogleFonts.inter(
+                    style: GoogleFonts.dmSans(
                       fontSize: 13,
                       color: AppColors.ink,
                     ),
@@ -1786,7 +1838,7 @@ class _PeriodPickerDialogState extends State<_PeriodPickerDialog> {
                         value: m,
                         child: Text(
                           _monthLabel(m),
-                          style: GoogleFonts.inter(
+                          style: GoogleFonts.dmSans(
                             fontSize: 13,
                             color: AppColors.ink,
                           ),
@@ -1825,7 +1877,10 @@ class _PeriodPickerDialogState extends State<_PeriodPickerDialog> {
               padding: const EdgeInsets.only(top: 8),
               child: Text(
                 'End date must be on or after start date.',
-                style: GoogleFonts.inter(fontSize: 12, color: AppColors.danger),
+                style: GoogleFonts.dmSans(
+                  fontSize: 12,
+                  color: AppColors.danger,
+                ),
               ),
             ),
           const SizedBox(height: 16),
@@ -1836,7 +1891,7 @@ class _PeriodPickerDialogState extends State<_PeriodPickerDialog> {
                 onPressed: () => Navigator.of(context).pop(),
                 child: Text(
                   'Cancel',
-                  style: GoogleFonts.inter(
+                  style: GoogleFonts.dmSans(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
                     color: AppColors.primary,
@@ -1854,10 +1909,8 @@ class _PeriodPickerDialogState extends State<_PeriodPickerDialog> {
                 style: ElevatedButton.styleFrom(
                   minimumSize: const Size(0, 36),
                   padding: const EdgeInsets.symmetric(horizontal: 16),
-                  textStyle: GoogleFonts.inter(fontWeight: FontWeight.w700),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
+                  textStyle: GoogleFonts.dmSans(fontWeight: FontWeight.w700),
+                  shape: RoundedRectangleBorder(borderRadius: AppRadii.compact),
                 ),
                 child: const Text('Apply'),
               ),
@@ -1871,16 +1924,16 @@ class _PeriodPickerDialogState extends State<_PeriodPickerDialog> {
   Widget _preset(String label, VoidCallback onTap) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(6),
+      borderRadius: AppRadii.compact,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
         decoration: BoxDecoration(
           border: Border.all(color: AppColors.line),
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: AppRadii.compact,
         ),
         child: Text(
           label,
-          style: GoogleFonts.inter(fontSize: 12, color: AppColors.ink),
+          style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.ink),
         ),
       ),
     );
@@ -1889,12 +1942,12 @@ class _PeriodPickerDialogState extends State<_PeriodPickerDialog> {
   Widget _tab(String label, bool pressed, VoidCallback onTap) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(7),
+      borderRadius: AppRadii.compact,
       child: Container(
         padding: const EdgeInsets.all(8),
         decoration: BoxDecoration(
           color: pressed ? Colors.white : Colors.transparent,
-          borderRadius: BorderRadius.circular(7),
+          borderRadius: AppRadii.compact,
           boxShadow: pressed
               ? [
                   const BoxShadow(
@@ -1908,7 +1961,7 @@ class _PeriodPickerDialogState extends State<_PeriodPickerDialog> {
         alignment: Alignment.center,
         child: Text(
           label,
-          style: GoogleFonts.inter(
+          style: GoogleFonts.dmSans(
             fontSize: 13,
             fontWeight: pressed ? FontWeight.w700 : FontWeight.w400,
             color: pressed ? AppColors.ink : AppColors.muted,
@@ -1924,22 +1977,22 @@ class _PeriodPickerDialogState extends State<_PeriodPickerDialog> {
       children: [
         Text(
           label,
-          style: GoogleFonts.inter(fontSize: 12, color: AppColors.muted),
+          style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.muted),
         ),
         const SizedBox(height: 6),
         InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: AppRadii.compact,
           child: Container(
             width: double.infinity,
             padding: const EdgeInsets.all(9),
             decoration: BoxDecoration(
               border: Border.all(color: AppColors.line),
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: AppRadii.compact,
             ),
             child: Text(
               value.isEmpty ? 'Select date' : value,
-              style: GoogleFonts.inter(
+              style: GoogleFonts.dmSans(
                 fontSize: 13,
                 color: value.isEmpty ? AppColors.muted : AppColors.ink,
               ),
@@ -2074,7 +2127,7 @@ class _NotificationsPanelState extends State<_NotificationsPanel> {
             children: [
               Text(
                 'Notifications',
-                style: GoogleFonts.inter(
+                style: GoogleFonts.dmSans(
                   fontSize: 13,
                   fontWeight: FontWeight.w800,
                   color: AppColors.ink,
@@ -2090,7 +2143,7 @@ class _NotificationsPanelState extends State<_NotificationsPanel> {
                 ),
                 child: Text(
                   'Mark all read',
-                  style: GoogleFonts.inter(
+                  style: GoogleFonts.dmSans(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
                     color: AppColors.primary.withValues(
@@ -2112,7 +2165,7 @@ class _NotificationsPanelState extends State<_NotificationsPanel> {
                     child: Center(
                       child: Text(
                         'Loading notifications…',
-                        style: GoogleFonts.inter(
+                        style: GoogleFonts.dmSans(
                           fontSize: 12,
                           color: AppColors.muted,
                         ),
@@ -2125,7 +2178,7 @@ class _NotificationsPanelState extends State<_NotificationsPanel> {
                     child: Center(
                       child: Text(
                         _error!,
-                        style: GoogleFonts.inter(
+                        style: GoogleFonts.dmSans(
                           fontSize: 12,
                           color: AppColors.danger,
                         ),
@@ -2138,7 +2191,7 @@ class _NotificationsPanelState extends State<_NotificationsPanel> {
                     child: Center(
                       child: Text(
                         "You're all caught up.",
-                        style: GoogleFonts.inter(
+                        style: GoogleFonts.dmSans(
                           fontSize: 12,
                           color: AppColors.muted,
                         ),
@@ -2183,7 +2236,7 @@ class _NotificationsPanelState extends State<_NotificationsPanel> {
                                           Expanded(
                                             child: Text(
                                               n.title,
-                                              style: GoogleFonts.inter(
+                                              style: GoogleFonts.dmSans(
                                                 fontSize: 13,
                                                 fontWeight: FontWeight.w700,
                                                 color: tone,
@@ -2192,8 +2245,8 @@ class _NotificationsPanelState extends State<_NotificationsPanel> {
                                           ),
                                           Text(
                                             relativeTime(n.createdAt),
-                                            style: GoogleFonts.inter(
-                                              fontSize: 11,
+                                            style: GoogleFonts.dmSans(
+                                              fontSize: 12,
                                               color: AppColors.muted,
                                             ),
                                           ),
@@ -2202,7 +2255,7 @@ class _NotificationsPanelState extends State<_NotificationsPanel> {
                                       const SizedBox(height: 4),
                                       Text(
                                         n.message,
-                                        style: GoogleFonts.inter(
+                                        style: GoogleFonts.dmSans(
                                           fontSize: 12,
                                           height: 1.4,
                                           color: AppColors.bodyText,

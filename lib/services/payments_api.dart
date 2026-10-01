@@ -191,6 +191,7 @@ class AccessSnapshot {
   final String? subscriptionStatus;
   final String? subscriptionId;
   final bool canCancel;
+  final AccessFeatureUsage documentScans;
 
   const AccessSnapshot({
     required this.plan,
@@ -200,6 +201,7 @@ class AccessSnapshot {
     required this.subscriptionStatus,
     required this.subscriptionId,
     required this.canCancel,
+    required this.documentScans,
   });
 
   factory AccessSnapshot.fromJson(Map<String, dynamic> json) => AccessSnapshot(
@@ -210,7 +212,37 @@ class AccessSnapshot {
     subscriptionStatus: json['subscriptionStatus']?.toString(),
     subscriptionId: json['subscriptionId']?.toString(),
     canCancel: json['canCancel'] == true,
+    documentScans: AccessFeatureUsage.fromJson(
+      json['features'] is Map<String, dynamic> &&
+              (json['features'] as Map<String, dynamic>)['documentScans']
+                  is Map<String, dynamic>
+          ? (json['features'] as Map<String, dynamic>)['documentScans']
+                as Map<String, dynamic>
+          : const <String, dynamic>{},
+    ),
   );
+}
+
+class AccessFeatureUsage {
+  final bool enabled;
+  final double used;
+  final double limit;
+  final double remaining;
+
+  const AccessFeatureUsage({
+    required this.enabled,
+    required this.used,
+    required this.limit,
+    required this.remaining,
+  });
+
+  factory AccessFeatureUsage.fromJson(Map<String, dynamic> json) =>
+      AccessFeatureUsage(
+        enabled: json['enabled'] == true,
+        used: (json['used'] as num?)?.toDouble() ?? 0,
+        limit: (json['limit'] as num?)?.toDouble() ?? 0,
+        remaining: (json['remaining'] as num?)?.toDouble() ?? 0,
+      );
 }
 
 Future<SubscriptionPlanMatrix> getSubscriptionPlans() async {

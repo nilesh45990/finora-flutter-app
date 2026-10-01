@@ -4,9 +4,11 @@ import 'package:google_fonts/google_fonts.dart';
 import '../theme/app_colors.dart';
 
 class SearchFilterBar extends StatelessWidget {
-  static const double _controlHeight = 52;
+  /// A 44dp control keeps the toolbar compact while preserving the minimum
+  /// recommended touch target.
+  static const double _controlHeight = 44;
   static const BorderRadius _controlRadius = BorderRadius.all(
-    Radius.circular(16),
+    AppRadii.cardRadius,
   );
 
   final TextEditingController controller;
@@ -46,20 +48,20 @@ class SearchFilterBar extends StatelessWidget {
               textInputAction: TextInputAction.search,
               onChanged: onChanged,
               onSubmitted: onSubmitted,
-              style: GoogleFonts.inter(fontSize: 14, color: AppColors.ink),
+              style: GoogleFonts.dmSans(fontSize: 13, color: AppColors.ink),
               decoration: InputDecoration(
                 constraints: const BoxConstraints.tightFor(
                   height: _controlHeight,
                 ),
                 isDense: true,
                 hintText: hintText,
-                hintStyle: GoogleFonts.inter(
-                  fontSize: 14,
+                hintStyle: GoogleFonts.dmSans(
+                  fontSize: 13,
                   color: AppColors.fieldPlaceholder,
                 ),
-                prefixIcon: const Icon(Icons.search_rounded, size: 22),
+                prefixIcon: const Icon(Icons.search_rounded, size: 20),
                 prefixIconConstraints: const BoxConstraints.tightFor(
-                  width: 50,
+                  width: 44,
                   height: _controlHeight,
                 ),
                 suffixIcon: controller.text.isEmpty
@@ -70,15 +72,15 @@ class SearchFilterBar extends StatelessWidget {
                           controller.clear();
                           onClear();
                         },
-                        icon: const Icon(Icons.close_rounded, size: 20),
+                        icon: const Icon(Icons.close_rounded, size: 18),
                       ),
                 suffixIconConstraints: const BoxConstraints.tightFor(
-                  width: 48,
+                  width: 44,
                   height: _controlHeight,
                 ),
                 filled: true,
                 fillColor: AppColors.card,
-                contentPadding: const EdgeInsets.only(right: 16),
+                contentPadding: const EdgeInsets.only(right: 14),
                 border: const OutlineInputBorder(
                   borderRadius: _controlRadius,
                   borderSide: BorderSide(color: AppColors.fieldBorder),
@@ -95,7 +97,7 @@ class SearchFilterBar extends StatelessWidget {
             ),
           ),
         ),
-        const SizedBox(width: 10),
+        const SizedBox(width: 8),
         SizedBox.square(
           dimension: _controlHeight,
           child: Tooltip(
@@ -115,7 +117,7 @@ class SearchFilterBar extends StatelessWidget {
                         child: Icon(
                           Icons.tune_rounded,
                           color: Colors.white,
-                          size: 22,
+                          size: 20,
                         ),
                       ),
                     ),
@@ -123,8 +125,8 @@ class SearchFilterBar extends StatelessWidget {
                 ),
                 if (activeFilterCount > 0)
                   Positioned(
-                    top: -5,
-                    right: -5,
+                    top: -4,
+                    right: -4,
                     child: Badge(
                       label: Text('$activeFilterCount'),
                       backgroundColor: AppColors.danger,

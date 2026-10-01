@@ -1,4 +1,6 @@
 import '../constants/api.dart';
+import '../utils/coercion.dart';
+import '../utils/number_parsers.dart';
 import 'auth_api.dart';
 
 class Category {
@@ -10,6 +12,8 @@ class Category {
   final String? colorCode;
   final int? parentCategoryId;
   final bool isSystem;
+  final bool isSelectable;
+  final int sortOrder;
 
   const Category({
     required this.id,
@@ -20,6 +24,8 @@ class Category {
     this.icon,
     this.colorCode,
     this.parentCategoryId,
+    this.isSelectable = true,
+    this.sortOrder = 100,
   });
 
   bool get isCustom => !isSystem && userId != null;
@@ -33,22 +39,20 @@ class Category {
     colorCode: json['color_code']?.toString(),
     parentCategoryId: _int(json['parent_category_id']),
     isSystem: json['is_system'] == true || json['is_system'] == 1,
+    isSelectable:
+        json['is_selectable'] == null ||
+        json['is_selectable'] == true ||
+        json['is_selectable'] == 1,
+    sortOrder: _int(json['sort_order']) ?? 100,
   );
 }
 
-int? _int(dynamic value) =>
-    value is num ? value.toInt() : int.tryParse(value?.toString() ?? '');
+int? _int(dynamic value) => parseOptionalInt(value);
 
-dynamic _unwrap(dynamic body) =>
-    body is Map<String, dynamic> && body['data'] != null ? body['data'] : body;
+dynamic _unwrap(dynamic body) => unwrapApiData(body);
 
-List<dynamic> _list(dynamic value) {
-  if (value is List) return value;
-  if (value is Map<String, dynamic> && value['categories'] is List) {
-    return value['categories'] as List;
-  }
-  return const [];
-}
+List<dynamic> _list(dynamic value) =>
+    coerceList(value, collectionKeys: const ['categories']);
 
 Category _categoryFromResponse(dynamic response) {
   final data = _unwrap(response);

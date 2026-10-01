@@ -1,8 +1,10 @@
 package com.finora.finora_app
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.database.Cursor
+import android.os.Build
 import android.provider.Telephony
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -16,10 +18,14 @@ class MainActivity : FlutterActivity() {
     private val messageSyncWindowMillis = TimeUnit.DAYS.toMillis(7)
     private var pendingResult: MethodChannel.Result? = null
     private var pendingPermissionAction: (() -> Unit)? = null
+    private var messageSyncChannel: MethodChannel? = null
+    private var pendingNavigationRoute: String? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName).setMethodCallHandler { call, result ->
+        pendingNavigationRoute = intent?.getStringExtra(FinancialSmsNotification.navigationRouteExtra)
+        messageSyncChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
+        messageSyncChannel?.setMethodCallHandler { call, result ->
             when (call.method) {
                 "readFinancialMessages" -> requirePermissions(
                     arrayOf(Manifest.permission.READ_SMS),
@@ -33,8 +39,39 @@ class MainActivity : FlutterActivity() {
                     result.success(enabled)
                 }
                 "setAutomaticMessageSyncEnabled" -> configureAutomaticSync(call, result)
+                "requestMessageSyncNotificationPermission" -> requestNotificationPermission(result)
+                "takePendingNavigationRoute" -> {
+                    result.success(pendingNavigationRoute)
+                    pendingNavigationRoute = null
+                    intent?.removeExtra(FinancialSmsNotification.navigationRouteExtra)
+                }
+                "clearPendingNavigationRoute" -> {
+                    pendingNavigationRoute = null
+                    intent?.removeExtra(FinancialSmsNotification.navigationRouteExtra)
+                    result.success(null)
+                }
                 else -> result.notImplemented()
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val route = intent.getStringExtra(FinancialSmsNotification.navigationRouteExtra) ?: return
+        pendingNavigationRoute = route
+        messageSyncChannel?.invokeMethod("openNavigationRoute", route)
+    }
+
+    private fun requestNotificationPermission(result: MethodChannel.Result) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        ) {
+            result.success(true)
+            return
+        }
+        requirePermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), result) {
+            result.success(true)
         }
     }
 

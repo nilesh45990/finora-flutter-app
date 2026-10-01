@@ -16,7 +16,7 @@ enum _Status { loading, ready, error }
 
 const _transactionPageSize = 250;
 const _fallbackColors = [
-  '#635BFF',
+  '#0868B2',
   '#3B82F6',
   '#F59E0B',
   '#22C55E',
@@ -32,6 +32,7 @@ class _CategoryRow {
   final double previous;
   final List<TxnItem> transactions;
   final List<BudgetRow> budgets;
+  final List<Category> children;
 
   const _CategoryRow({
     required this.category,
@@ -39,6 +40,7 @@ class _CategoryRow {
     required this.previous,
     required this.transactions,
     required this.budgets,
+    this.children = const [],
   });
 
   double get difference => current - previous;
@@ -79,7 +81,7 @@ class _CategoriesPageState extends State<CategoriesPage> {
   int _generation = 0;
 
   TextStyle _style(double size, {FontWeight? weight, Color? color}) =>
-      GoogleFonts.inter(
+      GoogleFonts.dmSans(
         fontSize: size,
         fontWeight: weight,
         color: color ?? AppColors.ink,
@@ -189,31 +191,63 @@ class _CategoriesPageState extends State<CategoriesPage> {
   String _key(String value) => value.trim().toLowerCase();
 
   List<_CategoryRow> get _rows {
+    final categoryById = {
+      for (final category in _categories) category.id: category,
+    };
+    final categoryByName = {
+      for (final category in _categories) _key(category.name): category,
+    };
+    Category groupFor(Category category) => category.parentCategoryId == null
+        ? category
+        : categoryById[category.parentCategoryId] ?? category;
+    String transactionGroupName(TxnItem transaction) {
+      final category = categoryByName[_key(transaction.categoryName)];
+      return _key(
+        category == null ? transaction.categoryName : groupFor(category).name,
+      );
+    }
+
     final currentByName = <String, List<TxnItem>>{};
     final previousByName = <String, List<TxnItem>>{};
     for (final transaction in _current) {
       currentByName
-          .putIfAbsent(_key(transaction.categoryName), () => [])
+          .putIfAbsent(transactionGroupName(transaction), () => [])
           .add(transaction);
     }
     for (final transaction in _previous) {
       previousByName
-          .putIfAbsent(_key(transaction.categoryName), () => [])
+          .putIfAbsent(transactionGroupName(transaction), () => [])
           .add(transaction);
     }
-    final rows = _categories.map((category) {
-      final current = currentByName[_key(category.name)] ?? const <TxnItem>[];
-      final previous = previousByName[_key(category.name)] ?? const <TxnItem>[];
-      return _CategoryRow(
-        category: category,
-        current: current.fold(0, (sum, item) => sum + item.amount),
-        previous: previous.fold(0, (sum, item) => sum + item.amount),
-        transactions: current,
-        budgets: _budgets
-            .where((budget) => budget.categoryId == '${category.id}')
-            .toList(),
-      );
-    }).toList();
+    final rows = _categories
+        .where((category) => category.parentCategoryId == null)
+        .map((category) {
+          final current =
+              currentByName[_key(category.name)] ?? const <TxnItem>[];
+          final previous =
+              previousByName[_key(category.name)] ?? const <TxnItem>[];
+          final childIds = _categories
+              .where((candidate) => candidate.parentCategoryId == category.id)
+              .map((candidate) => '${candidate.id}')
+              .toSet();
+          return _CategoryRow(
+            category: category,
+            current: current.fold(0, (sum, item) => sum + item.amount),
+            previous: previous.fold(0, (sum, item) => sum + item.amount),
+            transactions: current,
+            budgets: _budgets
+                .where(
+                  (budget) =>
+                      budget.categoryId == '${category.id}' ||
+                      childIds.contains(budget.categoryId),
+                )
+                .toList(),
+            children: _categories
+                .where((candidate) => candidate.parentCategoryId == category.id)
+                .toList(),
+          );
+        })
+        .toList();
     rows.sort((a, b) {
       final amount = b.current.compareTo(a.current);
       return amount != 0 ? amount : a.category.name.compareTo(b.category.name);
@@ -241,7 +275,7 @@ class _CategoriesPageState extends State<CategoriesPage> {
       backgroundColor: AppColors.card,
       showDragHandle: true,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        borderRadius: BorderRadius.vertical(top: AppRadii.sheetRadius),
       ),
       builder: (sheetContext) => DraggableScrollableSheet(
         expand: false,
@@ -421,7 +455,7 @@ class _CategoriesPageState extends State<CategoriesPage> {
       padding: const EdgeInsets.fromLTRB(18, 17, 18, 18),
       decoration: BoxDecoration(
         color: AppColors.card,
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: AppRadii.card,
         border: Border.all(color: AppColors.cardBorder),
         boxShadow: const [
           BoxShadow(
@@ -463,7 +497,7 @@ class _CategoriesPageState extends State<CategoriesPage> {
                 ),
                 decoration: BoxDecoration(
                   color: AppColors.primarySoft,
-                  borderRadius: BorderRadius.circular(99),
+                  borderRadius: AppRadii.pill,
                 ),
                 child: Text(
                   periodStore.value.label,
@@ -501,12 +535,12 @@ class _CategoriesPageState extends State<CategoriesPage> {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
         decoration: BoxDecoration(
           color: AppColors.pageBackground,
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: AppRadii.card,
         ),
         child: Text(
           'No category spending in this period',
           textAlign: TextAlign.center,
-          style: _style(11, weight: FontWeight.w600, color: AppColors.muted),
+          style: _style(12, weight: FontWeight.w600, color: AppColors.muted),
         ),
       );
     }
@@ -571,7 +605,7 @@ class _CategoriesPageState extends State<CategoriesPage> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text('Spent', style: _style(10, color: AppColors.muted)),
+                Text('Spent', style: _style(12, color: AppColors.muted)),
                 const SizedBox(height: 2),
                 FittedBox(
                   fit: BoxFit.scaleDown,
@@ -609,13 +643,13 @@ class _CategoriesPageState extends State<CategoriesPage> {
                 slices[index].label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: _style(10, weight: FontWeight.w600),
+                style: _style(12, weight: FontWeight.w600),
               ),
             ),
             const SizedBox(width: 8),
             Text(
               '${(slices[index].amount / spent * 100).toStringAsFixed(1)}%',
-              style: _style(10, weight: FontWeight.w800),
+              style: _style(12, weight: FontWeight.w800),
             ),
           ],
         ),
@@ -650,7 +684,7 @@ class _CategoriesPageState extends State<CategoriesPage> {
         ),
         Text(
           '$count total',
-          style: _style(11, weight: FontWeight.w600, color: AppColors.muted),
+          style: _style(12, weight: FontWeight.w600, color: AppColors.muted),
         ),
       ],
     ),
@@ -667,14 +701,14 @@ class _CategoriesPageState extends State<CategoriesPage> {
         : AppColors.muted;
     return Material(
       color: AppColors.card,
-      borderRadius: BorderRadius.circular(20),
+      borderRadius: AppRadii.card,
       child: InkWell(
         onTap: () => _showDetails(row),
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: AppRadii.card,
         child: Container(
           padding: const EdgeInsets.all(15),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(20),
+            borderRadius: AppRadii.card,
             border: Border.all(color: AppColors.cardBorder),
           ),
           child: Row(
@@ -704,7 +738,7 @@ class _CategoriesPageState extends State<CategoriesPage> {
                             ),
                             decoration: BoxDecoration(
                               color: AppColors.primarySoft,
-                              borderRadius: BorderRadius.circular(99),
+                              borderRadius: AppRadii.pill,
                             ),
                             child: Text(
                               'CUSTOM',
@@ -720,11 +754,12 @@ class _CategoriesPageState extends State<CategoriesPage> {
                     ),
                     const SizedBox(height: 4),
                     Text(
+                      '${row.children.isEmpty ? '' : '${row.children.length} subcategories · '}'
                       '${row.transactions.length} ${row.transactions.length == 1 ? 'transaction' : 'transactions'}'
                       '${row.budgets.isEmpty ? '' : ' · ${formatCurrency(row.budgetTotal)} budget'}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: _style(10, color: AppColors.muted),
+                      style: _style(12, color: AppColors.muted),
                     ),
                   ],
                 ),
@@ -813,13 +848,13 @@ class _CategoriesPageState extends State<CategoriesPage> {
     padding: const EdgeInsets.all(15),
     decoration: BoxDecoration(
       color: AppColors.pageBackground,
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: AppRadii.card,
       border: Border.all(color: AppColors.cardBorder),
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: _style(10, color: AppColors.muted)),
+        Text(label, style: _style(12, color: AppColors.muted)),
         const SizedBox(height: 5),
         Text(value, style: _style(15, weight: FontWeight.w800)),
       ],
@@ -852,7 +887,7 @@ class _CategoriesPageState extends State<CategoriesPage> {
                     if (transaction.sourceAccountName.isNotEmpty)
                       transaction.sourceAccountName,
                   ].join(' · '),
-                  style: _style(10, color: AppColors.muted),
+                  style: _style(12, color: AppColors.muted),
                 ),
               ],
             ),

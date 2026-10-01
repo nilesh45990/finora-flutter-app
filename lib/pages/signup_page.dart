@@ -117,7 +117,11 @@ class _SignupPageState extends State<SignupPage> {
                     padding: EdgeInsets.all(isWide ? 56 : 28),
                     decoration: BoxDecoration(
                       color: AppColors.card,
-                      borderRadius: BorderRadius.circular(isWide ? 32 : 24),
+                      borderRadius: BorderRadius.circular(
+                        isWide
+                            ? AppRadii.pagePanelWideValue
+                            : AppRadii.pagePanelValue,
+                      ),
                       border: Border.all(color: AppColors.cardBorder),
                       boxShadow: const [
                         BoxShadow(
@@ -149,7 +153,7 @@ class _SignupPageState extends State<SignupPage> {
           height: 54,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(17),
+            borderRadius: AppRadii.card,
             color: AppColors.signupGreenSoft,
           ),
           child: const Icon(
@@ -161,8 +165,8 @@ class _SignupPageState extends State<SignupPage> {
         const SizedBox(height: 25),
         Text(
           'CREATE YOUR ACCOUNT',
-          style: GoogleFonts.inter(
-            fontSize: 11,
+          style: GoogleFonts.dmSans(
+            fontSize: 12,
             fontWeight: FontWeight.w800,
             letterSpacing: 1.8,
             color: AppColors.signupGreenDark,
@@ -176,7 +180,7 @@ class _SignupPageState extends State<SignupPage> {
         const SizedBox(height: 16),
         Text(
           'Add your details to create your ${Branding.productName} account.',
-          style: GoogleFonts.inter(
+          style: GoogleFonts.dmSans(
             fontSize: 15,
             height: 1.7,
             color: AppColors.loginMuted,
@@ -257,12 +261,12 @@ class _SignupPageState extends State<SignupPage> {
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             decoration: BoxDecoration(
               color: AppColors.errorBackground,
-              borderRadius: BorderRadius.circular(11),
+              borderRadius: AppRadii.control,
               border: Border.all(color: AppColors.errorBorder),
             ),
             child: Text(
               _error,
-              style: GoogleFonts.inter(
+              style: GoogleFonts.dmSans(
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
                 color: AppColors.errorText,
@@ -316,7 +320,7 @@ class _SignupPageState extends State<SignupPage> {
             padding: const EdgeInsets.all(15),
             decoration: BoxDecoration(
               color: AppColors.signupSuccessBackground,
-              borderRadius: BorderRadius.circular(13),
+              borderRadius: AppRadii.card,
               border: Border.all(color: AppColors.signupSuccessBorder),
             ),
             child: Row(
@@ -328,7 +332,7 @@ class _SignupPageState extends State<SignupPage> {
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     color: AppColors.signupGreen,
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: AppRadii.control,
                   ),
                   child: const Text(
                     '✓',
@@ -345,7 +349,7 @@ class _SignupPageState extends State<SignupPage> {
                     children: [
                       Text(
                         'One last step',
-                        style: GoogleFonts.inter(
+                        style: GoogleFonts.dmSans(
                           fontSize: 13,
                           fontWeight: FontWeight.w700,
                           color: AppColors.signupSuccessText,
@@ -354,8 +358,8 @@ class _SignupPageState extends State<SignupPage> {
                       const SizedBox(height: 4),
                       RichText(
                         text: TextSpan(
-                          style: GoogleFonts.inter(
-                            fontSize: 11,
+                          style: GoogleFonts.dmSans(
+                            fontSize: 12,
                             height: 1.5,
                             color: AppColors.signupSuccessText,
                           ),
@@ -374,12 +378,16 @@ class _SignupPageState extends State<SignupPage> {
                         ),
                       ),
                       const SizedBox(height: 8),
-                      GestureDetector(
-                        onTap: _openVerification,
+                      TextButton(
+                        onPressed: _openVerification,
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(48, 48),
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                        ),
                         child: Text(
                           'Open verification screen →',
-                          style: GoogleFonts.inter(
-                            fontSize: 11,
+                          style: GoogleFonts.dmSans(
+                            fontSize: 12,
                             fontWeight: FontWeight.w800,
                             color: AppColors.signupSuccessAction,
                           ),
@@ -396,7 +404,7 @@ class _SignupPageState extends State<SignupPage> {
         Center(
           child: RichText(
             text: TextSpan(
-              style: GoogleFonts.inter(
+              style: GoogleFonts.dmSans(
                 fontSize: 12,
                 color: const Color(0xFF858091),
               ),
@@ -421,8 +429,8 @@ class _SignupPageState extends State<SignupPage> {
   Widget _fieldLabel(String text) {
     return Text(
       text.toUpperCase(),
-      style: GoogleFonts.inter(
-        fontSize: 11,
+      style: GoogleFonts.dmSans(
+        fontSize: 12,
         fontWeight: FontWeight.w800,
         letterSpacing: 0.8,
         color: AppColors.fieldLabel,
@@ -446,7 +454,7 @@ class _SignupPageState extends State<SignupPage> {
         Expanded(
           child: Text(
             text,
-            style: GoogleFonts.inter(
+            style: GoogleFonts.dmSans(
               fontSize: 13,
               color: AppColors.loginMuted,
             ),

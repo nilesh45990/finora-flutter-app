@@ -14,7 +14,7 @@ import '../widgets/dashboard_widgets.dart';
 
 const int _aiCreditDisplayScale = 1000000;
 const int _weeksPerMonth = 4;
-const String _checkoutThemeColor = '#635BFF';
+const String _checkoutThemeColor = '#0868B2';
 
 class PremiumPage extends StatefulWidget {
   const PremiumPage({super.key});
@@ -374,7 +374,7 @@ class _PremiumPageState extends State<PremiumPage> {
       padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 13),
       decoration: BoxDecoration(
         color: background,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: AppRadii.card,
         border: Border.all(color: border),
       ),
       child: Row(
@@ -384,13 +384,13 @@ class _PremiumPageState extends State<PremiumPage> {
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
             decoration: BoxDecoration(
               color: foreground,
-              borderRadius: BorderRadius.circular(999),
+              borderRadius: AppRadii.pill,
             ),
             child: Text(
               testMode ? 'TEST' : 'LIVE',
-              style: GoogleFonts.inter(
+              style: GoogleFonts.dmSans(
                 color: Colors.white,
-                fontSize: 10,
+                fontSize: 12,
                 fontWeight: FontWeight.w800,
                 letterSpacing: 0.8,
               ),
@@ -405,7 +405,7 @@ class _PremiumPageState extends State<PremiumPage> {
                   testMode
                       ? 'Test payment environment'
                       : 'Live payment environment',
-                  style: GoogleFonts.inter(
+                  style: GoogleFonts.dmSans(
                     color: foreground,
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
@@ -416,9 +416,9 @@ class _PremiumPageState extends State<PremiumPage> {
                   testMode
                       ? 'Transactions are simulated and no real money will be charged.'
                       : 'Subscription payments use real payment methods and may create actual charges.',
-                  style: GoogleFonts.inter(
+                  style: GoogleFonts.dmSans(
                     color: foreground,
-                    fontSize: 11,
+                    fontSize: 12,
                     height: 1.4,
                   ),
                 ),
@@ -435,7 +435,7 @@ class _PremiumPageState extends State<PremiumPage> {
     return Container(
       padding: const EdgeInsets.all(22),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: AppRadii.card,
         border: Border.all(color: AppColors.upgradeCardBorder),
         gradient: const LinearGradient(
           begin: Alignment.topLeft,
@@ -455,8 +455,8 @@ class _PremiumPageState extends State<PremiumPage> {
         children: [
           Text(
             '${Branding.productName.toUpperCase()} PREMIUM',
-            style: GoogleFonts.inter(
-              fontSize: 10,
+            style: GoogleFonts.dmSans(
+              fontSize: 12,
               letterSpacing: 1.4,
               fontWeight: FontWeight.w800,
               color: AppColors.primary,
@@ -465,7 +465,7 @@ class _PremiumPageState extends State<PremiumPage> {
           const SizedBox(height: 10),
           Text(
             'Make your money make more sense.',
-            style: GoogleFonts.inter(
+            style: GoogleFonts.dmSans(
               fontSize: 28,
               height: 1.15,
               fontWeight: FontWeight.w800,
@@ -475,7 +475,7 @@ class _PremiumPageState extends State<PremiumPage> {
           const SizedBox(height: 10),
           Text(
             plan?.description ?? 'Bring deeper insights and thoughtful planning into one clear financial picture.',
-            style: GoogleFonts.inter(
+            style: GoogleFonts.dmSans(
               fontSize: 13,
               height: 1.55,
               color: AppColors.bodyText,
@@ -487,7 +487,7 @@ class _PremiumPageState extends State<PremiumPage> {
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(
               color: Colors.white,
-              borderRadius: BorderRadius.circular(18),
+              borderRadius: AppRadii.card,
               border: Border.all(color: AppColors.cardBorder),
             ),
             child: Column(
@@ -513,7 +513,7 @@ class _PremiumPageState extends State<PremiumPage> {
                   ],
                 ),
                 const SizedBox(height: 5),
-                Text('One recurring plan. No hidden tiers.', style: muted(11)),
+                Text('One recurring plan. No hidden tiers.', style: muted(12)),
                 const SizedBox(height: 16),
                 SizedBox(
                   width: double.infinity,
@@ -555,7 +555,7 @@ class _PremiumPageState extends State<PremiumPage> {
                       child: Text(
                         'Secure recurring payments powered by Razorpay',
                         textAlign: TextAlign.center,
-                        style: muted(10),
+                        style: muted(12),
                       ),
                     ),
                   ],
@@ -582,8 +582,8 @@ class _PremiumPageState extends State<PremiumPage> {
         children: [
           Text(
             '${Branding.productName.toUpperCase()} PREMIUM',
-            style: GoogleFonts.inter(
-              fontSize: 10,
+            style: GoogleFonts.dmSans(
+              fontSize: 12,
               letterSpacing: 1.2,
               fontWeight: FontWeight.w800,
               color: AppColors.primary,
@@ -635,7 +635,7 @@ class _PremiumPageState extends State<PremiumPage> {
                       const SizedBox(height: 3),
                       Text(
                         'Review or cancel automatic renewal here.',
-                        style: muted(11),
+                        style: muted(12),
                       ),
                     ],
                   ),
@@ -665,8 +665,8 @@ class _PremiumPageState extends State<PremiumPage> {
             _access?.active == true
                 ? 'YOUR PREMIUM BENEFITS'
                 : 'EVERYTHING IN PREMIUM',
-            style: GoogleFonts.inter(
-              fontSize: 10,
+            style: GoogleFonts.dmSans(
+              fontSize: 12,
               letterSpacing: 1.1,
               fontWeight: FontWeight.w800,
               color: AppColors.primary,
@@ -683,7 +683,7 @@ class _PremiumPageState extends State<PremiumPage> {
             const SizedBox(height: 5),
             Text(
               'Prices and limits from the plan effective ${_formatDate(_effectiveFrom)}.',
-              style: muted(11),
+              style: muted(12),
             ),
           ],
           const SizedBox(height: 16),
@@ -712,12 +712,12 @@ class _PremiumPageState extends State<PremiumPage> {
               if (!_paymentsLoading && _paymentsError == null)
                 Text(
                   '${_payments.length} ${_payments.length == 1 ? 'payment' : 'payments'}',
-                  style: muted(11, weight: FontWeight.w600),
+                  style: muted(12, weight: FontWeight.w600),
                 ),
             ],
           ),
           const SizedBox(height: 4),
-          Text('Your Premium payments, in one place.', style: muted(11)),
+          Text('Your Premium payments, in one place.', style: muted(12)),
           const SizedBox(height: 16),
           if (_paymentsLoading)
             const Center(child: CircularProgressIndicator())
@@ -749,7 +749,7 @@ class _PremiumPageState extends State<PremiumPage> {
           height: 36,
           decoration: BoxDecoration(
             color: successful ? AppColors.successSoft : AppColors.primarySoft,
-            borderRadius: BorderRadius.circular(11),
+            borderRadius: AppRadii.control,
           ),
           child: Icon(
             Icons.receipt_long_outlined,
@@ -770,7 +770,7 @@ class _PremiumPageState extends State<PremiumPage> {
               Text(
                 payment.id,
                 overflow: TextOverflow.ellipsis,
-                style: muted(10),
+                style: muted(12),
               ),
             ],
           ),
@@ -784,7 +784,7 @@ class _PremiumPageState extends State<PremiumPage> {
               style: ink(12, weight: FontWeight.w700),
             ),
             const SizedBox(height: 3),
-            Text(_titleCase(payment.status), style: muted(10)),
+            Text(_titleCase(payment.status), style: muted(12)),
           ],
         ),
       ],
@@ -799,7 +799,7 @@ class _PremiumPageState extends State<PremiumPage> {
         height: 38,
         decoration: BoxDecoration(
           color: AppColors.primarySoft,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: AppRadii.card,
         ),
         child: Icon(feature.icon, size: 19, color: AppColors.primary),
       ),
@@ -812,8 +812,8 @@ class _PremiumPageState extends State<PremiumPage> {
             const SizedBox(height: 3),
             Text(
               feature.copy,
-              style: GoogleFonts.inter(
-                fontSize: 11,
+              style: GoogleFonts.dmSans(
+                fontSize: 12,
                 height: 1.45,
                 color: AppColors.muted,
               ),
@@ -829,7 +829,7 @@ class _PremiumPageState extends State<PremiumPage> {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: muted(10)),
+        Text(label, style: muted(12)),
         const SizedBox(height: 4),
         Text(value, style: ink(12, weight: FontWeight.w700)),
       ],
@@ -844,7 +844,7 @@ class _PremiumPageState extends State<PremiumPage> {
         const SizedBox(width: 8),
         Text(
           text,
-          style: GoogleFonts.inter(fontSize: 11, color: AppColors.bodyText),
+          style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.bodyText),
         ),
       ],
     ),
@@ -854,7 +854,7 @@ class _PremiumPageState extends State<PremiumPage> {
     padding: const EdgeInsets.all(13),
     decoration: BoxDecoration(
       color: success ? AppColors.successSoft : AppColors.dangerSoft,
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: AppRadii.card,
       border: Border.all(
         color: success
             ? AppColors.success.withValues(alpha: 0.35)
@@ -863,7 +863,7 @@ class _PremiumPageState extends State<PremiumPage> {
     ),
     child: Text(
       text,
-      style: GoogleFonts.inter(
+      style: GoogleFonts.dmSans(
         fontSize: 12,
         fontWeight: FontWeight.w600,
         color: success ? AppColors.successInk : AppColors.dangerInk,

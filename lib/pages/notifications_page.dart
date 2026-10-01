@@ -245,7 +245,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
               Expanded(
                 child: Text(
                   '${_items.length} notification${_items.length == 1 ? '' : 's'}',
-                  style: GoogleFonts.inter(
+                  style: GoogleFonts.dmSans(
                     fontSize: 13,
                     color: AppColors.bodyText,
                   ),
@@ -264,7 +264,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
               padding: const EdgeInsets.fromLTRB(4, 12, 4, 8),
               child: Text(
                 group.key,
-                style: GoogleFonts.inter(
+                style: GoogleFonts.dmSans(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
                   color: AppColors.fieldLabel,
@@ -296,14 +296,14 @@ class _NotificationsPageState extends State<NotificationsPage> {
         color: item.isRead
             ? AppColors.card
             : AppColors.primarySoft.withValues(alpha: .58),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: AppRadii.card,
         child: InkWell(
           onTap: () => _open(item),
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: AppRadii.card,
           child: Container(
             padding: const EdgeInsets.fromLTRB(14, 14, 6, 14),
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: AppRadii.card,
               border: Border.all(
                 color: item.isRead
                     ? AppColors.cardBorder
@@ -319,7 +319,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     color: tone.withValues(alpha: .11),
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: AppRadii.card,
                   ),
                   child: Icon(icon, size: 20, color: tone),
                 ),
@@ -333,7 +333,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
                           Expanded(
                             child: Text(
                               item.title,
-                              style: GoogleFonts.inter(
+                              style: GoogleFonts.dmSans(
                                 fontSize: 14,
                                 fontWeight: item.isRead
                                     ? FontWeight.w600
@@ -356,7 +356,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
                       const SizedBox(height: 4),
                       Text(
                         item.message,
-                        style: GoogleFonts.inter(
+                        style: GoogleFonts.dmSans(
                           fontSize: 12,
                           height: 1.45,
                           color: AppColors.bodyText,
@@ -365,8 +365,8 @@ class _NotificationsPageState extends State<NotificationsPage> {
                       const SizedBox(height: 7),
                       Text(
                         relativeTime(item.createdAt),
-                        style: GoogleFonts.inter(
-                          fontSize: 11,
+                        style: GoogleFonts.dmSans(
+                          fontSize: 12,
                           color: AppColors.muted,
                         ),
                       ),

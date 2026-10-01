@@ -181,7 +181,11 @@ class _LoginPageState extends State<LoginPage> {
                     padding: EdgeInsets.all(isWide ? 56 : 28),
                     decoration: BoxDecoration(
                       color: AppColors.card,
-                      borderRadius: BorderRadius.circular(isWide ? 32 : 24),
+                      borderRadius: BorderRadius.circular(
+                        isWide
+                            ? AppRadii.pagePanelWideValue
+                            : AppRadii.pagePanelValue,
+                      ),
                       border: Border.all(color: AppColors.cardBorder),
                       boxShadow: const [
                         BoxShadow(
@@ -212,7 +216,7 @@ class _LoginPageState extends State<LoginPage> {
           height: 54,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(17),
+            borderRadius: AppRadii.card,
             color: AppColors.overviewBadgeBackground,
           ),
           child: const Icon(
@@ -224,8 +228,8 @@ class _LoginPageState extends State<LoginPage> {
         const SizedBox(height: 25),
         Text(
           'SECURE ACCOUNT ACCESS',
-          style: GoogleFonts.inter(
-            fontSize: 11,
+          style: GoogleFonts.dmSans(
+            fontSize: 12,
             fontWeight: FontWeight.w800,
             letterSpacing: 1.8,
             color: AppColors.loginPurpleDark,
@@ -236,7 +240,7 @@ class _LoginPageState extends State<LoginPage> {
         const SizedBox(height: 16),
         Text(
           'Enter your email and password to continue to your account.',
-          style: GoogleFonts.inter(
+          style: GoogleFonts.dmSans(
             fontSize: 15,
             height: 1.7,
             color: AppColors.loginMuted,
@@ -270,8 +274,8 @@ class _LoginPageState extends State<LoginPage> {
               ),
               child: Text(
                 'Forgot password?',
-                style: GoogleFonts.inter(
-                  fontSize: 11,
+                style: GoogleFonts.dmSans(
+                  fontSize: 12,
                   fontWeight: FontWeight.w800,
                   color: AppColors.loginPurpleDark,
                 ),
@@ -314,12 +318,12 @@ class _LoginPageState extends State<LoginPage> {
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             decoration: BoxDecoration(
               color: AppColors.errorBackground,
-              borderRadius: BorderRadius.circular(11),
+              borderRadius: AppRadii.control,
               border: Border.all(color: AppColors.errorBorder),
             ),
             child: Text(
               _error,
-              style: GoogleFonts.inter(
+              style: GoogleFonts.dmSans(
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
                 color: AppColors.errorText,
@@ -373,7 +377,7 @@ class _LoginPageState extends State<LoginPage> {
         Center(
           child: RichText(
             text: TextSpan(
-              style: GoogleFonts.inter(
+              style: GoogleFonts.dmSans(
                 fontSize: 12,
                 color: const Color(0xFF858091),
               ),
@@ -402,7 +406,7 @@ class _LoginPageState extends State<LoginPage> {
       padding: const EdgeInsets.all(15),
       decoration: BoxDecoration(
         color: AppColors.lockoutBackground,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: AppRadii.card,
         border: Border.all(color: AppColors.lockoutBorder),
       ),
       child: Column(
@@ -412,7 +416,7 @@ class _LoginPageState extends State<LoginPage> {
             isAccount
                 ? 'Your account is temporarily blocked'
                 : 'This network is temporarily blocked',
-            style: GoogleFonts.inter(
+            style: GoogleFonts.dmSans(
               fontSize: 12,
               fontWeight: FontWeight.w800,
               color: AppColors.lockoutTitle,
@@ -422,8 +426,8 @@ class _LoginPageState extends State<LoginPage> {
           Text(
             'Try again in approximately ${_formatLockoutTime(lockout.retryAfterSeconds)}. '
             'Contact the support team if you did not make these unsuccessful login attempts.',
-            style: GoogleFonts.inter(
-              fontSize: 11,
+            style: GoogleFonts.dmSans(
+              fontSize: 12,
               height: 1.55,
               color: AppColors.lockoutBody,
             ),
@@ -433,24 +437,32 @@ class _LoginPageState extends State<LoginPage> {
             spacing: 14,
             runSpacing: 8,
             children: [
-              GestureDetector(
-                onTap: _goForgotPassword,
+              TextButton(
+                onPressed: _goForgotPassword,
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(48, 48),
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                ),
                 child: Text(
                   'Reset your password →',
-                  style: GoogleFonts.inter(
-                    fontSize: 11,
+                  style: GoogleFonts.dmSans(
+                    fontSize: 12,
                     fontWeight: FontWeight.w800,
                     color: AppColors.lockoutLink,
                   ),
                 ),
               ),
               if (ApiConfig.supportEmail.trim().isNotEmpty)
-                GestureDetector(
-                  onTap: _contactSupport,
+                TextButton(
+                  onPressed: _contactSupport,
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(48, 48),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
                   child: Text(
                     'Contact support',
-                    style: GoogleFonts.inter(
-                      fontSize: 11,
+                    style: GoogleFonts.dmSans(
+                      fontSize: 12,
                       fontWeight: FontWeight.w800,
                       color: AppColors.lockoutLink,
                     ),
@@ -468,7 +480,7 @@ class _LoginPageState extends State<LoginPage> {
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: AppColors.loginPurpleSoft,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: AppRadii.card,
         border: Border.all(color: AppColors.loginPurpleBorder),
       ),
       child: Row(
@@ -479,7 +491,7 @@ class _LoginPageState extends State<LoginPage> {
               children: [
                 Text(
                   'Forgot your password?',
-                  style: GoogleFonts.inter(
+                  style: GoogleFonts.dmSans(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
                     color: AppColors.recoveryTitle,
@@ -487,8 +499,8 @@ class _LoginPageState extends State<LoginPage> {
                 ),
                 Text(
                   'We can email you a secure reset link.',
-                  style: GoogleFonts.inter(
-                    fontSize: 11,
+                  style: GoogleFonts.dmSans(
+                    fontSize: 12,
                     color: AppColors.recoveryBody,
                   ),
                 ),
@@ -499,8 +511,8 @@ class _LoginPageState extends State<LoginPage> {
             onPressed: _goForgotPassword,
             child: Text(
               'Reset password →',
-              style: GoogleFonts.inter(
-                fontSize: 11,
+              style: GoogleFonts.dmSans(
+                fontSize: 12,
                 fontWeight: FontWeight.w800,
                 color: AppColors.loginPurpleDark,
               ),
@@ -514,8 +526,8 @@ class _LoginPageState extends State<LoginPage> {
   Widget _fieldLabel(String text) {
     return Text(
       text.toUpperCase(),
-      style: GoogleFonts.inter(
-        fontSize: 11,
+      style: GoogleFonts.dmSans(
+        fontSize: 12,
         fontWeight: FontWeight.w800,
         letterSpacing: 0.8,
         color: AppColors.fieldLabel,

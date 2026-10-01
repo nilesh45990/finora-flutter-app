@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 
+import '../constants/budgets.dart';
 import '../services/dashboard_api.dart';
 import '../theme/app_colors.dart';
 import '../utils/navigation.dart';
@@ -16,7 +17,11 @@ class BudgetAddPage extends StatelessWidget {
   const BudgetAddPage({super.key});
 
   @override
-  Widget build(BuildContext context) => const BudgetEditorPage();
+  Widget build(BuildContext context) {
+    final arguments = ModalRoute.of(context)?.settings.arguments;
+    final preset = arguments is Map ? arguments['preset'] : null;
+    return BudgetEditorPage(preset: preset is BudgetPreset ? preset : null);
+  }
 }
 
 class BudgetEditPage extends StatelessWidget {
@@ -30,8 +35,9 @@ class BudgetEditPage extends StatelessWidget {
 
 class BudgetEditorPage extends StatefulWidget {
   final BudgetRow? budget;
+  final BudgetPreset? preset;
 
-  const BudgetEditorPage({super.key, this.budget});
+  const BudgetEditorPage({super.key, this.budget, this.preset});
 
   @override
   State<BudgetEditorPage> createState() => _BudgetEditorPageState();
@@ -67,17 +73,23 @@ class _BudgetEditorPageState extends State<BudgetEditorPage> {
       .where((category) => category.type.toLowerCase() == _type)
       .toList();
 
+  bool _isParentCategory(CategoryOption category) =>
+      _categories.any((child) => child.parentCategoryId == category.id);
+
   @override
   void initState() {
     super.initState();
     final budget = widget.budget;
-    _name = TextEditingController(text: budget?.name ?? '');
+    final preset = budget == null ? widget.preset : null;
+    _name = TextEditingController(text: budget?.name ?? preset?.name ?? '');
     _amount = TextEditingController(
-      text: budget == null ? '' : budget.limit.toStringAsFixed(2),
+      text: budget != null
+          ? budget.limit.toStringAsFixed(2)
+          : preset?.amount.toStringAsFixed(0) ?? '',
     );
-    _notes = TextEditingController(text: budget?.notes ?? '');
+    _notes = TextEditingController(text: budget?.notes ?? preset?.notes ?? '');
     _type = budget?.budgetType.toLowerCase() == 'income' ? 'income' : 'expense';
-    _categoryId = int.tryParse(budget?.categoryId ?? '');
+    _categoryId = int.tryParse(budget?.categoryId ?? '') ?? preset?.categoryId;
     _period =
         const {
           'weekly',
@@ -116,7 +128,6 @@ class _BudgetEditorPageState extends State<BudgetEditorPage> {
     });
     try {
       final categories = await fetchCategories();
-      categories.sort((a, b) => a.name.compareTo(b.name));
       if (!mounted) return;
       setState(() {
         _categories = categories;
@@ -151,7 +162,7 @@ class _BudgetEditorPageState extends State<BudgetEditorPage> {
       backgroundColor: AppColors.card,
       showDragHandle: true,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        borderRadius: BorderRadius.vertical(top: AppRadii.sheetRadius),
       ),
       builder: (context) => _ChoiceSheet<int>(
         title: _type == 'income'
@@ -161,7 +172,12 @@ class _BudgetEditorPageState extends State<BudgetEditorPage> {
           for (final category in _availableCategories)
             _Choice(
               value: category.id,
-              label: category.name,
+              label: _isParentCategory(category)
+                  ? '${category.name} (all subcategories)'
+                  : category.name,
+              group: _isParentCategory(category)
+                  ? 'Category groups'
+                  : category.parentName ?? 'Custom categories',
               icon: categoryIcon(category.icon),
             ),
         ],
@@ -200,7 +216,7 @@ class _BudgetEditorPageState extends State<BudgetEditorPage> {
       backgroundColor: AppColors.card,
       showDragHandle: true,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        borderRadius: BorderRadius.vertical(top: AppRadii.sheetRadius),
       ),
       builder: (context) => _ChoiceSheet<String>(
         title: 'Budget period',
@@ -456,10 +472,10 @@ class _BudgetEditorPageState extends State<BudgetEditorPage> {
         selected: selected,
         child: Material(
           color: selected ? _accent : Colors.transparent,
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: AppRadii.card,
           child: InkWell(
             onTap: () => _changeType(value),
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: AppRadii.card,
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 4),
               child: Column(
@@ -495,7 +511,7 @@ class _BudgetEditorPageState extends State<BudgetEditorPage> {
       color: _type == 'income'
           ? AppColors.successSoft
           : AppColors.primarySoft.withValues(alpha: .6),
-      borderRadius: BorderRadius.circular(28),
+      borderRadius: AppRadii.pagePanel,
     ),
     child: Column(
       children: [
@@ -549,7 +565,7 @@ class _BudgetEditorPageState extends State<BudgetEditorPage> {
         const SizedBox(height: 2),
         Text(
           'INR · Indian rupee',
-          style: _style(11, color: AppColors.bodyText),
+          style: _style(12, color: AppColors.bodyText),
         ),
       ],
     ),
@@ -572,7 +588,7 @@ class _BudgetEditorPageState extends State<BudgetEditorPage> {
               children: [
                 _SelectionRow(
                   title: 'Category',
-                  value: category?.name ?? 'Choose a category',
+                  value: category?.displayName ?? 'Choose a category',
                   icon: category == null
                       ? Icons.category_outlined
                       : categoryIcon(category.icon),
@@ -755,9 +771,7 @@ class _BudgetEditorPageState extends State<BudgetEditorPage> {
                     ),
                     disabledForegroundColor: Colors.white,
                     minimumSize: const Size.fromHeight(54),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(18),
-                    ),
+                    shape: RoundedRectangleBorder(borderRadius: AppRadii.card),
                   ),
                   icon: _saving
                       ? const SizedBox.square(
@@ -777,7 +791,7 @@ class _BudgetEditorPageState extends State<BudgetEditorPage> {
                         : _editing
                         ? 'Save changes'
                         : 'Create budget',
-                    style: GoogleFonts.inter(
+                    style: GoogleFonts.dmSans(
                       fontSize: 15,
                       fontWeight: FontWeight.w700,
                     ),
@@ -832,8 +846,14 @@ class _Choice<T> {
   final T value;
   final String label;
   final IconData icon;
+  final String? group;
 
-  const _Choice({required this.value, required this.label, required this.icon});
+  const _Choice({
+    required this.value,
+    required this.label,
+    required this.icon,
+    this.group,
+  });
 }
 
 class _ChoiceSheet<T> extends StatelessWidget {
@@ -850,46 +870,75 @@ class _ChoiceSheet<T> extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(title, style: _style(18, weight: FontWeight.w700)),
-        const SizedBox(height: 14),
-        if (choices.isEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 28),
-            child: Text(
-              emptyMessage,
-              textAlign: TextAlign.center,
-              style: _style(13, color: AppColors.bodyText),
+  Widget build(BuildContext context) {
+    final rows = <Object>[];
+    String? previousGroup;
+    for (final choice in choices) {
+      if (choice.group != null && choice.group != previousGroup) {
+        rows.add(_ChoiceGroup(choice.group!));
+      }
+      rows.add(choice);
+      previousGroup = choice.group;
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(title, style: _style(18, weight: FontWeight.w700)),
+          const SizedBox(height: 14),
+          if (choices.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 28),
+              child: Text(
+                emptyMessage,
+                textAlign: TextAlign.center,
+                style: _style(13, color: AppColors.bodyText),
+              ),
+            )
+          else
+            Flexible(
+              child: ListView.builder(
+                shrinkWrap: true,
+                itemCount: rows.length,
+                itemBuilder: (context, index) {
+                  final row = rows[index];
+                  if (row is _ChoiceGroup) {
+                    return Padding(
+                      padding: const EdgeInsets.fromLTRB(4, 14, 4, 7),
+                      child: Text(
+                        row.name.toUpperCase(),
+                        style: _style(
+                          10,
+                          weight: FontWeight.w800,
+                          color: AppColors.muted,
+                        ).copyWith(letterSpacing: 1.1),
+                      ),
+                    );
+                  }
+                  final choice = row as _Choice<T>;
+                  final isSelected = choice.value == selected;
+                  return AppSelectionOptionTile(
+                    title: choice.label,
+                    fallbackIcon: choice.icon,
+                    selected: isSelected,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                    onTap: () => Navigator.pop(context, choice.value),
+                  );
+                },
+              ),
             ),
-          )
-        else
-          Flexible(
-            child: ListView.separated(
-              shrinkWrap: true,
-              itemCount: choices.length,
-              separatorBuilder: (_, _) =>
-                  const Divider(height: 1, color: AppColors.line),
-              itemBuilder: (context, index) {
-                final choice = choices[index];
-                final isSelected = choice.value == selected;
-                return AppSelectionOptionTile(
-                  title: choice.label,
-                  fallbackIcon: choice.icon,
-                  selected: isSelected,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-                  onTap: () => Navigator.pop(context, choice.value),
-                );
-              },
-            ),
-          ),
-      ],
-    ),
-  );
+        ],
+      ),
+    );
+  }
+}
+
+class _ChoiceGroup {
+  final String name;
+
+  const _ChoiceGroup(this.name);
 }
 
 class _SelectionRow extends StatelessWidget {
@@ -924,7 +973,7 @@ class _SelectionRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: _style(11, color: AppColors.bodyText)),
+                Text(title, style: _style(12, color: AppColors.bodyText)),
                 const SizedBox(height: 4),
                 Text(
                   value,
@@ -948,11 +997,11 @@ TextStyle _style(
   double size, {
   FontWeight weight = FontWeight.w400,
   Color color = AppColors.ink,
-}) => GoogleFonts.inter(fontSize: size, fontWeight: weight, color: color);
+}) => GoogleFonts.dmSans(fontSize: size, fontWeight: weight, color: color);
 
 Widget _whiteCard(Widget child) => Material(
   color: AppColors.card,
-  borderRadius: BorderRadius.circular(24),
+  borderRadius: AppRadii.card,
   clipBehavior: Clip.antiAlias,
   child: child,
 );

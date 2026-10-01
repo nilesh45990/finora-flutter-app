@@ -88,9 +88,7 @@ class UpdateUserProfileData {
   };
 }
 
-Future<UserProfileDetail> updateUserProfile(
-  UpdateUserProfileData data,
-) async {
+Future<UserProfileDetail> updateUserProfile(UpdateUserProfileData data) async {
   final body = await apiPatch(
     '${ApiConfig.apiBase}/api/v1/users/me',
     data.toJson(),

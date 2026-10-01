@@ -317,21 +317,30 @@ class _InsightsPageState extends State<InsightsPage> {
         const SizedBox(height: 10),
         LayoutBuilder(
           builder: (context, constraints) {
-            final compact = constraints.maxWidth < 760;
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                for (var index = 0; index < metrics.length; index++) ...[
-                  if (index > 0) SizedBox(width: compact ? 7 : 12),
-                  Expanded(
-                    child: _MetricCard(
-                      metric: metrics[index],
-                      loading: _status == _InsightsStatus.loading,
-                      compact: compact,
+            const gap = 12.0;
+            final columns = constraints.maxWidth >= 960
+                ? 4
+                : constraints.maxWidth >= 340
+                ? 2
+                : 1;
+            final cardWidth =
+                (constraints.maxWidth - (columns - 1) * gap) / columns;
+            final compact = cardWidth < 260;
+            return Wrap(
+              spacing: gap,
+              runSpacing: gap,
+              children: metrics
+                  .map(
+                    (metric) => SizedBox(
+                      width: cardWidth,
+                      child: _MetricCard(
+                        metric: metric,
+                        loading: _status == _InsightsStatus.loading,
+                        compact: compact,
+                      ),
                     ),
-                  ),
-                ],
-              ],
+                  )
+                  .toList(),
             );
           },
         ),
@@ -378,7 +387,7 @@ class _InsightsPageState extends State<InsightsPage> {
     return Container(
       padding: const EdgeInsets.all(22),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: AppRadii.card,
         gradient: const LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
@@ -406,15 +415,15 @@ class _InsightsPageState extends State<InsightsPage> {
                 ),
                 decoration: BoxDecoration(
                   color: AppColors.primary.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(999),
+                  borderRadius: AppRadii.pill,
                   border: Border.all(
                     color: AppColors.primary.withValues(alpha: 0.12),
                   ),
                 ),
                 child: Text(
                   'FINANCIAL COACH · ${periodStore.value.label.toUpperCase()}',
-                  style: GoogleFonts.inter(
-                    fontSize: 9,
+                  style: GoogleFonts.dmSans(
+                    fontSize: 12,
                     fontWeight: FontWeight.w800,
                     letterSpacing: 0.7,
                     color: AppColors.primaryStrong,
@@ -424,7 +433,7 @@ class _InsightsPageState extends State<InsightsPage> {
               const SizedBox(height: 14),
               Text(
                 headline,
-                style: GoogleFonts.inter(
+                style: GoogleFonts.dmSans(
                   fontSize: compact ? 22 : 27,
                   height: 1.12,
                   letterSpacing: -0.7,
@@ -435,7 +444,7 @@ class _InsightsPageState extends State<InsightsPage> {
               const SizedBox(height: 9),
               Text(
                 body,
-                style: GoogleFonts.inter(
+                style: GoogleFonts.dmSans(
                   fontSize: 12.5,
                   height: 1.55,
                   color: AppColors.bodyText,
@@ -447,7 +456,7 @@ class _InsightsPageState extends State<InsightsPage> {
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
                     color: AppColors.card,
-                    borderRadius: BorderRadius.circular(14),
+                    borderRadius: AppRadii.card,
                     border: Border.all(color: AppColors.cardBorder),
                   ),
                   child: Row(
@@ -465,8 +474,8 @@ class _InsightsPageState extends State<InsightsPage> {
                           children: [
                             Text(
                               'BEST NEXT MOVE',
-                              style: GoogleFonts.inter(
-                                fontSize: 9,
+                              style: GoogleFonts.dmSans(
+                                fontSize: 12,
                                 fontWeight: FontWeight.w800,
                                 letterSpacing: 0.7,
                                 color: AppColors.warning,
@@ -475,7 +484,7 @@ class _InsightsPageState extends State<InsightsPage> {
                             const SizedBox(height: 4),
                             Text(
                               focus!.action!,
-                              style: GoogleFonts.inter(
+                              style: GoogleFonts.dmSans(
                                 fontSize: 12,
                                 height: 1.45,
                                 fontWeight: FontWeight.w600,
@@ -524,14 +533,14 @@ class _InsightsPageState extends State<InsightsPage> {
         Expanded(
           child: Text(
             title,
-            style: GoogleFonts.inter(
+            style: GoogleFonts.dmSans(
               fontSize: 16,
               fontWeight: FontWeight.w700,
               color: AppColors.ink,
             ),
           ),
         ),
-        Text(subtitle, style: muted(11)),
+        Text(subtitle, style: muted(12)),
       ],
     );
   }
@@ -691,7 +700,7 @@ class _InsightsPageState extends State<InsightsPage> {
                   children: [
                     Text(
                       'Personalized guidance',
-                      style: GoogleFonts.inter(
+                      style: GoogleFonts.dmSans(
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
                         color: AppColors.ink,
@@ -721,12 +730,12 @@ class _InsightsPageState extends State<InsightsPage> {
                   ),
                   decoration: BoxDecoration(
                     color: Colors.white,
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: AppRadii.control,
                     border: Border.all(color: AppColors.line),
                   ),
                   child: Text(
                     '$_total insights',
-                    style: GoogleFonts.inter(
+                    style: GoogleFonts.dmSans(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                       color: AppColors.bodyText,
@@ -888,7 +897,7 @@ class _InsightsPageState extends State<InsightsPage> {
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
       decoration: BoxDecoration(
         color: AppColors.dangerSoft,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: AppRadii.card,
         border: Border.all(color: AppColors.danger.withValues(alpha: 0.2)),
       ),
       child: Row(
@@ -898,7 +907,7 @@ class _InsightsPageState extends State<InsightsPage> {
           Expanded(
             child: Text(
               _interactionError!,
-              style: GoogleFonts.inter(
+              style: GoogleFonts.dmSans(
                 fontSize: 12,
                 color: AppColors.dangerInk,
               ),
@@ -962,7 +971,7 @@ class _CoachScore extends StatelessWidget {
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: AppColors.card,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: AppRadii.card,
         border: Border.all(color: AppColors.cardBorder),
         boxShadow: [
           BoxShadow(
@@ -991,7 +1000,7 @@ class _CoachScore extends StatelessWidget {
                 ),
                 Text(
                   loading ? '…' : value.toStringAsFixed(0),
-                  style: GoogleFonts.inter(
+                  style: GoogleFonts.dmSans(
                     fontSize: 22,
                     fontWeight: FontWeight.w800,
                     color: AppColors.ink,
@@ -1007,7 +1016,7 @@ class _CoachScore extends StatelessWidget {
               children: [
                 Text(
                   hasScore ? 'Financial health' : 'Savings pulse',
-                  style: GoogleFonts.inter(
+                  style: GoogleFonts.dmSans(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
                     color: AppColors.ink,
@@ -1051,13 +1060,13 @@ class _HeroStat extends StatelessWidget {
       Expanded(
         child: Text(
           label,
-          style: GoogleFonts.inter(fontSize: 10, color: AppColors.muted),
+          style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.muted),
         ),
       ),
       Text(
         value,
-        style: GoogleFonts.inter(
-          fontSize: 11,
+        style: GoogleFonts.dmSans(
+          fontSize: 12,
           fontWeight: FontWeight.w700,
           color: AppColors.ink,
         ),
@@ -1111,9 +1120,9 @@ class _MetricCard extends StatelessWidget {
         const SizedBox(height: 9),
         Text(
           metric.label,
-          maxLines: 1,
+          maxLines: 2,
           overflow: TextOverflow.ellipsis,
-          style: muted(10),
+          style: muted(12),
         ),
         const SizedBox(height: 4),
         SizedBox(
@@ -1124,15 +1133,21 @@ class _MetricCard extends StatelessWidget {
             child: Text(_value, style: _valueStyle(15)),
           ),
         ),
-        if (!loading && change != null) ...[
-          const SizedBox(height: 3),
-          Text(
-            formatSignedPercent(change),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: GoogleFonts.inter(fontSize: 9, color: AppColors.muted),
-          ),
-        ],
+        const SizedBox(height: 3),
+        SizedBox(
+          height: 17,
+          child: !loading && change != null
+              ? Text(
+                  formatSignedPercent(change),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.dmSans(
+                    fontSize: 12,
+                    color: AppColors.muted,
+                  ),
+                )
+              : null,
+        ),
       ],
     );
   }
@@ -1141,7 +1156,7 @@ class _MetricCard extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(metric.label, style: muted(11)),
+        Text(metric.label, style: muted(12)),
         const SizedBox(height: 4),
         Text(
           _value,
@@ -1155,7 +1170,7 @@ class _MetricCard extends StatelessWidget {
             '${formatSignedPercent(change)} vs previous period',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: GoogleFonts.inter(fontSize: 9.5, color: AppColors.muted),
+            style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.muted),
           ),
         ],
       ],
@@ -1169,7 +1184,7 @@ class _MetricCard extends StatelessWidget {
       alignment: Alignment.center,
       decoration: BoxDecoration(
         color: metric.color.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(compact ? 10 : 12),
+        borderRadius: compact ? AppRadii.control : AppRadii.card,
       ),
       child: Icon(metric.icon, size: iconSize, color: metric.color),
     );
@@ -1184,7 +1199,7 @@ class _MetricCard extends StatelessWidget {
       : formatCurrency(metric.value);
 
   TextStyle _valueStyle(double size) {
-    return GoogleFonts.inter(
+    return GoogleFonts.dmSans(
       fontSize: size,
       fontWeight: FontWeight.w800,
       color: AppColors.ink,
@@ -1223,7 +1238,7 @@ class _DetailCard extends StatelessWidget {
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: AppColors.primarySoft,
-                borderRadius: BorderRadius.circular(11),
+                borderRadius: AppRadii.control,
               ),
               child: Icon(icon, size: 18, color: AppColors.primary),
             ),
@@ -1234,7 +1249,7 @@ class _DetailCard extends StatelessWidget {
                 children: [
                   Text(
                     title,
-                    style: GoogleFonts.inter(
+                    style: GoogleFonts.dmSans(
                       fontSize: 13,
                       fontWeight: FontWeight.w700,
                       color: AppColors.ink,
@@ -1245,7 +1260,7 @@ class _DetailCard extends StatelessWidget {
                     subtitle,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: muted(10),
+                    style: muted(12),
                   ),
                 ],
               ),
@@ -1257,14 +1272,14 @@ class _DetailCard extends StatelessWidget {
         const SizedBox(height: 12),
         InkWell(
           onTap: onAction,
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: AppRadii.compact,
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 5),
             child: Row(
               children: [
                 Text(
                   actionLabel,
-                  style: GoogleFonts.inter(
+                  style: GoogleFonts.dmSans(
                     fontSize: 10.5,
                     fontWeight: FontWeight.w700,
                     color: AppColors.primary,
@@ -1311,7 +1326,7 @@ class _CategoryRow extends StatelessWidget {
                   category.name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.inter(
+                  style: GoogleFonts.dmSans(
                     fontSize: 10.5,
                     color: AppColors.bodyText,
                   ),
@@ -1319,7 +1334,7 @@ class _CategoryRow extends StatelessWidget {
               ),
               Text(
                 formatCurrency(category.amount),
-                style: GoogleFonts.inter(
+                style: GoogleFonts.dmSans(
                   fontSize: 10.5,
                   fontWeight: FontWeight.w700,
                   color: AppColors.ink,
@@ -1331,7 +1346,7 @@ class _CategoryRow extends StatelessWidget {
                 child: Text(
                   '${share.toStringAsFixed(0)}%',
                   textAlign: TextAlign.end,
-                  style: muted(9),
+                  style: muted(12),
                 ),
               ),
             ],
@@ -1362,14 +1377,14 @@ class _PlanStat extends StatelessWidget {
     padding: const EdgeInsets.all(12),
     decoration: BoxDecoration(
       color: color.withValues(alpha: 0.07),
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: AppRadii.card,
       border: Border.all(color: color.withValues(alpha: 0.12)),
     ),
     child: Row(
       children: [
         Text(
           value,
-          style: GoogleFonts.inter(
+          style: GoogleFonts.dmSans(
             fontSize: 24,
             fontWeight: FontWeight.w800,
             color: color,
@@ -1382,7 +1397,7 @@ class _PlanStat extends StatelessWidget {
             children: [
               Text(
                 label,
-                style: GoogleFonts.inter(
+                style: GoogleFonts.dmSans(
                   fontSize: 10.5,
                   fontWeight: FontWeight.w700,
                   color: AppColors.ink,
@@ -1393,7 +1408,7 @@ class _PlanStat extends StatelessWidget {
                 detail,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: muted(9.5),
+                style: muted(12),
               ),
             ],
           ),
@@ -1427,7 +1442,7 @@ class _HealthDriver extends StatelessWidget {
               label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: muted(9.5),
+              style: muted(12),
             ),
           ),
           const SizedBox(width: 7),
@@ -1444,7 +1459,7 @@ class _HealthDriver extends StatelessWidget {
             child: Text(
               '${amount.toStringAsFixed(0)}/${max.toStringAsFixed(0)}',
               textAlign: TextAlign.end,
-              style: muted(9),
+              style: muted(12),
             ),
           ),
         ],
@@ -1464,7 +1479,7 @@ class _CompactEmpty extends StatelessWidget {
     padding: const EdgeInsets.all(14),
     decoration: BoxDecoration(
       color: AppColors.shellBackground,
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: AppRadii.card,
       border: Border.all(color: AppColors.line),
     ),
     child: Text(label, textAlign: TextAlign.center, style: muted(10.5)),
@@ -1487,21 +1502,21 @@ class _InsightFilterChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Material(
     color: selected ? AppColors.primary : Colors.white,
-    borderRadius: BorderRadius.circular(999),
+    borderRadius: AppRadii.pill,
     child: InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(999),
+      borderRadius: AppRadii.pill,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(999),
+          borderRadius: AppRadii.pill,
           border: Border.all(
             color: selected ? AppColors.primary : AppColors.line,
           ),
         ),
         child: Text(
           '$label  $count',
-          style: GoogleFonts.inter(
+          style: GoogleFonts.dmSans(
             fontSize: 10.5,
             fontWeight: FontWeight.w700,
             color: selected ? Colors.white : AppColors.bodyText,
@@ -1549,7 +1564,7 @@ class _InsightCard extends StatelessWidget {
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     color: soft,
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: AppRadii.card,
                   ),
                   child: Icon(_toneIcon(), size: 19, color: color),
                 ),
@@ -1565,8 +1580,8 @@ class _InsightCard extends StatelessWidget {
                         children: [
                           Text(
                             _typeLabel(insight.type).toUpperCase(),
-                            style: GoogleFonts.inter(
-                              fontSize: 10,
+                            style: GoogleFonts.dmSans(
+                              fontSize: 12,
                               fontWeight: FontWeight.w700,
                               letterSpacing: 0.7,
                               color: AppColors.muted,
@@ -1580,12 +1595,12 @@ class _InsightCard extends StatelessWidget {
                               ),
                               decoration: BoxDecoration(
                                 color: AppColors.primarySoft,
-                                borderRadius: BorderRadius.circular(999),
+                                borderRadius: AppRadii.pill,
                               ),
                               child: Text(
                                 'PREMIUM',
-                                style: GoogleFonts.inter(
-                                  fontSize: 8,
+                                style: GoogleFonts.dmSans(
+                                  fontSize: 12,
                                   fontWeight: FontWeight.w800,
                                   letterSpacing: 0.6,
                                   color: AppColors.primary,
@@ -1597,7 +1612,7 @@ class _InsightCard extends StatelessWidget {
                       const SizedBox(height: 5),
                       Text(
                         insight.title,
-                        style: GoogleFonts.inter(
+                        style: GoogleFonts.dmSans(
                           fontSize: 15,
                           height: 1.3,
                           fontWeight: FontWeight.w700,
@@ -1612,7 +1627,7 @@ class _InsightCard extends StatelessWidget {
             const SizedBox(height: 13),
             Text(
               insight.message,
-              style: GoogleFonts.inter(
+              style: GoogleFonts.dmSans(
                 fontSize: 12.5,
                 height: 1.55,
                 color: AppColors.bodyText,
@@ -1629,18 +1644,18 @@ class _InsightCard extends StatelessWidget {
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
                       color: AppColors.shellBackground,
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: AppRadii.control,
                       border: Border.all(color: AppColors.line),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text(metric.label, style: muted(9)),
+                        Text(metric.label, style: muted(12)),
                         const SizedBox(height: 3),
                         Text(
                           _formatMetric(metric),
-                          style: GoogleFonts.inter(
+                          style: GoogleFonts.dmSans(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
                             color: AppColors.ink,
@@ -1661,10 +1676,10 @@ class _InsightCard extends StatelessWidget {
             if (insight.access.locked || _partiallyLocked)
               Material(
                 color: AppColors.primarySoft,
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: AppRadii.card,
                 child: InkWell(
                   onTap: onUpgrade,
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: AppRadii.card,
                   child: Padding(
                     padding: const EdgeInsets.all(12),
                     child: Row(
@@ -1683,7 +1698,7 @@ class _InsightCard extends StatelessWidget {
                                 insight.access.locked
                                     ? 'Unlock this insight'
                                     : 'Unlock the full analysis',
-                                style: GoogleFonts.inter(
+                                style: GoogleFonts.dmSans(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w700,
                                   color: AppColors.primaryStrong,
@@ -1691,7 +1706,7 @@ class _InsightCard extends StatelessWidget {
                               ),
                               if (insight.action?.isNotEmpty == true) ...[
                                 const SizedBox(height: 2),
-                                Text(insight.action!, style: muted(10)),
+                                Text(insight.action!, style: muted(12)),
                               ],
                             ],
                           ),
@@ -1711,15 +1726,15 @@ class _InsightCard extends StatelessWidget {
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
                   color: AppColors.primarySoft,
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: AppRadii.card,
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       'NEXT STEP',
-                      style: GoogleFonts.inter(
-                        fontSize: 9,
+                      style: GoogleFonts.dmSans(
+                        fontSize: 12,
                         fontWeight: FontWeight.w800,
                         letterSpacing: 0.7,
                         color: AppColors.primary,
@@ -1728,7 +1743,7 @@ class _InsightCard extends StatelessWidget {
                     const SizedBox(height: 4),
                     Text(
                       insight.action!,
-                      style: GoogleFonts.inter(
+                      style: GoogleFonts.dmSans(
                         fontSize: 12,
                         height: 1.4,
                         color: AppColors.primaryStrong,
@@ -1755,7 +1770,7 @@ class _InsightCard extends StatelessWidget {
                       ),
                     )
                   else if (insight.isRead)
-                    Text('Read', style: muted(11))
+                    Text('Read', style: muted(12))
                   else
                     TextButton(
                       onPressed: onRead,
@@ -1796,10 +1811,10 @@ class _InsightCard extends StatelessWidget {
           padding: const EdgeInsets.only(bottom: 7),
           child: Row(
             children: [
-              SizedBox(width: 58, child: Text(item.label, style: muted(10))),
+              SizedBox(width: 58, child: Text(item.label, style: muted(12))),
               Expanded(
                 child: ClipRRect(
-                  borderRadius: BorderRadius.circular(999),
+                  borderRadius: AppRadii.pill,
                   child: LinearProgressIndicator(
                     value: fraction,
                     minHeight: 7,
@@ -1814,8 +1829,8 @@ class _InsightCard extends StatelessWidget {
                 child: Text(
                   formatCurrency(item.value),
                   textAlign: TextAlign.end,
-                  style: GoogleFonts.inter(
-                    fontSize: 10,
+                  style: GoogleFonts.dmSans(
+                    fontSize: 12,
                     fontWeight: FontWeight.w600,
                     color: AppColors.ink,
                   ),
@@ -1873,13 +1888,13 @@ class _InsightCard extends StatelessWidget {
       padding: const EdgeInsets.all(11),
       decoration: BoxDecoration(
         color: AppColors.shellBackground,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: AppRadii.control,
         border: Border.all(color: AppColors.line),
       ),
       child: Text(
         text,
-        style: GoogleFonts.inter(
-          fontSize: 11,
+        style: GoogleFonts.dmSans(
+          fontSize: 12,
           height: 1.45,
           color: AppColors.bodyText,
         ),

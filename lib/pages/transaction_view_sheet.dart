@@ -19,7 +19,7 @@ Future<TxnSheetAction> showTransactionSheet(
     showDragHandle: true,
     backgroundColor: AppColors.pageBackground,
     shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      borderRadius: BorderRadius.vertical(top: AppRadii.sheetRadius),
     ),
     builder: (_) => _TransactionSheet(txn: txn),
   );
@@ -82,21 +82,21 @@ class _TransactionSheetState extends State<_TransactionSheet> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        shape: RoundedRectangleBorder(borderRadius: AppRadii.card),
         title: Text(
           'Delete transaction?',
-          style: GoogleFonts.inter(fontWeight: FontWeight.w700),
+          style: GoogleFonts.dmSans(fontWeight: FontWeight.w700),
         ),
         content: Text(
           'This will permanently remove this transaction. This action cannot be undone.',
-          style: GoogleFonts.inter(fontSize: 13, color: AppColors.muted),
+          style: GoogleFonts.dmSans(fontSize: 13, color: AppColors.muted),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
             child: Text(
               'Cancel',
-              style: GoogleFonts.inter(color: AppColors.muted),
+              style: GoogleFonts.dmSans(color: AppColors.muted),
             ),
           ),
           FilledButton(
@@ -152,7 +152,7 @@ class _TransactionSheetState extends State<_TransactionSheet> {
     );
     final transferSubject = switch (destinationType) {
       'GOAL' => 'Goal',
-      'LIABILITY' => 'Liability',
+      'LIABILITY' => 'Loan or debt',
       _ => 'Account',
     };
     final categoryLabel = widget.txn.type == 'transfer'
@@ -182,7 +182,7 @@ class _TransactionSheetState extends State<_TransactionSheet> {
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     color: toneSoft(tone),
-                    borderRadius: BorderRadius.circular(15),
+                    borderRadius: AppRadii.card,
                   ),
                   child: Icon(icon, size: 23, color: toneColor(tone)),
                 ),
@@ -191,23 +191,44 @@ class _TransactionSheetState extends State<_TransactionSheet> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        widget.txn.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: GoogleFonts.inter(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.ink,
-                        ),
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              widget.txn.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.dmSans(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.ink,
+                              ),
+                            ),
+                          ),
+                          if ((_detail?.isRecurring ?? false) ||
+                              widget.txn.isRecurring) ...[
+                            const SizedBox(width: 6),
+                            Tooltip(
+                              message: 'Recurring transaction',
+                              child: Semantics(
+                                label: 'Recurring transaction',
+                                child: const Icon(
+                                  Icons.repeat_rounded,
+                                  size: 18,
+                                  color: AppColors.primary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
                       const SizedBox(height: 4),
                       Text(
                         '$categoryLabel · $typeLabel',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: GoogleFonts.inter(
-                          fontSize: 11,
+                        style: GoogleFonts.dmSans(
+                          fontSize: 12,
                           color: AppColors.muted,
                         ),
                       ),
@@ -222,7 +243,7 @@ class _TransactionSheetState extends State<_TransactionSheet> {
                     child: Text(
                       '$prefix${formatCurrency(widget.txn.amount)}',
                       maxLines: 1,
-                      style: GoogleFonts.inter(
+                      style: GoogleFonts.dmSans(
                         fontSize: 19,
                         fontWeight: FontWeight.w900,
                         letterSpacing: -.3,
@@ -263,7 +284,7 @@ class _TransactionSheetState extends State<_TransactionSheet> {
                         foregroundColor: Colors.white,
                         minimumSize: const Size.fromHeight(48),
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(15),
+                          borderRadius: AppRadii.card,
                         ),
                       ),
                     ),
@@ -291,7 +312,7 @@ class _TransactionMoreButton extends StatelessWidget {
     height: 48,
     decoration: BoxDecoration(
       color: AppColors.card,
-      borderRadius: BorderRadius.circular(15),
+      borderRadius: AppRadii.card,
       border: Border.all(color: AppColors.fieldBorder),
     ),
     child: PopupMenuButton<String>(
@@ -314,7 +335,7 @@ class _TransactionMoreButton extends StatelessWidget {
               const SizedBox(width: 10),
               Text(
                 'Delete transaction',
-                style: GoogleFonts.inter(
+                style: GoogleFonts.dmSans(
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
                   color: AppColors.danger,
@@ -350,7 +371,7 @@ class _TransactionDetailsCard extends StatelessWidget {
     final sourceAccount = account.isEmpty ? 'Not set' : account;
     final destinationLabel = switch (destinationType) {
       'GOAL' => 'Goal',
-      'LIABILITY' => 'Liability',
+      'LIABILITY' => 'Loan or debt',
       _ => 'Destination account',
     };
     final destinationIcon = switch (destinationType) {
@@ -362,7 +383,7 @@ class _TransactionDetailsCard extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
       decoration: BoxDecoration(
         color: AppColors.card,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: AppRadii.card,
         border: Border.all(color: AppColors.cardBorder),
       ),
       child: Column(
@@ -413,7 +434,7 @@ class _TransactionMetaRow extends StatelessWidget {
           height: 28,
           decoration: BoxDecoration(
             color: AppColors.primarySoft,
-            borderRadius: BorderRadius.circular(9),
+            borderRadius: AppRadii.compact,
           ),
           child: Icon(icon, size: 16, color: AppColors.primary),
         ),
@@ -424,12 +445,12 @@ class _TransactionMetaRow extends StatelessWidget {
             children: [
               Text(
                 label,
-                style: GoogleFonts.inter(fontSize: 10, color: AppColors.muted),
+                style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.muted),
               ),
               const SizedBox(height: 2),
               Text(
                 value,
-                style: GoogleFonts.inter(
+                style: GoogleFonts.dmSans(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
                   color: AppColors.ink,
@@ -453,7 +474,7 @@ class _TransactionDescriptionCard extends StatelessWidget {
     padding: const EdgeInsets.all(14),
     decoration: BoxDecoration(
       color: AppColors.card,
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: AppRadii.card,
       border: Border.all(color: AppColors.cardBorder),
     ),
     child: Row(
@@ -464,7 +485,7 @@ class _TransactionDescriptionCard extends StatelessWidget {
           height: 30,
           decoration: BoxDecoration(
             color: AppColors.primarySoft,
-            borderRadius: BorderRadius.circular(9),
+            borderRadius: AppRadii.compact,
           ),
           child: const Icon(
             Icons.notes_rounded,
@@ -479,7 +500,7 @@ class _TransactionDescriptionCard extends StatelessWidget {
             children: [
               Text(
                 'Description',
-                style: GoogleFonts.inter(
+                style: GoogleFonts.dmSans(
                   fontSize: 12,
                   fontWeight: FontWeight.w800,
                   color: AppColors.ink,
@@ -488,7 +509,7 @@ class _TransactionDescriptionCard extends StatelessWidget {
               const SizedBox(height: 5),
               Text(
                 description,
-                style: GoogleFonts.inter(
+                style: GoogleFonts.dmSans(
                   fontSize: 12,
                   height: 1.45,
                   color: AppColors.bodyText,
@@ -511,7 +532,7 @@ class _TransactionLoadingCard extends StatelessWidget {
     alignment: Alignment.center,
     decoration: BoxDecoration(
       color: AppColors.card,
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: AppRadii.card,
       border: Border.all(color: AppColors.cardBorder),
     ),
     child: const CircularProgressIndicator(color: AppColors.primary),
@@ -529,7 +550,7 @@ class _TransactionErrorCard extends StatelessWidget {
     padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
     decoration: BoxDecoration(
       color: AppColors.card,
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: AppRadii.card,
       border: Border.all(color: AppColors.cardBorder),
     ),
     child: Column(
@@ -538,7 +559,7 @@ class _TransactionErrorCard extends StatelessWidget {
         const SizedBox(height: 8),
         Text(
           'Could not load transaction details',
-          style: GoogleFonts.inter(
+          style: GoogleFonts.dmSans(
             fontSize: 13,
             fontWeight: FontWeight.w700,
             color: AppColors.ink,
@@ -550,7 +571,7 @@ class _TransactionErrorCard extends StatelessWidget {
           textAlign: TextAlign.center,
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
-          style: muted(11),
+          style: muted(12),
         ),
         const SizedBox(height: 10),
         TextButton(onPressed: onRetry, child: const Text('Retry')),

@@ -1,27 +1,13 @@
 import '../constants/api.dart';
+import '../utils/coercion.dart';
+import '../utils/number_parsers.dart';
 import 'auth_api.dart';
 
-dynamic _unwrap(dynamic payload) =>
-    payload is Map<String, dynamic> && payload.containsKey('data')
-    ? payload['data']
-    : payload;
+dynamic _unwrap(dynamic payload) => unwrapApiData(payload);
 
-int _integer(dynamic value) {
-  if (value is num) return value.toInt();
-  return int.tryParse('${value ?? ''}') ?? 0;
-}
+int _integer(dynamic value) => parseInt(value);
 
-double _number(dynamic value) {
-  if (value is num) return value.toDouble();
-  return double.tryParse('${value ?? ''}') ?? 0;
-}
-
-bool _flag(dynamic value) {
-  if (value is bool) return value;
-  if (value is num) return value != 0;
-  final normalized = value?.toString().trim().toLowerCase();
-  return normalized == 'true' || normalized == '1';
-}
+double _number(dynamic value) => parseDouble(value);
 
 class ChatUsage {
   final bool enabled;
@@ -180,10 +166,6 @@ class ChatOption {
 class ChatAccountOption extends ChatOption {
   final String type;
   final bool isDefault;
-  final bool isSystem;
-  final bool isGlobal;
-  final String? sourceType;
-  final String? source;
   final List<ChatOption> paymentMethods;
 
   const ChatAccountOption({
@@ -191,10 +173,6 @@ class ChatAccountOption extends ChatOption {
     required super.name,
     required this.type,
     required this.isDefault,
-    this.isSystem = false,
-    this.isGlobal = false,
-    this.sourceType,
-    this.source,
     required this.paymentMethods,
   });
 
@@ -204,21 +182,13 @@ class ChatAccountOption extends ChatOption {
         name: json['name']?.toString() ?? '',
         type: json['type']?.toString() ?? 'bank',
         isDefault: json['is_default'] == true,
-        isSystem: _flag(json['is_system']),
-        isGlobal: _flag(json['is_global']),
-        sourceType: json['source_type']?.toString(),
-        source: json['source']?.toString(),
         paymentMethods: (json['payment_methods'] as List? ?? const [])
             .whereType<Map<String, dynamic>>()
             .map(ChatOption.fromJson)
             .toList(),
       );
 
-  bool get isSelectable {
-    if (isSystem || isGlobal) return false;
-    final normalized = (sourceType ?? source ?? '').trim().toLowerCase();
-    return normalized != 'system' && normalized != 'global';
-  }
+  bool get isSelectable => true;
 }
 
 class ChatLiabilityOption extends ChatOption {
@@ -290,7 +260,6 @@ class ChatQuickOptions {
         accounts: (json['accounts'] as List? ?? const [])
             .whereType<Map<String, dynamic>>()
             .map(ChatAccountOption.fromJson)
-            .where((account) => account.isSelectable)
             .toList(),
         categories: (json['categories'] as List? ?? const [])
             .whereType<Map<String, dynamic>>()

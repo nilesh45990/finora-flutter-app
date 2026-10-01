@@ -47,7 +47,7 @@ class AppDetailDialog extends StatelessWidget {
       shadowColor: AppColors.showcaseEnd.withValues(alpha: .24),
       backgroundColor: Colors.transparent,
       clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      shape: RoundedRectangleBorder(borderRadius: AppRadii.card),
       child: Container(
         constraints: BoxConstraints(
           maxWidth: maxWidth,
@@ -81,8 +81,8 @@ class AppDetailDialog extends StatelessWidget {
                             children: [
                               Text(
                                 eyebrow.toUpperCase(),
-                                style: GoogleFonts.inter(
-                                  fontSize: 10,
+                                style: GoogleFonts.dmSans(
+                                  fontSize: 12,
                                   fontWeight: FontWeight.w800,
                                   letterSpacing: 1.25,
                                   color: AppColors.primary,
@@ -91,7 +91,7 @@ class AppDetailDialog extends StatelessWidget {
                               const SizedBox(height: 6),
                               Text(
                                 title,
-                                style: GoogleFonts.inter(
+                                style: GoogleFonts.dmSans(
                                   fontSize: 21,
                                   fontWeight: FontWeight.w700,
                                   color: AppColors.ink,

@@ -1,22 +1,15 @@
 import '../constants/api.dart';
+import '../utils/coercion.dart';
+import '../utils/number_parsers.dart';
 import 'auth_api.dart';
 
-double _number(dynamic value, [double fallback = 0]) {
-  if (value is num) return value.toDouble();
-  return double.tryParse('${value ?? ''}') ?? fallback;
-}
+double _number(dynamic value, [double fallback = 0]) =>
+    parseDouble(value, fallback: fallback);
 
-double? _optionalNumber(dynamic value) => value == null ? null : _number(value);
-int? _optionalInt(dynamic value) => value == null
-    ? null
-    : value is num
-    ? value.toInt()
-    : int.tryParse('$value');
+double? _optionalNumber(dynamic value) => parseOptionalDouble(value);
+int? _optionalInt(dynamic value) => parseOptionalInt(value);
 
-dynamic _unwrap(dynamic payload) =>
-    payload is Map<String, dynamic> && payload.containsKey('data')
-    ? payload['data']
-    : payload;
+dynamic _unwrap(dynamic payload) => unwrapApiData(payload);
 
 class Liability {
   final int id;

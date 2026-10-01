@@ -45,7 +45,7 @@ class _GoalEditorState extends State<GoalEditor> {
 
   bool get _editing => widget.goal != null;
   TextStyle _style(double size, {FontWeight? weight, Color? color}) =>
-      GoogleFonts.inter(
+      GoogleFonts.dmSans(
         fontSize: size,
         fontWeight: weight,
         color: color ?? AppColors.ink,
@@ -307,7 +307,7 @@ class _GoalEditorState extends State<GoalEditor> {
                             foregroundColor: Colors.white,
                             minimumSize: const Size.fromHeight(54),
                             shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(16),
+                              borderRadius: AppRadii.card,
                             ),
                           ),
                           icon: _saving
@@ -353,7 +353,7 @@ class _GoalEditorState extends State<GoalEditor> {
         gradient: LinearGradient(
           colors: [accent, Color.lerp(accent, Colors.black, .18)!],
         ),
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: AppRadii.card,
         boxShadow: [
           BoxShadow(
             color: accent.withValues(alpha: .22),
@@ -370,7 +370,7 @@ class _GoalEditorState extends State<GoalEditor> {
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: Colors.white.withValues(alpha: .18),
-              borderRadius: BorderRadius.circular(17),
+              borderRadius: AppRadii.card,
             ),
             child: Text(_icon, style: const TextStyle(fontSize: 27)),
           ),
@@ -425,7 +425,7 @@ class _GoalEditorState extends State<GoalEditor> {
     padding: const EdgeInsets.all(18),
     decoration: BoxDecoration(
       color: AppColors.card,
-      borderRadius: BorderRadius.circular(22),
+      borderRadius: AppRadii.card,
       border: Border.all(color: AppColors.cardBorder),
       boxShadow: const [
         BoxShadow(
@@ -459,11 +459,11 @@ class _GoalEditorState extends State<GoalEditor> {
     fillColor: AppColors.fieldBackground,
     contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 15),
     border: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: AppRadii.card,
       borderSide: const BorderSide(color: AppColors.fieldBorder),
     ),
     enabledBorder: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: AppRadii.card,
       borderSide: const BorderSide(color: AppColors.fieldBorder),
     ),
   );
@@ -476,12 +476,12 @@ class _GoalEditorState extends State<GoalEditor> {
   }) => Material(
     color: AppColors.card,
     shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: AppRadii.card,
       side: const BorderSide(color: AppColors.fieldBorder),
     ),
     child: InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: AppRadii.card,
       child: Padding(
         padding: const EdgeInsets.only(left: 14, right: 6, top: 7, bottom: 7),
         child: Row(
@@ -503,7 +503,7 @@ class _GoalEditorState extends State<GoalEditor> {
     final selected = _icon == icon;
     return InkWell(
       onTap: () => setState(() => _icon = icon),
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: AppRadii.card,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 160),
         width: 46,
@@ -513,7 +513,7 @@ class _GoalEditorState extends State<GoalEditor> {
           color: selected
               ? accent.withValues(alpha: .12)
               : AppColors.statBackground,
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: AppRadii.card,
           border: Border.all(
             color: selected ? accent : AppColors.line,
             width: selected ? 2 : 1,
@@ -585,7 +585,7 @@ class _GoalEditorState extends State<GoalEditor> {
     padding: const EdgeInsets.all(13),
     decoration: BoxDecoration(
       color: AppColors.errorBackground,
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: AppRadii.card,
       border: Border.all(color: AppColors.errorBorder),
     ),
     child: Row(

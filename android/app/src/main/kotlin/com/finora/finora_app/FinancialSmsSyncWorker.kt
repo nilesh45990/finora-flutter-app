@@ -22,9 +22,11 @@ class FinancialSmsSyncWorker(context: Context, parameters: WorkerParameters) : W
         val messages = readRecentMessages()
         if (messages.isEmpty()) return Result.success()
         return try {
+            var reviewCount = 0
             messages.chunked(batchSize).forEach { batch ->
-                when (upload(apiBase, token, deviceId, batch)) {
-                    in 200..299 -> Unit
+                val upload = upload(apiBase, token, deviceId, batch)
+                when (upload.status) {
+                    in 200..299 -> reviewCount += upload.reviewCount
                     401 -> {
                         FinancialSmsSync.disableAfterAuthorizationFailure(applicationContext)
                         return Result.failure()
@@ -32,6 +34,13 @@ class FinancialSmsSyncWorker(context: Context, parameters: WorkerParameters) : W
                     in 500..599 -> return Result.retry()
                     else -> return Result.failure()
                 }
+            }
+            if (inputData.getBoolean(notifyReviewKey, false) && reviewCount > 0) {
+                FinancialSmsNotification.show(
+                    applicationContext,
+                    inputData.getString(notificationBodyKey).orEmpty(),
+                    reviewCount
+                )
             }
             Result.success()
         } catch (_: Exception) {
@@ -75,7 +84,7 @@ class FinancialSmsSyncWorker(context: Context, parameters: WorkerParameters) : W
         return messages
     }
 
-    private fun upload(apiBase: String, token: String, deviceId: String, messages: List<SmsUpload>): Int {
+    private fun upload(apiBase: String, token: String, deviceId: String, messages: List<SmsUpload>): UploadResult {
         val payload = JSONObject().put("device_id", deviceId).put(
             "messages",
             JSONArray().apply {
@@ -100,11 +109,21 @@ class FinancialSmsSyncWorker(context: Context, parameters: WorkerParameters) : W
             connection.setRequestProperty("Content-Type", "application/json")
             connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
             val status = connection.responseCode
-            (if (status in 200..299) connection.inputStream else connection.errorStream)?.close()
-            return status
+            val responseBody = (if (status in 200..299) connection.inputStream else connection.errorStream)
+                ?.bufferedReader()
+                ?.use { it.readText() }
+                .orEmpty()
+            return UploadResult(status, reviewCount(responseBody))
         } finally {
             connection.disconnect()
         }
+    }
+
+    private fun reviewCount(responseBody: String): Int = try {
+        val summary = JSONObject(responseBody).optJSONObject("data")?.optJSONObject("summary")
+        (summary?.optInt("drafted") ?: 0) + (summary?.optInt("needs_review") ?: 0)
+    } catch (_: Exception) {
+        0
     }
 
     private data class SmsUpload(
@@ -114,7 +133,11 @@ class FinancialSmsSyncWorker(context: Context, parameters: WorkerParameters) : W
         val body: String
     )
 
+    private data class UploadResult(val status: Int, val reviewCount: Int)
+
     companion object {
+        const val notifyReviewKey = "notify_review"
+        const val notificationBodyKey = "notification_body"
         private const val syncWindowDays = 7L
         private const val messageLimit = 200
         private const val batchSize = 50

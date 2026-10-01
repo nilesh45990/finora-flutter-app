@@ -9,7 +9,6 @@ const _categoryPreviewCount = 3;
 const _activityPreviewCount = 4;
 const _strongHealthScore = 75;
 const _moderateHealthScore = 50;
-const _cardRadius = 24.0;
 
 class FinancialSnapshot extends StatelessWidget {
   final DashboardSummary? summary;
@@ -54,20 +53,16 @@ class FinancialSnapshot extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'YOUR FINANCIAL SNAPSHOT',
-                style: _text(
-                  10,
-                  weight: FontWeight.w800,
-                  color: AppColors.primary,
-                ).copyWith(letterSpacing: .9),
-              ),
-              const SizedBox(height: 5),
-              Text(
-                'Your money at a glance',
+                'Financial overview',
                 style: _text(
                   22,
-                  weight: FontWeight.w800,
-                ).copyWith(letterSpacing: -.55),
+                  weight: FontWeight.w700,
+                ).copyWith(letterSpacing: -.35),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Your money at a glance',
+                style: _text(12, color: AppColors.bodyText),
               ),
             ],
           ),
@@ -87,21 +82,24 @@ class FinancialSnapshot extends StatelessWidget {
     return Semantics(
       container: true,
       label:
-          'Available to use now, ${summary == null ? 'loading' : formatCurrency(_available)}',
+          'Available balance, ${summary == null ? 'loading' : formatCurrency(_available)}',
       child: Container(
         padding: const EdgeInsets.fromLTRB(20, 20, 20, 18),
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(24),
+          borderRadius: AppRadii.card,
           gradient: const LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [Color(0xFF5B54E8), Color(0xFF7569F4)],
+            colors: [
+              AppColors.balanceGradientStart,
+              AppColors.balanceGradientEnd,
+            ],
           ),
           boxShadow: const [
             BoxShadow(
-              color: Color(0x29635BFF),
-              blurRadius: 26,
-              offset: Offset(0, 12),
+              color: Color(0x2607558F),
+              blurRadius: 20,
+              offset: Offset(0, 8),
             ),
           ],
         ),
@@ -109,11 +107,11 @@ class FinancialSnapshot extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Available to use now',
+              'Available balance',
               style: _text(
                 12,
                 weight: FontWeight.w700,
-                color: const Color(0xFFDCD9FF),
+                color: const Color(0xFFD6ECFA),
               ),
             ),
             const SizedBox(height: 7),
@@ -130,7 +128,7 @@ class FinancialSnapshot extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               decoration: BoxDecoration(
                 color: Colors.white.withValues(alpha: .14),
-                borderRadius: BorderRadius.circular(999),
+                borderRadius: AppRadii.pill,
                 border: Border.all(color: Colors.white.withValues(alpha: .12)),
               ),
               child: Text(
@@ -142,12 +140,23 @@ class FinancialSnapshot extends StatelessWidget {
                 ),
               ),
             ),
+            if (summary != null) ...[
+              const SizedBox(height: 9),
+              Text(
+                'Balance before this period: ${formatCurrency(_startingBalance)}',
+                style: _text(
+                  10,
+                  weight: FontWeight.w600,
+                  color: const Color(0xFFD6ECFA),
+                ).copyWith(height: 1.4),
+              ),
+            ],
             if (summary != null && _startingBalance < 0) ...[
               const SizedBox(height: 9),
               InkWell(
                 onTap: () => onNavigate('accounts', 'Accounts'),
                 child: Text(
-                  'Your accounts started at ${formatCurrency(_startingBalance)}. Review opening balances if this looks wrong.',
+                  'Your balance before this period’s activity is negative. Review opening balances if this looks wrong.',
                   style: _text(
                     10,
                     weight: FontWeight.w600,
@@ -199,7 +208,7 @@ class FinancialSnapshot extends StatelessWidget {
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: Colors.white.withValues(alpha: .14),
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: AppRadii.control,
           ),
           child: Icon(icon, size: 16, color: Colors.white),
         ),
@@ -208,7 +217,7 @@ class FinancialSnapshot extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(label, style: _text(10, color: const Color(0xFFDCD9FF))),
+              Text(label, style: _text(12, color: const Color(0xFFD6ECFA))),
               const SizedBox(height: 2),
               FittedBox(
                 fit: BoxFit.scaleDown,
@@ -233,14 +242,14 @@ class FinancialSnapshot extends StatelessWidget {
     final value = summary?.totalLiabilities.value ?? 0;
     return Material(
       color: Colors.white,
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: AppRadii.card,
       child: InkWell(
-        onTap: () => onNavigate('liabilities', 'Liabilities'),
-        borderRadius: BorderRadius.circular(18),
+        onTap: () => onNavigate('liabilities', 'Loans & Debt'),
+        borderRadius: AppRadii.card,
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: AppRadii.card,
             border: Border.all(color: AppColors.line),
           ),
           child: Row(
@@ -251,7 +260,7 @@ class FinancialSnapshot extends StatelessWidget {
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   color: AppColors.warningSoft,
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: AppRadii.card,
                 ),
                 child: const Icon(
                   Icons.credit_card_outlined,
@@ -327,6 +336,29 @@ class FinancialSnapshot extends StatelessWidget {
             ).copyWith(letterSpacing: -.3),
           ),
           const SizedBox(height: 12),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 7),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Balance carried forward',
+                    style: _text(12, color: AppColors.bodyText),
+                  ),
+                ),
+                Text(
+                  '${_startingBalance < 0 ? '−' : '+'}${formatCurrency(_startingBalance.abs())}',
+                  style: _text(
+                    12,
+                    weight: FontWeight.w700,
+                    color: _startingBalance < 0
+                        ? AppColors.dangerInk
+                        : AppColors.successInk,
+                  ),
+                ),
+              ],
+            ),
+          ),
           for (final row in rows)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 7),
@@ -335,7 +367,7 @@ class FinancialSnapshot extends StatelessWidget {
                   Expanded(
                     child: Text(
                       row.$1,
-                      style: _text(11, color: AppColors.bodyText),
+                      style: _text(12, color: AppColors.bodyText),
                     ),
                   ),
                   Text(
@@ -353,27 +385,25 @@ class FinancialSnapshot extends StatelessWidget {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
             decoration: BoxDecoration(
-              color: _cashChange >= 0
+              color: _available >= 0
                   ? AppColors.successSoft
                   : AppColors.dangerSoft,
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: AppRadii.card,
             ),
             child: Row(
               children: [
                 Expanded(
                   child: Text(
-                    _cashChange >= 0
-                        ? 'Added to available money'
-                        : 'Reduced from available money',
+                    'Available balance',
                     style: _text(10.5, weight: FontWeight.w800),
                   ),
                 ),
                 Text(
-                  formatCurrency(_cashChange),
+                  formatCurrency(_available),
                   style: _text(
                     16,
                     weight: FontWeight.w800,
-                    color: _cashChange >= 0
+                    color: _available >= 0
                         ? AppColors.successInk
                         : AppColors.dangerInk,
                   ),
@@ -446,12 +476,12 @@ class FinancialSnapshot extends StatelessWidget {
       ),
     );
     return ClipRRect(
-      borderRadius: BorderRadius.circular(20),
+      borderRadius: AppRadii.card,
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: Colors.white,
           border: Border.all(color: AppColors.line),
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: AppRadii.card,
         ),
         child: wide
             ? Row(
@@ -486,7 +516,7 @@ class FinancialSnapshot extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(title, style: _text(11, weight: FontWeight.w700)),
+              Text(title, style: _text(12, weight: FontWeight.w700)),
               const SizedBox(height: 2),
               Text(
                 body,
@@ -516,6 +546,7 @@ class HomeDashboard extends StatelessWidget {
   final String? summaryError;
   final String? categoriesError;
   final String? insightsError;
+  final Widget? setupChecklist;
   final Future<void> Function() onRefresh;
   final VoidCallback onHealth;
   final void Function(String id, String title) onNavigate;
@@ -535,6 +566,7 @@ class HomeDashboard extends StatelessWidget {
     this.summaryError,
     this.categoriesError,
     this.insightsError,
+    this.setupChecklist,
   });
 
   @override
@@ -556,6 +588,10 @@ class HomeDashboard extends StatelessWidget {
               error: true,
             ),
             const SizedBox(height: 12),
+          ],
+          if (setupChecklist != null) ...[
+            setupChecklist!,
+            const SizedBox(height: 14),
           ],
           FinancialSnapshot(
             summary: summary,
@@ -636,7 +672,12 @@ class HomeDashboard extends StatelessWidget {
         'accounts',
         'Accounts',
       ),
-      (Icons.credit_card_outlined, 'Liabilities', 'liabilities', 'Liabilities'),
+      (
+        Icons.credit_card_outlined,
+        'Loans & Debt',
+        'liabilities',
+        'Loans & Debt',
+      ),
     ];
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -669,10 +710,10 @@ class HomeDashboard extends StatelessWidget {
               );
         return Material(
           color: AppColors.card,
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: AppRadii.card,
           child: Container(
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(20),
+              borderRadius: AppRadii.card,
               border: Border.all(color: AppColors.line),
             ),
             child: content,
@@ -686,7 +727,7 @@ class HomeDashboard extends StatelessWidget {
     final primary = action.$3 == 'transactions/add';
     return InkWell(
       onTap: () => onNavigate(action.$3, action.$4),
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: AppRadii.card,
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 3),
         child: Column(
@@ -698,7 +739,7 @@ class HomeDashboard extends StatelessWidget {
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: primary ? AppColors.primary : AppColors.primarySoft,
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: AppRadii.card,
               ),
               child: Icon(
                 action.$1,
@@ -775,14 +816,14 @@ class HomeDashboard extends StatelessWidget {
         : insight?.message ??
               'Keep recording your transactions to discover useful patterns in your spending.';
     return _HomeCard(
-      color: AppColors.showcaseStart,
+      color: AppColors.primarySoft,
       onTap: () => onNavigate('insights', 'Insights'),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           CircleAvatar(
             radius: 24,
-            backgroundColor: AppColors.primary.withValues(alpha: .32),
+            backgroundColor: AppColors.primary,
             child: const Icon(
               Icons.auto_awesome_rounded,
               size: 26,
@@ -799,13 +840,16 @@ class HomeDashboard extends StatelessWidget {
                   style: _text(
                     13,
                     weight: FontWeight.w600,
-                    color: AppColors.showcaseKicker,
+                    color: AppColors.primaryStrong,
                   ),
                 ),
                 const SizedBox(height: 6),
                 Text(
                   message,
-                  style: _text(13, color: Colors.white).copyWith(height: 1.5),
+                  style: _text(
+                    13,
+                    color: AppColors.bodyText,
+                  ).copyWith(height: 1.5),
                 ),
               ],
             ),
@@ -814,7 +858,7 @@ class HomeDashboard extends StatelessWidget {
           const Icon(
             Icons.chevron_right_rounded,
             size: 20,
-            color: AppColors.showcaseKicker,
+            color: AppColors.primary,
           ),
         ],
       ),
@@ -873,7 +917,7 @@ class HomeDashboard extends StatelessWidget {
                 const SizedBox(height: 4),
                 Text(
                   formatDateTime(txn.date),
-                  style: _text(11, color: AppColors.bodyText),
+                  style: _text(12, color: AppColors.bodyText),
                 ),
               ],
             ),
@@ -888,7 +932,7 @@ TextStyle _text(
   double size, {
   FontWeight weight = FontWeight.w400,
   Color color = AppColors.ink,
-}) => GoogleFonts.inter(fontSize: size, fontWeight: weight, color: color);
+}) => GoogleFonts.dmSans(fontSize: size, fontWeight: weight, color: color);
 
 class _HomeCard extends StatelessWidget {
   final Widget child;
@@ -904,17 +948,19 @@ class _HomeCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Material(
     color: color,
-    elevation: color == AppColors.card ? .5 : 0,
-    shadowColor: const Color(0x24211D35),
+    elevation: color == AppColors.card ? 1 : 0,
+    shadowColor: const Color(0x1A102A43),
     shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(_cardRadius),
+      borderRadius: AppRadii.card,
       side: BorderSide(
-        color: color == AppColors.card ? AppColors.line : Colors.transparent,
+        color: color == AppColors.card
+            ? AppColors.cardBorder
+            : Colors.transparent,
       ),
     ),
     child: InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(_cardRadius),
+      borderRadius: AppRadii.card,
       child: Padding(padding: const EdgeInsets.all(18), child: child),
     ),
   );

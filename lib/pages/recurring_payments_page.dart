@@ -64,7 +64,7 @@ class _RecurringPaymentsPageState extends State<RecurringPaymentsPage> {
     double size, {
     FontWeight weight = FontWeight.w400,
     Color color = AppColors.ink,
-  }) => GoogleFonts.inter(fontSize: size, fontWeight: weight, color: color);
+  }) => GoogleFonts.dmSans(fontSize: size, fontWeight: weight, color: color);
 
   @override
   Widget build(BuildContext context) {
@@ -91,13 +91,10 @@ class _RecurringPaymentsPageState extends State<RecurringPaymentsPage> {
           Positioned(
             right: 20,
             bottom: 20,
-            child: FloatingActionButton.extended(
+            child: FloatingActionButton(
               onPressed: _addRecurringPayment,
-              backgroundColor: AppColors.primary,
-              foregroundColor: Colors.white,
-              icon: const Icon(Icons.add_rounded),
-              label: const Text('Add payment'),
               tooltip: 'Add recurring payment',
+              child: const Icon(Icons.add_rounded),
             ),
           ),
         ],
@@ -115,7 +112,7 @@ class _RecurringPaymentsPageState extends State<RecurringPaymentsPage> {
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: AppColors.primarySoft,
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: AppRadii.card,
           ),
           child: const Icon(
             Icons.event_repeat_rounded,
@@ -211,7 +208,7 @@ class _RecurringPaymentsPageState extends State<RecurringPaymentsPage> {
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: AppColors.primarySoft,
-              borderRadius: BorderRadius.circular(13),
+              borderRadius: AppRadii.card,
             ),
             child: Icon(
               categoryIcon(payment.categoryIcon),
@@ -245,7 +242,7 @@ class _RecurringPaymentsPageState extends State<RecurringPaymentsPage> {
                 const SizedBox(height: 5),
                 Text(
                   '${payment.category.isEmpty ? 'Uncategorized' : payment.category} · $mode',
-                  style: _style(11.5, color: AppColors.muted),
+                  style: _style(12, color: AppColors.muted),
                 ),
                 const SizedBox(height: 10),
                 Wrap(
@@ -259,7 +256,7 @@ class _RecurringPaymentsPageState extends State<RecurringPaymentsPage> {
                     ),
                     Text(
                       _formatDate(payment.dueDate),
-                      style: _style(11.5, color: AppColors.bodyText),
+                      style: _style(12, color: AppColors.bodyText),
                     ),
                   ],
                 ),
@@ -275,7 +272,7 @@ class _RecurringPaymentsPageState extends State<RecurringPaymentsPage> {
     padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
     decoration: BoxDecoration(
       color: urgent ? AppColors.dangerSoft : AppColors.primarySoft,
-      borderRadius: BorderRadius.circular(999),
+      borderRadius: AppRadii.pill,
     ),
     child: Text(
       label,

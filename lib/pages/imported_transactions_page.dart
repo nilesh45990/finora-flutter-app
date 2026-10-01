@@ -155,7 +155,7 @@ class _ImportedTransactionsPageState extends State<ImportedTransactionsPage> {
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     color: AppColors.primary.withValues(alpha: .09),
-                    borderRadius: BorderRadius.circular(11),
+                    borderRadius: AppRadii.control,
                   ),
                   child: Icon(
                     type == 'income'
@@ -178,7 +178,7 @@ class _ImportedTransactionsPageState extends State<ImportedTransactionsPage> {
                       ),
                       Text(
                         _details(item),
-                        style: muted(11),
+                        style: muted(12),
                         overflow: TextOverflow.ellipsis,
                       ),
                     ],
@@ -187,7 +187,7 @@ class _ImportedTransactionsPageState extends State<ImportedTransactionsPage> {
                 if (amount != null)
                   Text(
                     '${type == 'income' ? '+' : '-'}₹${amount.toStringAsFixed(2)}',
-                    style: GoogleFonts.inter(
+                    style: GoogleFonts.dmSans(
                       fontSize: 14,
                       fontWeight: FontWeight.w800,
                       color: type == 'income'
@@ -203,12 +203,12 @@ class _ImportedTransactionsPageState extends State<ImportedTransactionsPage> {
               padding: const EdgeInsets.all(11),
               decoration: BoxDecoration(
                 color: const Color(0xFFFAFAFC),
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: AppRadii.control,
                 border: Border.all(color: AppColors.line),
               ),
               child: Text(
                 item.excerpt,
-                style: muted(11),
+                style: muted(12),
                 maxLines: 3,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -217,7 +217,10 @@ class _ImportedTransactionsPageState extends State<ImportedTransactionsPage> {
               const SizedBox(height: 10),
               Text(
                 'Finora could not safely resolve every field. Edit the details to create a reviewable draft, or ignore this message.',
-                style: GoogleFonts.inter(fontSize: 11, color: AppColors.danger),
+                style: GoogleFonts.dmSans(
+                  fontSize: 12,
+                  color: AppColors.danger,
+                ),
               ),
             ],
             if (pending || item.status == 'needs_review') ...[
@@ -477,12 +480,12 @@ class _ImportedTransactionsPageState extends State<ImportedTransactionsPage> {
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
                           color: AppColors.danger.withValues(alpha: .08),
-                          borderRadius: BorderRadius.circular(8),
+                          borderRadius: AppRadii.compact,
                         ),
                         child: Text(
                           formError!,
-                          style: GoogleFonts.inter(
-                            fontSize: 11,
+                          style: GoogleFonts.dmSans(
+                            fontSize: 12,
                             color: AppColors.danger,
                           ),
                         ),

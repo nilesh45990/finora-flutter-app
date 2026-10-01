@@ -2,6 +2,8 @@ import 'package:intl/intl.dart';
 
 import '../constants/api.dart';
 import '../state/period.dart';
+import '../utils/coercion.dart';
+import '../utils/number_parsers.dart';
 import 'auth_api.dart';
 
 /// Transaction detail returned by GET /api/v1/transactions/:id.
@@ -23,6 +25,7 @@ class TransactionDetail {
   final String? toAccount;
   final String? toAccountType;
   final String? paymentMethodId;
+  final bool isRecurring;
 
   const TransactionDetail({
     required this.id,
@@ -42,6 +45,7 @@ class TransactionDetail {
     this.toAccount,
     this.toAccountType,
     this.paymentMethodId,
+    this.isRecurring = false,
   });
 
   factory TransactionDetail.fromJson(Map<String, dynamic> json) {
@@ -65,6 +69,9 @@ class TransactionDetail {
       toAccount: json['to_account']?.toString(),
       toAccountType: json['to_account_type']?.toString(),
       paymentMethodId: json['payment_method_id']?.toString(),
+      isRecurring:
+          parseOptionalBool(json['is_recurring']) == true ||
+          json['recurring_template_id'] != null,
     );
   }
 }
@@ -77,35 +84,12 @@ class TransactionDetail {
 String _pq(PeriodSelection period) =>
     Uri(queryParameters: {...period.toQuery()}).query;
 
-double _num(dynamic value) {
-  if (value is num) return value.toDouble();
-  if (value is String) return double.tryParse(value.trim()) ?? 0;
-  return 0;
-}
+double _num(dynamic value) => parseDouble(value);
 
-bool _flag(dynamic value) {
-  if (value is bool) return value;
-  if (value is num) return value != 0;
-  final normalized = value?.toString().trim().toLowerCase();
-  return normalized == 'true' || normalized == '1';
-}
+dynamic _unwrap(dynamic body) => unwrapApiData(body);
 
-dynamic _unwrap(dynamic body) {
-  if (body is Map<String, dynamic> && body['data'] != null) {
-    return body['data'];
-  }
-  return body;
-}
-
-List<dynamic> _asList(dynamic value) {
-  if (value is List) return value;
-  if (value is Map<String, dynamic>) {
-    for (final key in ['items', 'categories', 'results']) {
-      if (value[key] is List) return value[key] as List;
-    }
-  }
-  return const [];
-}
+List<dynamic> _asList(dynamic value) =>
+    coerceList(value, collectionKeys: const ['items', 'categories', 'results']);
 
 // ---------------------------------------------------------------------------
 // Formatting (mirrors formatters in Dashboard.tsx)
@@ -570,6 +554,7 @@ class TxnItem {
   final String destinationId;
   final String destinationType;
   final String categoryName;
+  final bool isRecurring;
 
   const TxnItem({
     required this.id,
@@ -583,11 +568,13 @@ class TxnItem {
     this.destinationId = '',
     this.destinationType = '',
     this.categoryName = '',
+    this.isRecurring = false,
   });
 
   factory TxnItem.fromJson(Map<String, dynamic> json) {
     final type = json['type']?.toString() ?? 'expense';
-    final note = json['note']?.toString() ?? '';
+    final note = json['note']?.toString().trim() ?? '';
+    final description = json['description']?.toString().trim() ?? '';
     final rawCategory = json['category'];
     final category =
         (json['category_name'] ??
@@ -611,7 +598,13 @@ class TxnItem {
       id: '${json['id'] ?? ''}',
       type: type,
       amount: _num(json['amount']),
-      title: note.isNotEmpty ? note : (category.isNotEmpty ? category : label),
+      title: note.isNotEmpty
+          ? note
+          : description.isNotEmpty
+          ? description
+          : category.isNotEmpty
+          ? category
+          : label,
       date: dateStr,
       sourceAccountName: (json['source_account_name'] ?? json['account'] ?? '')
           .toString(),
@@ -623,6 +616,9 @@ class TxnItem {
       destinationId: (json['destination_id'] ?? '').toString(),
       destinationType: (json['destination_type'] ?? '').toString(),
       categoryName: category,
+      isRecurring:
+          parseOptionalBool(json['is_recurring']) == true ||
+          json['recurring_template_id'] != null,
     );
   }
 }
@@ -1001,12 +997,30 @@ class CategoryOption {
   final String name;
   final String type;
   final String? icon;
+  final int? parentCategoryId;
+  final String? parentName;
+  final bool isSelectable;
   const CategoryOption({
     required this.id,
     required this.name,
     required this.type,
     this.icon,
+    this.parentCategoryId,
+    this.parentName,
+    this.isSelectable = true,
   });
+  String get displayName => parentName == null ? name : '$parentName · $name';
+
+  CategoryOption withParentName(String? value) => CategoryOption(
+    id: id,
+    name: name,
+    type: type,
+    icon: icon,
+    parentCategoryId: parentCategoryId,
+    parentName: value,
+    isSelectable: isSelectable,
+  );
+
   factory CategoryOption.fromJson(Map<String, dynamic> json) => CategoryOption(
     id: json['id'] is num
         ? (json['id'] as num).toInt()
@@ -1014,6 +1028,10 @@ class CategoryOption {
     name: json['name']?.toString() ?? '',
     type: json['type']?.toString() ?? 'expense',
     icon: json['icon']?.toString(),
+    parentCategoryId: parseOptionalInt(json['parent_category_id']),
+    isSelectable:
+        json['is_selectable'] == null ||
+        parseOptionalBool(json['is_selectable']) == true,
   );
 }
 
@@ -1026,10 +1044,6 @@ class AccountOption {
   final double? availableCredit;
   final bool isDefault;
   final String? icon;
-  final bool isSystem;
-  final bool isGlobal;
-  final String? sourceType;
-  final String? source;
   const AccountOption({
     required this.id,
     required this.name,
@@ -1039,10 +1053,6 @@ class AccountOption {
     this.availableCredit,
     required this.isDefault,
     this.icon,
-    this.isSystem = false,
-    this.isGlobal = false,
-    this.sourceType,
-    this.source,
   });
   factory AccountOption.fromJson(Map<String, dynamic> json) => AccountOption(
     id: json['id'] is num
@@ -1059,17 +1069,9 @@ class AccountOption {
         : _num(json['available_credit']),
     isDefault: json['is_default'] == true || json['is_default'] == 1,
     icon: json['icon']?.toString(),
-    isSystem: _flag(json['is_system']),
-    isGlobal: _flag(json['is_global']),
-    sourceType: json['source_type']?.toString(),
-    source: json['source']?.toString(),
   );
 
-  bool get isSelectable {
-    if (isSystem || isGlobal) return false;
-    final normalized = (sourceType ?? source ?? '').trim().toLowerCase();
-    return normalized != 'system' && normalized != 'global';
-  }
+  bool get isSelectable => true;
 }
 
 class GoalOption {
@@ -1100,9 +1102,19 @@ Future<List<CategoryOption>> fetchCategories({String? type}) async {
   final body = await apiGet('${ApiConfig.apiBase}/api/v1/categories$extra');
   final data = _unwrap(body);
   final list = data is List ? data : _asList(data);
-  return list
+  final categories = list
       .whereType<Map<String, dynamic>>()
       .map(CategoryOption.fromJson)
+      .toList();
+  final byId = {for (final category in categories) category.id: category};
+  return categories
+      .map(
+        (category) => category.withParentName(
+          category.parentCategoryId == null
+              ? null
+              : byId[category.parentCategoryId]?.name,
+        ),
+      )
       .toList();
 }
 
@@ -1113,7 +1125,6 @@ Future<List<AccountOption>> fetchAccounts() async {
   return list
       .whereType<Map<String, dynamic>>()
       .map(AccountOption.fromJson)
-      .where((account) => account.isSelectable)
       .toList();
 }
 
@@ -1404,7 +1415,7 @@ class BudgetPageResult {
 }
 
 Future<BudgetPageResult> fetchBudgetPage({
-  required PeriodSelection period,
+  PeriodSelection? period,
   int limit = 20,
   int offset = 0,
   String? search,
@@ -1413,7 +1424,7 @@ Future<BudgetPageResult> fetchBudgetPage({
   String? status,
 }) async {
   final params = <String, String>{
-    ...period.toQuery(),
+    if (period != null) ...period.toQuery(),
     'limit': '$limit',
     'offset': '$offset',
     if (search != null && search.trim().isNotEmpty) 'search': search.trim(),

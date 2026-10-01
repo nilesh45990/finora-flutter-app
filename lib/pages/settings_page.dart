@@ -55,6 +55,7 @@ class _SettingsPageState extends State<SettingsPage> {
     }
     try {
       final enabled = await getAutomaticMessageSyncEnabled();
+      if (enabled) await requestMessageSyncNotificationPermission();
       if (mounted) setState(() => _automaticSyncEnabled = enabled);
     } catch (_) {
       if (mounted) {
@@ -199,7 +200,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
                 child: Text(
                   user?.initials ?? 'U',
-                  style: GoogleFonts.inter(
+                  style: GoogleFonts.dmSans(
                     fontSize: 18,
                     fontWeight: FontWeight.w800,
                     color: Colors.white,
@@ -237,7 +238,7 @@ class _SettingsPageState extends State<SettingsPage> {
               'Currency: ${profile.currencyCode.isEmpty ? 'INR' : profile.currencyCode} · '
               'Timezone: ${profile.timezone.isEmpty ? 'Asia/Kolkata' : profile.timezone} · '
               'Language: English',
-              style: GoogleFonts.inter(
+              style: GoogleFonts.dmSans(
                 fontSize: 12,
                 height: 1.5,
                 color: AppColors.muted,
@@ -249,13 +250,11 @@ class _SettingsPageState extends State<SettingsPage> {
             style: OutlinedButton.styleFrom(
               minimumSize: const Size.fromHeight(46),
               side: const BorderSide(color: AppColors.fieldBorder),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-              ),
+              shape: RoundedRectangleBorder(borderRadius: AppRadii.card),
             ),
             child: Text(
               'Edit Profile',
-              style: GoogleFonts.inter(
+              style: GoogleFonts.dmSans(
                 fontWeight: FontWeight.w600,
                 color: AppColors.primaryStrong,
               ),
@@ -275,7 +274,7 @@ class _SettingsPageState extends State<SettingsPage> {
           const SizedBox(height: 8),
           Text(
             'Password last changed 3 months ago.',
-            style: GoogleFonts.inter(
+            style: GoogleFonts.dmSans(
               fontSize: 12,
               height: 1.5,
               color: AppColors.muted,
@@ -288,13 +287,11 @@ class _SettingsPageState extends State<SettingsPage> {
             style: OutlinedButton.styleFrom(
               minimumSize: const Size.fromHeight(46),
               side: const BorderSide(color: AppColors.fieldBorder),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-              ),
+              shape: RoundedRectangleBorder(borderRadius: AppRadii.card),
             ),
             child: Text(
               'Change Password',
-              style: GoogleFonts.inter(
+              style: GoogleFonts.dmSans(
                 fontWeight: FontWeight.w600,
                 color: AppColors.primaryStrong,
               ),
@@ -314,7 +311,7 @@ class _SettingsPageState extends State<SettingsPage> {
           const SizedBox(height: 4),
           Text(
             'Choose which financial events appear in your notification inbox.',
-            style: GoogleFonts.inter(
+            style: GoogleFonts.dmSans(
               fontSize: 12,
               height: 1.5,
               color: AppColors.muted,
@@ -360,7 +357,7 @@ class _SettingsPageState extends State<SettingsPage> {
             supported
                 ? 'Find posted bank and payment transactions in the last 7 days. Personal messages, OTPs, failed payments, and promotions are filtered on this device.'
                 : 'Automatic financial-message sync is currently available on Android only.',
-            style: GoogleFonts.inter(
+            style: GoogleFonts.dmSans(
               fontSize: 12,
               height: 1.5,
               color: AppColors.muted,
@@ -371,7 +368,7 @@ class _SettingsPageState extends State<SettingsPage> {
             Container(
               decoration: BoxDecoration(
                 color: const Color(0xFFFBFCFE),
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: AppRadii.card,
                 border: Border.all(color: AppColors.line),
               ),
               child: SwitchListTile(
@@ -387,7 +384,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   _automaticSyncEnabled
                       ? 'New matching SMS is queued automatically; a periodic catch-up checks for anything missed.'
                       : 'Off — messages are scanned only when you use the manual sync button.',
-                  style: muted(11),
+                  style: muted(12),
                 ),
                 activeThumbColor: Colors.white,
                 activeTrackColor: AppColors.primary,
@@ -400,7 +397,7 @@ class _SettingsPageState extends State<SettingsPage> {
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
                 color: AppColors.primary.withValues(alpha: 0.06),
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: AppRadii.control,
               ),
               child: Text(_messageSyncStatus!, style: muted(12)),
             ),
@@ -461,6 +458,7 @@ class _SettingsPageState extends State<SettingsPage> {
     });
     try {
       await setAutomaticMessageSyncEnabled(enabled);
+      if (enabled) await requestMessageSyncNotificationPermission();
       if (!mounted) return;
       setState(() {
         _automaticSyncEnabled = enabled;
@@ -548,7 +546,7 @@ class _SettingsPageState extends State<SettingsPage> {
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
         color: const Color(0xFFFBFCFE),
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: AppRadii.card,
         border: Border.all(color: AppColors.line),
       ),
       child: Row(
@@ -565,7 +563,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       : enabled
                       ? 'Enabled'
                       : 'Disabled',
-                  style: muted(11),
+                  style: muted(12),
                 ),
               ],
             ),
@@ -591,12 +589,12 @@ class _SettingsPageState extends State<SettingsPage> {
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: AppColors.dangerSoft,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: AppRadii.control,
         border: Border.all(color: AppColors.danger.withValues(alpha: 0.18)),
       ),
       child: Text(
         message,
-        style: GoogleFonts.inter(fontSize: 12, color: AppColors.danger),
+        style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.danger),
       ),
     );
   }

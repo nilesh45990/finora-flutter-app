@@ -11,6 +11,7 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import androidx.work.workDataOf
 import java.util.concurrent.TimeUnit
 
 object FinancialSmsSync {
@@ -64,6 +65,13 @@ object FinancialSmsSync {
     fun enqueueIncoming(context: Context, body: String) {
         if (!isEnabled(context) || !isProbableFinancialMessage(body)) return
         val request = OneTimeWorkRequestBuilder<FinancialSmsSyncWorker>()
+            .setInputData(
+                workDataOf(
+                    FinancialSmsSyncWorker.notifyReviewKey to true,
+                    FinancialSmsSyncWorker.notificationBodyKey to body.take(1000)
+                )
+            )
+            .setInitialDelay(2, TimeUnit.SECONDS)
             .setConstraints(networkConstraints())
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
             .addTag(workTag)

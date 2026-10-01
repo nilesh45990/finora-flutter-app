@@ -97,7 +97,7 @@ class _Hero extends StatelessWidget {
           width: double.infinity,
           padding: EdgeInsets.all(wide ? 34 : 22),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(28),
+            borderRadius: AppRadii.pagePanel,
             gradient: LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
@@ -160,7 +160,7 @@ class _HeroCopy extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
           decoration: BoxDecoration(
             color: Colors.white.withValues(alpha: 0.78),
-            borderRadius: BorderRadius.circular(999),
+            borderRadius: AppRadii.pill,
             border: Border.all(color: feature.accent.withValues(alpha: 0.2)),
           ),
           child: Row(
@@ -178,9 +178,9 @@ class _HeroCopy extends StatelessWidget {
               const SizedBox(width: 8),
               Text(
                 feature.eyebrow.toUpperCase(),
-                style: GoogleFonts.inter(
+                style: GoogleFonts.dmSans(
                   color: AppColors.primaryStrong,
-                  fontSize: 11,
+                  fontSize: 12,
                   fontWeight: FontWeight.w800,
                   letterSpacing: 1.1,
                 ),
@@ -192,7 +192,7 @@ class _HeroCopy extends StatelessWidget {
         Text(
           feature.headline,
           textAlign: centered ? TextAlign.center : TextAlign.left,
-          style: GoogleFonts.inter(
+          style: GoogleFonts.dmSans(
             color: AppColors.ink,
             fontSize: centered ? 31 : 39,
             height: 1.08,
@@ -206,7 +206,7 @@ class _HeroCopy extends StatelessWidget {
           child: Text(
             feature.description,
             textAlign: centered ? TextAlign.center : TextAlign.left,
-            style: GoogleFonts.inter(
+            style: GoogleFonts.dmSans(
               color: AppColors.bodyText,
               fontSize: 14,
               height: 1.65,
@@ -221,7 +221,7 @@ class _HeroCopy extends StatelessWidget {
             const SizedBox(width: 8),
             Text(
               'Thoughtfully designed. Arriving soon.',
-              style: GoogleFonts.inter(
+              style: GoogleFonts.dmSans(
                 color: AppColors.bodyText,
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
@@ -245,14 +245,14 @@ class _PreviewFrame extends StatelessWidget {
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: Colors.white.withValues(alpha: 0.72),
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: AppRadii.card,
         border: Border.all(color: feature.accent.withValues(alpha: 0.18)),
       ),
       child: Container(
         padding: const EdgeInsets.all(18),
         decoration: BoxDecoration(
           color: const Color(0xFFFDFCFB),
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: AppRadii.card,
         ),
         child: feature.preview,
       ),
@@ -320,7 +320,7 @@ class _CapabilityCard extends StatelessWidget {
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: AppColors.card,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: AppRadii.card,
         border: Border.all(color: AppColors.cardBorder),
       ),
       child: Column(
@@ -332,14 +332,14 @@ class _CapabilityCard extends StatelessWidget {
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: AppColors.primarySoft,
-              borderRadius: BorderRadius.circular(13),
+              borderRadius: AppRadii.card,
             ),
             child: Icon(item.icon, color: AppColors.primary, size: 21),
           ),
           const SizedBox(height: 14),
           Text(
             item.title,
-            style: GoogleFonts.inter(
+            style: GoogleFonts.dmSans(
               color: AppColors.ink,
               fontSize: 14,
               fontWeight: FontWeight.w800,
@@ -348,7 +348,7 @@ class _CapabilityCard extends StatelessWidget {
           const SizedBox(height: 6),
           Text(
             item.description,
-            style: GoogleFonts.inter(
+            style: GoogleFonts.dmSans(
               color: AppColors.muted,
               fontSize: 12,
               height: 1.5,
@@ -378,7 +378,7 @@ class _MeanwhileCard extends StatelessWidget {
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: Colors.white,
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: AppRadii.card,
               ),
               child: Icon(feature.icon, color: feature.accent),
             ),
@@ -389,7 +389,7 @@ class _MeanwhileCard extends StatelessWidget {
                 children: [
                   Text(
                     'Keep building your financial picture',
-                    style: GoogleFonts.inter(
+                    style: GoogleFonts.dmSans(
                       color: AppColors.ink,
                       fontSize: 14,
                       fontWeight: FontWeight.w800,
@@ -398,7 +398,7 @@ class _MeanwhileCard extends StatelessWidget {
                   const SizedBox(height: 4),
                   Text(
                     'The data you add today will make this feature more useful when it arrives.',
-                    style: GoogleFonts.inter(
+                    style: GoogleFonts.dmSans(
                       color: AppColors.bodyText,
                       fontSize: 12,
                       height: 1.45,
@@ -425,7 +425,7 @@ class _MeanwhileCard extends StatelessWidget {
           padding: const EdgeInsets.all(20),
           decoration: BoxDecoration(
             color: feature.accentSoft,
-            borderRadius: BorderRadius.circular(20),
+            borderRadius: AppRadii.card,
             border: Border.all(color: feature.accent.withValues(alpha: 0.18)),
           ),
           child: compact
@@ -461,7 +461,7 @@ class ReportsPreview extends StatelessWidget {
             const SizedBox(width: 9),
             Text(
               'Monthly overview',
-              style: GoogleFonts.inter(
+              style: GoogleFonts.dmSans(
                 fontSize: 13,
                 fontWeight: FontWeight.w800,
                 color: AppColors.ink,
@@ -486,7 +486,7 @@ class ReportsPreview extends StatelessWidget {
                           ? AppColors.primary
                           : AppColors.primary.withValues(alpha: 0.18),
                       borderRadius: const BorderRadius.vertical(
-                        top: Radius.circular(7),
+                        top: AppRadii.compactRadius,
                       ),
                     ),
                   ),
@@ -527,7 +527,7 @@ class InvestmentsPreview extends StatelessWidget {
             const SizedBox(width: 9),
             Text(
               'Portfolio value',
-              style: GoogleFonts.inter(
+              style: GoogleFonts.dmSans(
                 fontSize: 13,
                 fontWeight: FontWeight.w800,
                 color: AppColors.ink,
@@ -540,7 +540,7 @@ class InvestmentsPreview extends StatelessWidget {
         const SizedBox(height: 20),
         Text(
           '₹4,82,640',
-          style: GoogleFonts.inter(
+          style: GoogleFonts.dmSans(
             color: AppColors.ink,
             fontSize: 25,
             letterSpacing: -0.8,
@@ -584,13 +584,13 @@ class _PreviewChip extends StatelessWidget {
     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
     decoration: BoxDecoration(
       color: AppColors.successSoft,
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: AppRadii.compact,
     ),
     child: Text(
       label,
-      style: GoogleFonts.inter(
+      style: GoogleFonts.dmSans(
         color: AppColors.successInk,
-        fontSize: 9,
+        fontSize: 12,
         fontWeight: FontWeight.w800,
       ),
     ),
@@ -608,15 +608,15 @@ class _PreviewMetric extends StatelessWidget {
     padding: const EdgeInsets.all(10),
     decoration: BoxDecoration(
       color: AppColors.statBackground,
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: AppRadii.control,
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           label,
-          style: GoogleFonts.inter(
-            fontSize: 8,
+          style: GoogleFonts.dmSans(
+            fontSize: 12,
             color: AppColors.muted,
             fontWeight: FontWeight.w700,
           ),
@@ -624,7 +624,7 @@ class _PreviewMetric extends StatelessWidget {
         const SizedBox(height: 4),
         Text(
           value,
-          style: GoogleFonts.inter(
+          style: GoogleFonts.dmSans(
             fontSize: 13,
             color: AppColors.ink,
             fontWeight: FontWeight.w800,
@@ -655,13 +655,16 @@ class _Allocation extends StatelessWidget {
           Expanded(
             child: Text(
               label,
-              style: GoogleFonts.inter(fontSize: 10, color: AppColors.bodyText),
+              style: GoogleFonts.dmSans(
+                fontSize: 12,
+                color: AppColors.bodyText,
+              ),
             ),
           ),
           Text(
             '$value%',
-            style: GoogleFonts.inter(
-              fontSize: 10,
+            style: GoogleFonts.dmSans(
+              fontSize: 12,
               color: AppColors.ink,
               fontWeight: FontWeight.w800,
             ),
@@ -672,7 +675,7 @@ class _Allocation extends StatelessWidget {
       LinearProgressIndicator(
         value: value / 100,
         minHeight: 5,
-        borderRadius: BorderRadius.circular(99),
+        borderRadius: AppRadii.pill,
         color: color,
         backgroundColor: color.withValues(alpha: 0.13),
       ),

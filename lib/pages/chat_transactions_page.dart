@@ -411,7 +411,7 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
             margin: const EdgeInsets.only(top: 12),
             decoration: BoxDecoration(
               color: Colors.white,
-              borderRadius: BorderRadius.circular(20),
+              borderRadius: AppRadii.card,
               border: Border.all(color: AppColors.line),
             ),
             clipBehavior: Clip.antiAlias,
@@ -441,7 +441,7 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
         children: [
           Text(
             'Quick actions',
-            style: GoogleFonts.inter(
+            style: GoogleFonts.dmSans(
               fontSize: 12,
               fontWeight: FontWeight.w700,
               color: AppColors.fieldLabel,
@@ -465,16 +465,14 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
                   color: AppColors.primary,
                 ),
                 label: const Text('Debt payment'),
-                labelStyle: GoogleFonts.inter(
+                labelStyle: GoogleFonts.dmSans(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
                   color: AppColors.ink,
                 ),
                 backgroundColor: Colors.white,
                 side: const BorderSide(color: AppColors.cardBorder),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
+                shape: RoundedRectangleBorder(borderRadius: AppRadii.card),
               ),
             ],
           ),
@@ -488,14 +486,14 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
       onPressed: _sending ? null : () => _openQuickAction(intent),
       avatar: Icon(icon, size: 17, color: AppColors.primary),
       label: Text(label),
-      labelStyle: GoogleFonts.inter(
+      labelStyle: GoogleFonts.dmSans(
         fontSize: 12,
         fontWeight: FontWeight.w600,
         color: AppColors.ink,
       ),
       backgroundColor: Colors.white,
       side: const BorderSide(color: AppColors.cardBorder),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      shape: RoundedRectangleBorder(borderRadius: AppRadii.card),
     );
   }
 
@@ -540,11 +538,11 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: AppColors.primarySoft,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: AppRadii.card,
       ),
       child: Text(
         'Welcome! Try “Paid ₹450 for groceries from HDFC via UPI today.” You can add multiple entries in one message. Nothing saves until you confirm.',
-        style: GoogleFonts.inter(height: 1.45, color: AppColors.bodyText),
+        style: GoogleFonts.dmSans(height: 1.45, color: AppColors.bodyText),
       ),
     ),
   );
@@ -686,7 +684,7 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
         final liabilityOptions = _liabilityPaymentOptions(flow);
         children.add(
           _quickPrompt(
-            'Which liability are you paying?',
+            'Which loan or debt are you paying?',
             'Choose one debt. Full and partial payments are supported.',
             liabilityOptions
                 .map(
@@ -932,7 +930,7 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
         padding: const EdgeInsets.all(15),
         decoration: BoxDecoration(
           color: const Color(0xFFFAF9FF),
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: AppRadii.card,
           border: Border.all(color: AppColors.primary.withValues(alpha: .13)),
         ),
         child: Column(
@@ -962,7 +960,7 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
                     children: [
                       Text(
                         question,
-                        style: GoogleFonts.inter(
+                        style: GoogleFonts.dmSans(
                           fontSize: 14,
                           fontWeight: FontWeight.w700,
                           color: AppColors.ink,
@@ -971,8 +969,8 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
                       const SizedBox(height: 3),
                       Text(
                         hint,
-                        style: GoogleFonts.inter(
-                          fontSize: 11,
+                        style: GoogleFonts.dmSans(
+                          fontSize: 12,
                           color: AppColors.muted,
                         ),
                       ),
@@ -1008,8 +1006,11 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
               : AppColors.primary.withValues(alpha: .22),
         ),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        textStyle: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600),
+        shape: RoundedRectangleBorder(borderRadius: AppRadii.card),
+        textStyle: GoogleFonts.dmSans(
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+        ),
       ),
     );
   }
@@ -1022,15 +1023,15 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
       decoration: const BoxDecoration(
         color: AppColors.primary,
         borderRadius: BorderRadius.only(
-          topLeft: Radius.circular(16),
-          topRight: Radius.circular(16),
-          bottomLeft: Radius.circular(16),
-          bottomRight: Radius.circular(4),
+          topLeft: AppRadii.cardRadius,
+          topRight: AppRadii.cardRadius,
+          bottomLeft: AppRadii.cardRadius,
+          bottomRight: AppRadii.messageTailRadius,
         ),
       ),
       child: Text(
         text,
-        style: GoogleFonts.inter(
+        style: GoogleFonts.dmSans(
           fontSize: 12,
           fontWeight: FontWeight.w600,
           color: Colors.white,
@@ -1087,7 +1088,7 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
         padding: const EdgeInsets.all(15),
         decoration: BoxDecoration(
           color: const Color(0xFFFAF9FF),
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: AppRadii.card,
           border: Border.all(color: AppColors.primary.withValues(alpha: .16)),
         ),
         child: Column(
@@ -1095,7 +1096,7 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
           children: [
             Text(
               flow.isLiabilityPayment ? 'Record payment' : 'How much was it?',
-              style: GoogleFonts.inter(
+              style: GoogleFonts.dmSans(
                 fontSize: 14,
                 fontWeight: FontWeight.w700,
                 color: AppColors.ink,
@@ -1106,7 +1107,7 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
               flow.isLiabilityPayment
                   ? 'The expected amount is prefilled. Full and partial payments are supported and won’t count as new spending.'
                   : 'Add an optional note, then I’ll prepare it for review.',
-              style: GoogleFonts.inter(fontSize: 11, color: AppColors.muted),
+              style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.muted),
             ),
             const SizedBox(height: 12),
             TextField(
@@ -1135,15 +1136,15 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
                   childrenPadding: const EdgeInsets.only(bottom: 8),
                   title: Text(
                     'Payment breakdown',
-                    style: GoogleFonts.inter(
+                    style: GoogleFonts.dmSans(
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
                   subtitle: Text(
-                    'Optional accounting details',
-                    style: GoogleFonts.inter(
-                      fontSize: 10,
+                    'Optional details',
+                    style: GoogleFonts.dmSans(
+                      fontSize: 12,
                       color: AppColors.muted,
                     ),
                   ),
@@ -1156,7 +1157,7 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
                         ]
                       : [
                           _chatAllocationRow(
-                            'Estimated principal',
+                            'Estimated borrowed amount repaid',
                             estimatedPrincipal,
                           ),
                           _chatAllocationRow(
@@ -1183,7 +1184,7 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
               const SizedBox(height: 8),
               Text(
                 flow.error!,
-                style: GoogleFonts.inter(
+                style: GoogleFonts.dmSans(
                   fontSize: 12,
                   color: AppColors.errorText,
                 ),
@@ -1218,11 +1219,11 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
       children: [
         Text(
           label,
-          style: GoogleFonts.inter(fontSize: 11, color: AppColors.bodyText),
+          style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.bodyText),
         ),
         Text(
           _money.format(amount),
-          style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700),
+          style: GoogleFonts.dmSans(fontSize: 12, fontWeight: FontWeight.w700),
         ),
       ],
     ),
@@ -1241,14 +1242,14 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
         padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 12),
         decoration: BoxDecoration(
           color: user ? AppColors.primary : AppColors.primarySoft,
-          borderRadius: BorderRadius.circular(16).copyWith(
-            bottomRight: user ? const Radius.circular(4) : null,
-            bottomLeft: user ? null : const Radius.circular(4),
+          borderRadius: AppRadii.card.copyWith(
+            bottomRight: user ? AppRadii.messageTailRadius : null,
+            bottomLeft: user ? null : AppRadii.messageTailRadius,
           ),
         ),
         child: Text(
           message.text,
-          style: GoogleFonts.inter(
+          style: GoogleFonts.dmSans(
             height: 1.4,
             color: user ? Colors.white : AppColors.bodyText,
           ),
@@ -1264,11 +1265,11 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
       padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 12),
       decoration: BoxDecoration(
         color: AppColors.primarySoft,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: AppRadii.card,
       ),
       child: Text(
         'Reading your transaction…',
-        style: GoogleFonts.inter(color: AppColors.bodyText),
+        style: GoogleFonts.dmSans(color: AppColors.bodyText),
       ),
     ),
   );
@@ -1283,7 +1284,7 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: AppRadii.card,
         border: Border.all(
           color: confirmed
               ? AppColors.success.withValues(alpha: .35)
@@ -1324,7 +1325,7 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
                     : message.status == 'discarded'
                     ? 'Discarded'
                     : 'Review before saving',
-                style: GoogleFonts.inter(
+                style: GoogleFonts.dmSans(
                   fontWeight: FontWeight.w700,
                   color: AppColors.ink,
                 ),
@@ -1393,7 +1394,7 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: color.withValues(alpha: .1),
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: AppRadii.control,
             ),
             child: Icon(
               income
@@ -1412,7 +1413,7 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
               children: [
                 Text(
                   item.note,
-                  style: GoogleFonts.inter(
+                  style: GoogleFonts.dmSans(
                     fontWeight: FontWeight.w700,
                     color: AppColors.ink,
                   ),
@@ -1420,8 +1421,8 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
                 const SizedBox(height: 3),
                 Text(
                   details,
-                  style: GoogleFonts.inter(
-                    fontSize: 11,
+                  style: GoogleFonts.dmSans(
+                    fontSize: 12,
                     height: 1.35,
                     color: AppColors.muted,
                   ),
@@ -1436,7 +1437,10 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
                 : item.type == 'expense'
                 ? '−'
                 : ''}${_money.format(item.amount)}',
-            style: GoogleFonts.inter(fontWeight: FontWeight.w800, color: color),
+            style: GoogleFonts.dmSans(
+              fontWeight: FontWeight.w800,
+              color: color,
+            ),
           ),
         ],
       ),
@@ -1476,13 +1480,13 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
                       vertical: 13,
                     ),
                     border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: AppRadii.card,
                       borderSide: const BorderSide(
                         color: AppColors.fieldBorder,
                       ),
                     ),
                     enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: AppRadii.card,
                       borderSide: const BorderSide(
                         color: AppColors.fieldBorder,
                       ),
@@ -1516,8 +1520,8 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
               Expanded(
                 child: Text(
                   'Never share OTPs, PINs, passwords, CVVs, or full account numbers.',
-                  style: GoogleFonts.inter(
-                    fontSize: 10,
+                  style: GoogleFonts.dmSans(
+                    fontSize: 12,
                     color: AppColors.muted,
                   ),
                 ),

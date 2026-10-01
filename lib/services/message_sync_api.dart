@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../constants/api.dart';
+import '../utils/number_parsers.dart';
 import 'auth_api.dart';
 
 const _channel = MethodChannel('com.finora.finora_app/message_sync');
@@ -160,6 +161,20 @@ Future<void> setAutomaticMessageSyncEnabled(bool enabled) async {
   });
 }
 
+Future<bool> requestMessageSyncNotificationPermission() async {
+  if (defaultTargetPlatform != TargetPlatform.android) return false;
+  try {
+    return await _channel.invokeMethod<bool>(
+          'requestMessageSyncNotificationPermission',
+        ) ??
+        false;
+  } on PlatformException {
+    return false;
+  } on MissingPluginException {
+    return false;
+  }
+}
+
 Future<MessageSyncSummary> syncFinancialMessages() async {
   if (defaultTargetPlatform != TargetPlatform.android) {
     throw const ApiException(
@@ -229,8 +244,7 @@ Future<String> _deviceId() async {
   return created;
 }
 
-int _integer(Object? value) =>
-    value is num ? value.toInt() : int.tryParse('$value') ?? 0;
+int _integer(Object? value) => parseInt(value);
 
 List<T> _mapList<T>(Object? value, T Function(Map<String, dynamic>) convert) =>
     (value is List ? value : const [])

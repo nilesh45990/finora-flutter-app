@@ -54,7 +54,7 @@ class PeriodSelection {
   /// Pill label mirroring the web `label`.
   String get label {
     if (mode == PeriodMode.month) {
-      final date = DateTime.tryParse('${month}-01T00:00:00');
+      final date = DateTime.tryParse('$month-01T00:00:00');
       if (date == null) return month;
       return DateFormat('MMM y').format(date);
     }
