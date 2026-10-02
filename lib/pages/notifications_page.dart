@@ -140,6 +140,8 @@ class _NotificationsPageState extends State<NotificationsPage> {
       'accounts' => '/accounts',
       'liabilities' => '/liabilities',
       'budget' => '/budget',
+      'recurring-payments' => '/recurring-payments',
+      'insights' => '/insights',
       'settings' => '/settings',
       _ => null,
     };

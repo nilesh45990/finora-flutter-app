@@ -243,16 +243,20 @@ class _SignupPageState extends State<SignupPage> {
           ),
         ),
         const SizedBox(height: 16),
-        _buildCheckbox(
+        _buildConsent(
           value: _termsAccepted,
           onChanged: (val) => setState(() => _termsAccepted = val ?? false),
-          text: 'I accept the Terms of Service',
+          prefix: 'I accept the ',
+          linkText: 'Terms of Service',
+          route: '/terms',
         ),
         const SizedBox(height: 8),
-        _buildCheckbox(
+        _buildConsent(
           value: _privacyAccepted,
           onChanged: (val) => setState(() => _privacyAccepted = val ?? false),
-          text: 'I accept the Privacy Policy',
+          prefix: 'I have read the ',
+          linkText: 'Privacy Policy',
+          route: '/privacy',
         ),
         if (_error.isNotEmpty) ...[
           const SizedBox(height: 14),
@@ -438,10 +442,12 @@ class _SignupPageState extends State<SignupPage> {
     );
   }
 
-  Widget _buildCheckbox({
+  Widget _buildConsent({
     required bool value,
     required ValueChanged<bool?> onChanged,
-    required String text,
+    required String prefix,
+    required String linkText,
+    required String route,
   }) {
     return Row(
       children: [
@@ -452,12 +458,34 @@ class _SignupPageState extends State<SignupPage> {
         ),
         const SizedBox(width: 8),
         Expanded(
-          child: Text(
-            text,
-            style: GoogleFonts.dmSans(
-              fontSize: 13,
-              color: AppColors.loginMuted,
-            ),
+          child: Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                prefix,
+                style: GoogleFonts.dmSans(
+                  fontSize: 13,
+                  color: AppColors.loginMuted,
+                ),
+              ),
+              TextButton(
+                onPressed: () => Navigator.of(context).pushNamed(route),
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(44, 44),
+                  padding: const EdgeInsets.symmetric(horizontal: 2),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: Text(
+                  linkText,
+                  style: GoogleFonts.dmSans(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.primary,
+                    decoration: TextDecoration.underline,
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ],

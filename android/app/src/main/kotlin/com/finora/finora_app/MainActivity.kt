@@ -32,14 +32,35 @@ class MainActivity : FlutterActivity() {
                     result
                 ) { readMessages(call, result) }
                 "getAutomaticMessageSyncEnabled" -> {
-                    val enabled = FinancialSmsSync.isEnabled(this) && FinancialSmsSync.hasRequiredPermissions(this)
-                    if (!enabled && FinancialSmsSync.isEnabled(this)) {
-                        FinancialSmsSync.configure(this, false, null, null, null)
-                    }
-                    result.success(enabled)
+                    result.success(FinancialSmsSync.isEnabled(this))
                 }
                 "setAutomaticMessageSyncEnabled" -> configureAutomaticSync(call, result)
+                "pauseAutomaticMessageSync" -> {
+                    FinancialSmsSync.pauseSession(this)
+                    result.success(null)
+                }
+                "resumeAutomaticMessageSync" -> {
+                    result.success(
+                        FinancialSmsSync.resumeSession(
+                            this,
+                            call.argument<String>("api_base"),
+                            call.argument<String>("token"),
+                            call.argument<String>("owner_id")
+                        )
+                    )
+                }
                 "requestMessageSyncNotificationPermission" -> requestNotificationPermission(result)
+                "getMessageSyncStatus" -> result.success(
+                    messageSyncStatus(call.argument<String>("owner_id"))
+                )
+                "recordMessageSyncResult" -> {
+                    FinancialSmsSync.recordSuccessfulSync(
+                        this,
+                        call.argument<Number>("scanned")?.toInt() ?: 0,
+                        call.argument<Number>("review_count")?.toInt() ?: 0
+                    )
+                    result.success(null)
+                }
                 "takePendingNavigationRoute" -> {
                     result.success(pendingNavigationRoute)
                     pendingNavigationRoute = null
@@ -75,6 +96,18 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun messageSyncStatus(ownerId: String?): Map<String, Any> = mapOf(
+        "enabled" to FinancialSmsSync.isEnabledFor(this, ownerId),
+        "sms_permission_granted" to FinancialSmsSync.hasRequiredPermissions(this),
+        "notification_permission_granted" to (
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+            ),
+        "last_sync_at" to FinancialSmsSync.lastSyncAt(this),
+        "last_scanned" to FinancialSmsSync.lastScanned(this),
+        "last_review_count" to FinancialSmsSync.lastReviewCount(this)
+    )
+
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode != permissionRequestCode) return
@@ -93,14 +126,15 @@ class MainActivity : FlutterActivity() {
     private fun configureAutomaticSync(call: MethodCall, result: MethodChannel.Result) {
         val enabled = call.argument<Boolean>("enabled") == true
         if (!enabled) {
-            FinancialSmsSync.configure(this, false, null, null, null)
+            FinancialSmsSync.configure(this, false, null, null, null, null)
             result.success(false)
             return
         }
         val apiBase = call.argument<String>("api_base")
         val token = call.argument<String>("token")
         val deviceId = call.argument<String>("device_id")
-        if (apiBase.isNullOrBlank() || token.isNullOrBlank() || deviceId.isNullOrBlank()) {
+        val ownerId = call.argument<String>("owner_id")
+        if (apiBase.isNullOrBlank() || token.isNullOrBlank() || deviceId.isNullOrBlank() || ownerId.isNullOrBlank()) {
             result.error("MESSAGE_SYNC_CONFIGURATION_REQUIRED", "Sign in again before enabling automatic sync.", null)
             return
         }
@@ -108,7 +142,7 @@ class MainActivity : FlutterActivity() {
             arrayOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS),
             result
         ) {
-            FinancialSmsSync.configure(this, true, apiBase, token, deviceId)
+            FinancialSmsSync.configure(this, true, apiBase, token, deviceId, ownerId)
             result.success(true)
         }
     }

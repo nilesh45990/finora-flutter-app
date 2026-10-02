@@ -15,6 +15,10 @@ class UserProfileDetail {
   final String currencyCode;
   final String timezone;
   final String? dateOfBirth;
+  final double? latitude;
+  final double? longitude;
+  final int? locationUpdatedAt;
+  final int? locationConsentAt;
   final String? createdAt;
   final String? updatedAt;
 
@@ -28,6 +32,10 @@ class UserProfileDetail {
     this.currencyCode = 'INR',
     this.timezone = 'Asia/Kolkata',
     this.dateOfBirth,
+    this.latitude,
+    this.longitude,
+    this.locationUpdatedAt,
+    this.locationConsentAt,
     this.createdAt,
     this.updatedAt,
   });
@@ -43,6 +51,10 @@ class UserProfileDetail {
       currencyCode: json['currency_code']?.toString() ?? 'INR',
       timezone: json['timezone']?.toString() ?? 'Asia/Kolkata',
       dateOfBirth: json['date_of_birth']?.toString(),
+      latitude: (json['latitude'] as num?)?.toDouble(),
+      longitude: (json['longitude'] as num?)?.toDouble(),
+      locationUpdatedAt: (json['location_updated_at'] as num?)?.toInt(),
+      locationConsentAt: (json['location_consent_at'] as num?)?.toInt(),
       createdAt: json['created_at']?.toString(),
       updatedAt: json['updated_at']?.toString(),
     );

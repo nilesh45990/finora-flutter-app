@@ -1,14 +1,11 @@
-import 'dart:convert';
-
 import 'package:flutter/foundation.dart';
 import 'package:intl/intl.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 /// Port of finora-web/src/state/PeriodContext.tsx.
 ///
-/// Global reporting period (month or custom date range), persisted to
-/// `finora.period` like the web client. Widgets read [periodStore] and
-/// rebuild via [ValueListenableBuilder]; the dashboard reloads on change.
+/// Global reporting period (month or custom date range). Widgets read
+/// [periodStore] and rebuild via [ValueListenableBuilder]; the dashboard
+/// reloads on change.
 enum PeriodMode { month, range }
 
 class PeriodSelection {
@@ -65,22 +62,6 @@ class PeriodSelection {
     return '${fmt.format(s)} – ${fmt.format(e)}';
   }
 
-  Map<String, dynamic> toJson() => {
-    'mode': mode == PeriodMode.month ? 'month' : 'range',
-    if (mode == PeriodMode.month) 'month': month,
-    if (mode == PeriodMode.range) ...{'fromDate': fromDate, 'toDate': toDate},
-  };
-
-  factory PeriodSelection.fromJson(Map<String, dynamic> json) {
-    if (json['mode'] == 'range') {
-      return PeriodSelection.range(
-        json['fromDate']?.toString() ?? '',
-        json['toDate']?.toString() ?? '',
-      );
-    }
-    return PeriodSelection.month(json['month']?.toString() ?? '');
-  }
-
   @override
   bool operator ==(Object other) =>
       other is PeriodSelection &&
@@ -101,35 +82,16 @@ String currentMonthToken() {
   return '${now.year}-${now.month.toString().padLeft(2, '0')}';
 }
 
-const String _storageKey = 'finora.period';
-
 class PeriodStore extends ValueNotifier<PeriodSelection> {
   PeriodStore() : super(PeriodSelection.month(currentMonthToken()));
 
   Future<void> load() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(_storageKey);
-      if (raw == null) return;
-      final decoded = jsonDecode(raw);
-      if (decoded is Map<String, dynamic>) {
-        final next = PeriodSelection.fromJson(decoded);
-        if (next.isValid) value = next;
-      }
-    } catch (_) {
-      // Fall back to the current month.
-    }
+    value = PeriodSelection.month(currentMonthToken());
   }
 
-  Future<void> setPeriod(PeriodSelection next) async {
+  void setPeriod(PeriodSelection next) {
     if (!next.isValid || next == value) return;
     value = next;
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_storageKey, jsonEncode(next.toJson()));
-    } catch (_) {
-      // Selection still works without storage.
-    }
   }
 }
 

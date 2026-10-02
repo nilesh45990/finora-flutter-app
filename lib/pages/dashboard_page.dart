@@ -13,8 +13,8 @@ import '../widgets/home_dashboard.dart';
 
 /// Port of finora-web/src/pages/Dashboard.tsx (+ Dashboard.css).
 ///
-/// Same data flow as web: recent transactions gate the page
-/// (empty / error / ready), then summary, categories, insights, bills,
+/// Account existence gates the page (empty / error / ready), then summary,
+/// recent transactions, categories, insights, bills,
 /// budgets, goals and health load in parallel. Styling mirrors the web
 /// design tokens (card, topbar, KPI, activity, category, insights).
 
@@ -51,6 +51,8 @@ class _DashboardPageState extends State<DashboardPage> {
   List<BudgetRow> _budgets = const [];
   List<GoalRow> _goals = const [];
   HealthScore? _health;
+  bool _hasAccounts = false;
+  bool _hasTransactions = false;
 
   bool _budgetsLoading = true;
   bool _goalsLoading = true;
@@ -98,6 +100,8 @@ class _DashboardPageState extends State<DashboardPage> {
       _insights = const [];
       _insightsError = null;
       _recentTxns = const [];
+      _hasAccounts = false;
+      _hasTransactions = false;
       _bills = null;
       _billsError = null;
       _budgets = const [];
@@ -113,15 +117,24 @@ class _DashboardPageState extends State<DashboardPage> {
       _loadedPeriodKey = null;
     });
     try {
-      final recent = await fetchRecentTransactions(period: period);
+      final gateResults = await Future.wait([
+        fetchRecentTransactions(period: period),
+        fetchAccounts(),
+      ]);
       if (!_alive) return;
+      if (periodStore.value.key != period.key) return;
+      final recent = gateResults[0] as ({List<TxnItem> items, int total});
+      final accounts = gateResults[1] as List<AccountOption>;
       final hasTxns = recent.total > 0 || recent.items.isNotEmpty;
       setState(() {
         _recentTxns = recent.items;
-        if (!hasTxns) _status = _DashboardStatus.empty;
+        _hasAccounts = accounts.isNotEmpty;
+        _hasTransactions = hasTxns;
+        _status = accounts.isEmpty
+            ? _DashboardStatus.empty
+            : _DashboardStatus.ready;
       });
-      if (!hasTxns) return;
-      setState(() => _status = _DashboardStatus.ready);
+      if (accounts.isEmpty) return;
 
       // Each section resolves independently like web: a failing card
       // must not wipe out the sections that succeeded.
@@ -304,7 +317,8 @@ class _DashboardPageState extends State<DashboardPage> {
       return;
     }
     if (id == 'accounts') {
-      Navigator.of(context).pushNamed('/accounts');
+      await Navigator.of(context).pushNamed('/accounts');
+      if (mounted) await _load();
       return;
     }
     if (id == 'liabilities') {
@@ -811,15 +825,17 @@ class _DashboardPageState extends State<DashboardPage> {
     final steps = [
       (
         title: 'Add your main account',
-        detail: 'Complete',
-        complete: true,
+        detail: _hasAccounts ? 'Complete' : 'Start here',
+        complete: _hasAccounts,
         id: 'accounts',
         pageTitle: 'Accounts',
       ),
       (
         title: 'Record income or an expense',
-        detail: 'Complete',
-        complete: true,
+        detail: _hasTransactions
+            ? 'Complete'
+            : 'Build your first cash-flow view',
+        complete: _hasTransactions,
         id: 'transactions',
         pageTitle: 'Transactions',
       ),
@@ -2215,7 +2231,9 @@ class _DashboardPageState extends State<DashboardPage> {
                     child: Row(
                       children: [
                         Icon(
-                          _billIcon(bill.categoryIcon),
+                          bill.paymentKind == 'LOAN_EMI'
+                              ? Icons.account_balance_outlined
+                              : _billIcon(bill.categoryIcon),
                           size: 20,
                           color: AppColors.primary,
                         ),
@@ -2231,7 +2249,7 @@ class _DashboardPageState extends State<DashboardPage> {
                               ),
                               const SizedBox(height: 2),
                               Text(
-                                '${formatBillDueLabel(bill.daysUntilDue)} · ${formatShortDate(bill.dueDate)} · ${bill.category}',
+                                '${formatBillDueLabel(bill.daysUntilDue)} · ${formatShortDate(bill.dueDate)} · ${bill.paymentKind == 'LOAN_EMI' ? 'Loan EMI' : bill.category}',
                                 overflow: TextOverflow.ellipsis,
                                 style: muted(12),
                               ),

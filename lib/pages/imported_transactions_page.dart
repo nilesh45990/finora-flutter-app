@@ -7,6 +7,8 @@ import '../theme/app_colors.dart';
 import '../widgets/app_shell.dart';
 import '../widgets/dashboard_widgets.dart';
 
+const _liabilityPaymentCategoryId = 10;
+
 class ImportedTransactionsPage extends StatefulWidget {
   const ImportedTransactionsPage({super.key});
 
@@ -76,6 +78,7 @@ class _ImportedTransactionsPageState extends State<ImportedTransactionsPage> {
       title: 'Imported Transactions',
       sub: 'Review message activity before it enters your records',
       selectedId: 'settings',
+      backRoute: '/sms-import-settings',
       body: RefreshIndicator(
         onRefresh: _load,
         child: ListView(
@@ -129,11 +132,21 @@ class _ImportedTransactionsPageState extends State<ImportedTransactionsPage> {
     );
   }
 
-  Widget _filterChip(String value, String label, int count) => ChoiceChip(
-    selected: _filter == value,
-    onSelected: (_) => setState(() => _filter = value),
-    label: Text('$label · $count'),
-  );
+  Widget _filterChip(String value, String label, int count) {
+    final selected = _filter == value;
+    return ChoiceChip(
+      selected: selected,
+      selectedColor: AppColors.primary,
+      checkmarkColor: Colors.white,
+      labelStyle: GoogleFonts.dmSans(
+        fontSize: 12,
+        fontWeight: FontWeight.w700,
+        color: selected ? Colors.white : AppColors.ink,
+      ),
+      onSelected: (_) => setState(() => _filter = value),
+      label: Text('$label · $count'),
+    );
+  }
 
   Widget _importCard(ImportedTransaction item) {
     final extracted = item.extracted;
@@ -321,7 +334,14 @@ class _ImportedTransactionsPageState extends State<ImportedTransactionsPage> {
         data.accounts.any((account) => account.id == extractedAccountId)
         ? extractedAccountId!
         : data.accounts.first.id;
-    var categoryId = int.tryParse('${extracted['category_id']}') ?? 0;
+    final liabilityCategoryId = _liabilityCategoryId(data.categories);
+    var categoryId = _initialCategoryId(extracted, type, data.categories);
+    var liabilityId =
+        type == 'expense' &&
+            liabilityCategoryId != 0 &&
+            categoryId == liabilityCategoryId
+        ? _initialLiabilityId(extracted, item.excerpt, data.liabilities)
+        : 0;
     var date = _initialImportDate(extracted['date'], item.receivedAt);
     var saving = false;
     String? formError;
@@ -362,7 +382,22 @@ class _ImportedTransactionsPageState extends State<ImportedTransactionsPage> {
                           ? null
                           : (value) => setDialogState(() {
                               type = value ?? type;
-                              categoryId = 0;
+                              liabilityId = 0;
+                              categoryId = _initialCategoryId(
+                                extracted,
+                                type,
+                                data.categories,
+                              );
+                              liabilityId =
+                                  type == 'expense' &&
+                                      liabilityCategoryId != 0 &&
+                                      categoryId == liabilityCategoryId
+                                  ? _initialLiabilityId(
+                                      extracted,
+                                      item.excerpt,
+                                      data.liabilities,
+                                    )
+                                  : 0;
                               formError = null;
                             }),
                     ),
@@ -427,10 +462,56 @@ class _ImportedTransactionsPageState extends State<ImportedTransactionsPage> {
                           ? null
                           : (value) => setDialogState(() {
                               categoryId = value ?? 0;
+                              liabilityId =
+                                  type == 'expense' &&
+                                      liabilityCategoryId != 0 &&
+                                      categoryId == liabilityCategoryId
+                                  ? _initialLiabilityId(
+                                      extracted,
+                                      item.excerpt,
+                                      data.liabilities,
+                                    )
+                                  : 0;
                               formError = null;
                             }),
                     ),
                     const SizedBox(height: 12),
+                    if (type == 'expense' &&
+                        liabilityCategoryId != 0 &&
+                        categoryId == liabilityCategoryId) ...[
+                      DropdownButtonFormField<int>(
+                        key: ValueKey('liability:$liabilityId'),
+                        initialValue: liabilityId,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Liability',
+                        ),
+                        items: [
+                          const DropdownMenuItem(
+                            value: 0,
+                            child: Text('Select a liability'),
+                          ),
+                          ...data.liabilities.map(
+                            (liability) => DropdownMenuItem(
+                              value: liability.id,
+                              child: Text(
+                                liability.accountNumberLastFour == null
+                                    ? liability.name
+                                    : '${liability.name} · •••• ${liability.accountNumberLastFour}',
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ),
+                        ],
+                        onChanged: saving
+                            ? null
+                            : (value) => setDialogState(() {
+                                liabilityId = value ?? 0;
+                                formError = null;
+                              }),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
                     TextField(
                       controller: note,
                       enabled: !saving,
@@ -522,6 +603,14 @@ class _ImportedTransactionsPageState extends State<ImportedTransactionsPage> {
                             );
                             return;
                           }
+                          if (liabilityCategoryId != 0 &&
+                              categoryId == liabilityCategoryId &&
+                              liabilityId == 0) {
+                            setDialogState(
+                              () => formError = 'Choose the liability this payment belongs to.',
+                            );
+                            return;
+                          }
                           setDialogState(() {
                             saving = true;
                             formError = null;
@@ -537,6 +626,9 @@ class _ImportedTransactionsPageState extends State<ImportedTransactionsPage> {
                               'category_id': categoryId == 0
                                   ? null
                                   : categoryId,
+                              'destination_id': liabilityId == 0
+                                  ? null
+                                  : liabilityId,
                               'payment_method_id':
                                   accountId == extractedAccountId
                                   ? extracted['payment_method_id']
@@ -585,6 +677,70 @@ class _ImportedTransactionsPageState extends State<ImportedTransactionsPage> {
     final parsed = DateTime.tryParse(value?.toString() ?? '');
     if (parsed != null) return _dateOnly(parsed);
     return _dateOnly(DateTime.fromMillisecondsSinceEpoch(receivedAt));
+  }
+
+  int _initialCategoryId(
+    Map<String, dynamic> extracted,
+    String type,
+    List<MessageImportOption> categories,
+  ) {
+    final extractedId = int.tryParse('${extracted['category_id']}');
+    final matchingType = categories.where((category) => category.type == type);
+    if (matchingType.any((category) => category.id == extractedId)) {
+      return extractedId!;
+    }
+    final extractedName = extracted['category_name']?.toString().trim();
+    if (extractedName != null && extractedName.isNotEmpty) {
+      final normalized = extractedName.toLowerCase();
+      for (final category in matchingType) {
+        if (category.name.toLowerCase() == normalized) return category.id;
+      }
+    }
+    return 0;
+  }
+
+  int _initialLiabilityId(
+    Map<String, dynamic> extracted,
+    String excerpt,
+    List<MessageImportOption> liabilities,
+  ) {
+    final extractedId = extracted['destination_type'] == 'LIABILITY'
+        ? int.tryParse('${extracted['destination_id']}')
+        : null;
+    if (liabilities.any((liability) => liability.id == extractedId)) {
+      return extractedId!;
+    }
+    final digits = RegExp(r'(?<!\d)(\d{4})(?!\d)')
+        .allMatches(excerpt)
+        .map((match) => match.group(1))
+        .whereType<String>()
+        .toSet();
+    final matches = liabilities
+        .where(
+          (liability) =>
+              liability.accountNumberLastFour != null &&
+              digits.contains(liability.accountNumberLastFour),
+        )
+        .toList();
+    return matches.length == 1 ? matches.single.id : 0;
+  }
+
+  int _liabilityCategoryId(List<MessageImportOption> categories) {
+    final byId = categories.where(
+      (category) =>
+          category.id == _liabilityPaymentCategoryId &&
+          category.type == 'expense',
+    );
+    if (byId.isNotEmpty) return byId.first.id;
+    final byName = categories.where(
+      (category) =>
+          category.type == 'expense' &&
+          RegExp(
+            r'\b(?:debt|loan).*\bpayment\b|\bpayment.*\b(?:debt|loan)\b',
+            caseSensitive: false,
+          ).hasMatch(category.name),
+    );
+    return byName.isNotEmpty ? byName.first.id : 0;
   }
 
   String _dateOnly(DateTime value) =>

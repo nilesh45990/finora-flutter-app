@@ -10,7 +10,7 @@ const _activityPreviewCount = 4;
 const _strongHealthScore = 75;
 const _moderateHealthScore = 50;
 
-class FinancialSnapshot extends StatelessWidget {
+class FinancialSnapshot extends StatefulWidget {
   final DashboardSummary? summary;
   final double? healthScore;
   final bool healthLoading;
@@ -28,6 +28,14 @@ class FinancialSnapshot extends StatelessWidget {
     this.wide = false,
   });
 
+  @override
+  State<FinancialSnapshot> createState() => _FinancialSnapshotState();
+}
+
+class _FinancialSnapshotState extends State<FinancialSnapshot> {
+  bool _showMoneyMovement = false;
+
+  DashboardSummary? get summary => widget.summary;
   double get _income => summary?.totalIncome.value ?? 0;
   double get _spending => summary?.totalExpenses.value ?? 0;
   double get _available => summary?.totalBalance.value ?? 0;
@@ -35,10 +43,12 @@ class FinancialSnapshot extends StatelessWidget {
   double get _startingBalance => _available - _cashChange;
 
   String get _healthLabel {
-    if (healthLoading) return 'Calculating…';
-    if (healthScore == null) return 'Score unavailable';
-    if (healthScore! >= _strongHealthScore) return 'Strong financial position';
-    if (healthScore! >= _moderateHealthScore) return 'Room to improve';
+    if (widget.healthLoading) return 'Calculating…';
+    if (widget.healthScore == null) return 'Score unavailable';
+    if (widget.healthScore! >= _strongHealthScore) {
+      return 'Strong financial position';
+    }
+    if (widget.healthScore! >= _moderateHealthScore) return 'Room to improve';
     return 'Needs attention';
   }
 
@@ -69,10 +79,11 @@ class FinancialSnapshot extends StatelessWidget {
         ),
         const SizedBox(height: 14),
         _availableCard(),
+        if (_showMoneyMovement) ...[const SizedBox(height: 10), _moneyStory()],
         const SizedBox(height: 10),
         _debtCard(),
-        const SizedBox(height: 16),
-        _moneyStory(),
+        const SizedBox(height: 10),
+        _healthCard(),
       ],
     );
   }
@@ -140,21 +151,10 @@ class FinancialSnapshot extends StatelessWidget {
                 ),
               ),
             ),
-            if (summary != null) ...[
-              const SizedBox(height: 9),
-              Text(
-                'Balance before this period: ${formatCurrency(_startingBalance)}',
-                style: _text(
-                  10,
-                  weight: FontWeight.w600,
-                  color: const Color(0xFFD6ECFA),
-                ).copyWith(height: 1.4),
-              ),
-            ],
             if (summary != null && _startingBalance < 0) ...[
               const SizedBox(height: 9),
               InkWell(
-                onTap: () => onNavigate('accounts', 'Accounts'),
+                onTap: () => widget.onNavigate('accounts', 'Accounts'),
                 child: Text(
                   'Your balance before this period’s activity is negative. Review opening balances if this looks wrong.',
                   style: _text(
@@ -182,12 +182,58 @@ class FinancialSnapshot extends StatelessWidget {
                 const SizedBox(width: 16),
                 Expanded(
                   child: _heroMetric(
-                    label: 'Spent',
+                    label: 'Total spent',
                     value: _spending,
                     icon: Icons.north_east_rounded,
                   ),
                 ),
               ],
+            ),
+            const SizedBox(height: 14),
+            Semantics(
+              button: true,
+              expanded: _showMoneyMovement,
+              label: _showMoneyMovement
+                  ? 'Hide how your balance changed'
+                  : 'See how your balance changed',
+              child: Material(
+                color: Colors.white.withValues(alpha: .12),
+                borderRadius: AppRadii.control,
+                child: InkWell(
+                  onTap: () =>
+                      setState(() => _showMoneyMovement = !_showMoneyMovement),
+                  borderRadius: AppRadii.control,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 9,
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          _showMoneyMovement
+                              ? 'Hide balance breakdown'
+                              : 'See how this changed',
+                          style: _text(
+                            11,
+                            weight: FontWeight.w700,
+                            color: Colors.white,
+                          ),
+                        ),
+                        const SizedBox(width: 5),
+                        Icon(
+                          _showMoneyMovement
+                              ? Icons.keyboard_arrow_up_rounded
+                              : Icons.keyboard_arrow_down_rounded,
+                          size: 18,
+                          color: Colors.white,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
             ),
           ],
         ),
@@ -244,7 +290,7 @@ class FinancialSnapshot extends StatelessWidget {
       color: Colors.white,
       borderRadius: AppRadii.card,
       child: InkWell(
-        onTap: () => onNavigate('liabilities', 'Loans & Debt'),
+        onTap: () => widget.onNavigate('liabilities', 'Loans & Debt'),
         borderRadius: AppRadii.card,
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
@@ -307,6 +353,9 @@ class FinancialSnapshot extends StatelessWidget {
   }
 
   Widget _moneyStory() {
+    final transferAmount = summary?.internalTransfers.value ?? 0;
+    final creditSpending = summary?.creditSpending.value ?? 0;
+    final hasNotes = transferAmount != 0 || creditSpending != 0;
     final rows = <(String, double, bool)>[
       ('Money received', _income, true),
       ('Paid for everyday spending', summary?.cashSpending.value ?? 0, false),
@@ -320,7 +369,7 @@ class FinancialSnapshot extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            'WHAT CHANGED?',
+            'BALANCE MOVEMENT',
             style: _text(
               9,
               weight: FontWeight.w800,
@@ -329,7 +378,7 @@ class FinancialSnapshot extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           Text(
-            'How your available money moved',
+            'Cash in and cash out this period',
             style: _text(
               17,
               weight: FontWeight.w800,
@@ -381,36 +430,6 @@ class FinancialSnapshot extends StatelessWidget {
                 ],
               ),
             ),
-          const SizedBox(height: 5),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-            decoration: BoxDecoration(
-              color: _available >= 0
-                  ? AppColors.successSoft
-                  : AppColors.dangerSoft,
-              borderRadius: AppRadii.card,
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'Available balance',
-                    style: _text(10.5, weight: FontWeight.w800),
-                  ),
-                ),
-                Text(
-                  formatCurrency(_available),
-                  style: _text(
-                    16,
-                    weight: FontWeight.w800,
-                    color: _available >= 0
-                        ? AppColors.successInk
-                        : AppColors.dangerInk,
-                  ),
-                ),
-              ],
-            ),
-          ),
         ],
       ),
     );
@@ -420,58 +439,29 @@ class FinancialSnapshot extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _note(
-            Icons.swap_horiz_rounded,
-            '${formatCurrency(summary?.internalTransfers.value)} moved between your accounts',
-            'This only changes where your money is kept, not how much you have.',
+          Text(
+            'WORTH KNOWING',
+            style: _text(
+              9,
+              weight: FontWeight.w700,
+              color: AppColors.muted,
+            ).copyWith(letterSpacing: .6),
           ),
           const SizedBox(height: 12),
-          _note(
-            Icons.schedule_rounded,
-            '${formatCurrency(summary?.creditSpending.value)} spent on credit cards',
-            'This is spending now, but cash leaves your bank when you record the card payment.',
-          ),
-          const Divider(height: 24, color: AppColors.line),
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'FINANCIAL HEALTH',
-                      style: _text(
-                        9,
-                        weight: FontWeight.w700,
-                        color: AppColors.muted,
-                      ).copyWith(letterSpacing: .6),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      healthLoading
-                          ? '—'
-                          : healthScore == null
-                          ? '—'
-                          : '${healthScore!.round()}/100',
-                      style: _text(20, weight: FontWeight.w800),
-                    ),
-                    Text(
-                      _healthLabel,
-                      style: _text(
-                        10,
-                        weight: FontWeight.w600,
-                        color: AppColors.bodyText,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              TextButton(
-                onPressed: onHealth,
-                child: const Text('See calculation'),
-              ),
-            ],
-          ),
+          if (transferAmount != 0)
+            _note(
+              Icons.swap_horiz_rounded,
+              '${formatCurrency(transferAmount.abs())} moved between your accounts',
+              'This only changes where your money is kept, not how much you have.',
+            ),
+          if (transferAmount != 0 && creditSpending != 0)
+            const SizedBox(height: 12),
+          if (creditSpending != 0)
+            _note(
+              Icons.schedule_rounded,
+              '${formatCurrency(creditSpending.abs())} spent on credit cards',
+              'This is spending now, but cash leaves your bank when you record the card payment.',
+            ),
         ],
       ),
     );
@@ -483,7 +473,7 @@ class FinancialSnapshot extends StatelessWidget {
           border: Border.all(color: AppColors.line),
           borderRadius: AppRadii.card,
         ),
-        child: wide
+        child: widget.wide && hasNotes
             ? Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -494,10 +484,77 @@ class FinancialSnapshot extends StatelessWidget {
             : Column(
                 children: [
                   main,
-                  const Divider(height: 1, color: AppColors.line),
-                  notes,
+                  if (hasNotes) ...[
+                    const Divider(height: 1, color: AppColors.line),
+                    notes,
+                  ],
                 ],
               ),
+      ),
+    );
+  }
+
+  Widget _healthCard() {
+    return Material(
+      color: Colors.white,
+      borderRadius: AppRadii.card,
+      child: InkWell(
+        onTap: widget.onHealth,
+        borderRadius: AppRadii.card,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+          decoration: BoxDecoration(
+            borderRadius: AppRadii.card,
+            border: Border.all(color: AppColors.line),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: AppColors.successSoft,
+                  borderRadius: AppRadii.card,
+                ),
+                child: const Icon(
+                  Icons.monitor_heart_outlined,
+                  size: 20,
+                  color: AppColors.successInk,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Financial health',
+                      style: _text(10.5, color: AppColors.bodyText),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      widget.healthLoading
+                          ? 'Calculating…'
+                          : widget.healthScore == null
+                          ? 'Score unavailable'
+                          : '${widget.healthScore!.round()}/100 · $_healthLabel',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: _text(14, weight: FontWeight.w800),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              const Icon(
+                Icons.chevron_right_rounded,
+                size: 19,
+                color: AppColors.primary,
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

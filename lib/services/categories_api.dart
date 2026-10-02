@@ -62,7 +62,9 @@ Category _categoryFromResponse(dynamic response) {
 
 Future<List<Category>> getCategories({String? type}) async {
   final query = type == null ? '' : '?type=${Uri.encodeQueryComponent(type)}';
-  final response = await apiGet('${ApiConfig.apiBase}/api/v1/categories$query');
+  final response = await apiGetCached(
+    '${ApiConfig.apiBase}/api/v1/categories$query',
+  );
   return _list(_unwrap(response))
       .whereType<Map<String, dynamic>>()
       .map(Category.fromJson)
@@ -74,25 +76,33 @@ Future<Category> createCategory({
   required String name,
   required String icon,
   required String colorCode,
-}) async => _categoryFromResponse(
-  await apiPost('${ApiConfig.apiBase}/api/v1/categories', {
-    'name': name,
-    'type': 'expense',
-    'icon': icon,
-    'color_code': colorCode,
-  }),
-);
+}) async {
+  final category = _categoryFromResponse(
+    await apiPost('${ApiConfig.apiBase}/api/v1/categories', {
+      'name': name,
+      'type': 'expense',
+      'icon': icon,
+      'color_code': colorCode,
+    }),
+  );
+  invalidateApiGetCache('${ApiConfig.apiBase}/api/v1/categories');
+  return category;
+}
 
 Future<Category> updateCategory(
   int id, {
   required String name,
   required String icon,
   required String colorCode,
-}) async => _categoryFromResponse(
-  await apiPatch('${ApiConfig.apiBase}/api/v1/categories/$id', {
-    'name': name,
-    'type': 'expense',
-    'icon': icon,
-    'color_code': colorCode,
-  }),
-);
+}) async {
+  final category = _categoryFromResponse(
+    await apiPatch('${ApiConfig.apiBase}/api/v1/categories/$id', {
+      'name': name,
+      'type': 'expense',
+      'icon': icon,
+      'color_code': colorCode,
+    }),
+  );
+  invalidateApiGetCache('${ApiConfig.apiBase}/api/v1/categories');
+  return category;
+}

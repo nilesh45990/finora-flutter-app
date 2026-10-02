@@ -20,7 +20,10 @@ class FinancialSmsSyncWorker(context: Context, parameters: WorkerParameters) : W
         val token = FinancialSmsSync.token(applicationContext) ?: return Result.failure()
         val deviceId = FinancialSmsSync.deviceId(applicationContext) ?: return Result.failure()
         val messages = readRecentMessages()
-        if (messages.isEmpty()) return Result.success()
+        if (messages.isEmpty()) {
+            FinancialSmsSync.recordSuccessfulSync(applicationContext, 0, 0)
+            return Result.success()
+        }
         return try {
             var reviewCount = 0
             messages.chunked(batchSize).forEach { batch ->
@@ -38,10 +41,10 @@ class FinancialSmsSyncWorker(context: Context, parameters: WorkerParameters) : W
             if (inputData.getBoolean(notifyReviewKey, false) && reviewCount > 0) {
                 FinancialSmsNotification.show(
                     applicationContext,
-                    inputData.getString(notificationBodyKey).orEmpty(),
                     reviewCount
                 )
             }
+            FinancialSmsSync.recordSuccessfulSync(applicationContext, messages.size, reviewCount)
             Result.success()
         } catch (_: Exception) {
             Result.retry()
@@ -137,7 +140,6 @@ class FinancialSmsSyncWorker(context: Context, parameters: WorkerParameters) : W
 
     companion object {
         const val notifyReviewKey = "notify_review"
-        const val notificationBodyKey = "notification_body"
         private const val syncWindowDays = 7L
         private const val messageLimit = 200
         private const val batchSize = 50

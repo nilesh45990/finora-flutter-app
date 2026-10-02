@@ -17,7 +17,7 @@ object FinancialSmsNotification {
     private const val channelId = "financial_sms_reviews"
     private const val channelName = "Transaction reviews"
 
-    fun show(context: Context, message: String, reviewCount: Int) {
+    fun show(context: Context, reviewCount: Int) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
@@ -47,7 +47,11 @@ object FinancialSmsNotification {
         } else {
             "$reviewCount transactions ready to review"
         }
-        val preview = message.ifBlank { "Open Finora to review the imported transaction." }
+        val preview = if (reviewCount == 1) {
+            "A draft was prepared from a financial SMS. Open Finora to review it."
+        } else {
+            "Drafts were prepared from financial SMS. Open Finora to review them."
+        }
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(context, channelId)
         } else {

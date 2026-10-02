@@ -123,6 +123,7 @@ class NotificationItem {
 
   /// Mirrors `getNotificationRoute`; returns an AppShell destination id.
   String? get destinationId {
+    if (source == 'bills') return 'recurring-payments';
     if (entityType == 'budget' || source == 'budget') return 'budget';
     if (entityType == 'goal' || source == 'goal') return 'goals';
     if (entityType == 'transaction' || entityType == 'recurring') {

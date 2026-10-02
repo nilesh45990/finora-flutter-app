@@ -20,29 +20,35 @@ object FinancialSmsSync {
     private const val apiBaseKey = "api_base"
     private const val tokenKey = "auth_token"
     private const val deviceIdKey = "device_id"
+    private const val ownerIdKey = "owner_id"
+    private const val lastSyncAtKey = "last_sync_at"
+    private const val lastScannedKey = "last_scanned"
+    private const val lastReviewCountKey = "last_review_count"
     private const val periodicWorkName = "finora_financial_sms_catch_up"
     private const val workTag = "finora_financial_sms_sync"
     private const val periodicHours = 6L
 
     fun isEnabled(context: Context): Boolean = preferences(context).getBoolean(enabledKey, false)
 
-    fun configure(context: Context, enabled: Boolean, apiBase: String?, token: String?, deviceId: String?) {
+    fun configure(context: Context, enabled: Boolean, apiBase: String?, token: String?, deviceId: String?, ownerId: String?) {
         if (!enabled) {
             preferences(context).edit()
                 .putBoolean(enabledKey, false)
                 .remove(apiBaseKey)
                 .remove(tokenKey)
                 .remove(deviceIdKey)
+                .remove(ownerIdKey)
                 .apply()
             WorkManager.getInstance(context).cancelAllWorkByTag(workTag)
             return
         }
-        require(!apiBase.isNullOrBlank() && !token.isNullOrBlank() && !deviceId.isNullOrBlank())
+        require(!apiBase.isNullOrBlank() && !token.isNullOrBlank() && !deviceId.isNullOrBlank() && !ownerId.isNullOrBlank())
         preferences(context).edit()
             .putBoolean(enabledKey, true)
             .putString(apiBaseKey, apiBase.trimEnd('/'))
             .putString(tokenKey, token)
             .putString(deviceIdKey, deviceId)
+            .putString(ownerIdKey, ownerId)
             .apply()
         schedulePeriodic(context)
         enqueueCatchUp(context)
@@ -51,24 +57,61 @@ object FinancialSmsSync {
     fun apiBase(context: Context): String? = preferences(context).getString(apiBaseKey, null)
     fun token(context: Context): String? = preferences(context).getString(tokenKey, null)
     fun deviceId(context: Context): String? = preferences(context).getString(deviceIdKey, null)
+    fun ownerId(context: Context): String? = preferences(context).getString(ownerIdKey, null)
 
-    fun disableAfterAuthorizationFailure(context: Context) {
+    fun isEnabledFor(context: Context, ownerId: String?): Boolean {
+        if (!isEnabled(context) || ownerId.isNullOrBlank()) return false
+        val savedOwner = ownerId(context)
+        return savedOwner.isNullOrBlank() || savedOwner == ownerId
+    }
+
+    fun hasActiveSession(context: Context): Boolean =
+        !apiBase(context).isNullOrBlank() && !token(context).isNullOrBlank() && !deviceId(context).isNullOrBlank()
+
+    fun pauseSession(context: Context) {
         preferences(context).edit()
-            .putBoolean(enabledKey, false)
             .remove(apiBaseKey)
             .remove(tokenKey)
-            .remove(deviceIdKey)
             .apply()
         WorkManager.getInstance(context).cancelAllWorkByTag(workTag)
     }
 
+    fun resumeSession(context: Context, apiBase: String?, token: String?, ownerId: String?): Boolean {
+        if (!isEnabledFor(context, ownerId) || apiBase.isNullOrBlank() || token.isNullOrBlank()) return false
+        val savedDeviceId = deviceId(context)
+        if (savedDeviceId.isNullOrBlank() || !hasRequiredPermissions(context)) return false
+        preferences(context).edit()
+            .putString(apiBaseKey, apiBase.trimEnd('/'))
+            .putString(tokenKey, token)
+            .putString(ownerIdKey, ownerId)
+            .apply()
+        schedulePeriodic(context)
+        enqueueCatchUp(context)
+        return true
+    }
+
+    fun lastSyncAt(context: Context): Long = preferences(context).getLong(lastSyncAtKey, 0L)
+    fun lastScanned(context: Context): Int = preferences(context).getInt(lastScannedKey, 0)
+    fun lastReviewCount(context: Context): Int = preferences(context).getInt(lastReviewCountKey, 0)
+
+    fun recordSuccessfulSync(context: Context, scanned: Int, reviewCount: Int) {
+        preferences(context).edit()
+            .putLong(lastSyncAtKey, System.currentTimeMillis())
+            .putInt(lastScannedKey, scanned)
+            .putInt(lastReviewCountKey, reviewCount)
+            .apply()
+    }
+
+    fun disableAfterAuthorizationFailure(context: Context) {
+        pauseSession(context)
+    }
+
     fun enqueueIncoming(context: Context, body: String) {
-        if (!isEnabled(context) || !isProbableFinancialMessage(body)) return
+        if (!isEnabled(context) || !hasActiveSession(context) || !isProbableFinancialMessage(body)) return
         val request = OneTimeWorkRequestBuilder<FinancialSmsSyncWorker>()
             .setInputData(
                 workDataOf(
-                    FinancialSmsSyncWorker.notifyReviewKey to true,
-                    FinancialSmsSyncWorker.notificationBodyKey to body.take(1000)
+                    FinancialSmsSyncWorker.notifyReviewKey to true
                 )
             )
             .setInitialDelay(2, TimeUnit.SECONDS)
@@ -86,7 +129,7 @@ object FinancialSmsSync {
     fun isProbableFinancialMessage(body: String): Boolean {
         val text = body.lowercase()
         val hasCurrency = text.contains("₹") || Regex("\\b(?:rs\\.?|inr)\\s*[0-9]").containsMatchIn(text)
-        val hasPosting = Regex("\\b(?:debited|credited|deposited|spent|paid|purchase|withdrawn|received|refund|reversal|cashback|sent|transferred|charged|deducted|processed|successful|installment|instalment|premium|dividend|interest|cash deposit|transaction of|txn of)\\b").containsMatchIn(text)
+        val hasPosting = Regex("\\b(?:debited|credited|deposited|spent|paid|purchase|withdrawn|received|refund|reversal|cashback|sent|transferred|charged|deducted|processed|successful|installment|instalment|premium|dividend|interest|invested|allotted|booked|opened|contribution|cash deposit|transaction of|txn of)\\b").containsMatchIn(text)
         val hasAccountPosting = Regex("\\b(?:a/c|acct|account)\\b.{0,40}\\b(?:cr|dr)(?:ed)? by\\b").containsMatchIn(text)
         val isSensitiveOrNonPosting = Regex("\\b(?:otp|one[ -]?time password|verification code|promotional|offer|declined|failed|unsuccessful|insufficient|pre[- ]?debit|will be debited|scheduled (?:debit|payment)|due for payment|due date|amount due|bill(?: is)? pending|pending bill|overdue bill|payment reminder|service disconnection|services? will be barred|ensure sufficient funds?|clear your bill|ignore if already paid|collect request|payment request|requested you to pay|transaction (?:initiated|pending|processing)|refund (?:initiated|pending)|reversal (?:initiated|pending)|authorization hold|temporary hold|lien (?:marked|created)|e-?nach (?:registered|created)|upi[- ]?mandate|mandate (?:collect|created|registered|approved)|blocking of funds|funds? (?:will be )?blocked|amount (?:is |has been )?blocked)\\b").containsMatchIn(text)
         return hasCurrency && (hasPosting || hasAccountPosting) && !isSensitiveOrNonPosting
@@ -98,6 +141,7 @@ object FinancialSmsSync {
 
     private fun enqueueCatchUp(context: Context) {
         val request = OneTimeWorkRequestBuilder<FinancialSmsSyncWorker>()
+            .setInputData(workDataOf(FinancialSmsSyncWorker.notifyReviewKey to true))
             .setConstraints(networkConstraints())
             .addTag(workTag)
             .build()
@@ -110,6 +154,7 @@ object FinancialSmsSync {
 
     private fun schedulePeriodic(context: Context) {
         val request = PeriodicWorkRequestBuilder<FinancialSmsSyncWorker>(periodicHours, TimeUnit.HOURS)
+            .setInputData(workDataOf(FinancialSmsSyncWorker.notifyReviewKey to true))
             .setConstraints(networkConstraints())
             .addTag(workTag)
             .build()

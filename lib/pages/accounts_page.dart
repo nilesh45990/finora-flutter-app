@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 
@@ -333,15 +334,17 @@ class _AccountsPageState extends State<AccountsPage> {
                 ),
               )
             else
-              ..._groups.expand(
-                (group) => [
-                  _groupCard(
-                    group,
-                    rows.where((row) => row.type == group.type).toList(),
+              ..._groups
+                  .where((group) => rows.any((row) => row.type == group.type))
+                  .expand(
+                    (group) => [
+                      _groupCard(
+                        group,
+                        rows.where((row) => row.type == group.type).toList(),
+                      ),
+                      const SizedBox(height: 14),
+                    ],
                   ),
-                  const SizedBox(height: 14),
-                ],
-              ),
           ],
         ),
       ),
@@ -688,11 +691,10 @@ class _AccountsPageState extends State<AccountsPage> {
                         group.label,
                         style: ink(14, weight: FontWeight.w700),
                       ),
-                      if (group.type != 'cash')
-                        Text(
-                          '${rows.length} ${rows.length == 1 ? 'account' : 'accounts'}',
-                          style: muted(12),
-                        ),
+                      Text(
+                        '${rows.length} ${rows.length == 1 ? 'account' : 'accounts'}',
+                        style: muted(12),
+                      ),
                     ],
                   ),
                 ),
@@ -711,11 +713,6 @@ class _AccountsPageState extends State<AccountsPage> {
                 'No ${group.label.toLowerCase()} added',
                 style: muted(12),
               ),
-            )
-          else if (group.type == 'cash')
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 15, 16, 16),
-              child: _accountMetrics(rows.first),
             )
           else
             ...rows.map((row) => _accountItem(group, row)),
@@ -776,7 +773,7 @@ class _AccountsPageState extends State<AccountsPage> {
                     ),
                     const SizedBox(height: 3),
                     Text(
-                      '${group.singular} · Updated ${row.updatedAtHumanized.isEmpty ? 'recently' : row.updatedAtHumanized}',
+                      '${group.singular}${row.accountNumberLastFour == null ? '' : ' · •••• ${row.accountNumberLastFour}'} · Updated ${row.updatedAtHumanized.isEmpty ? 'recently' : row.updatedAtHumanized}',
                       style: muted(12),
                     ),
                   ],
@@ -982,6 +979,7 @@ class _AccountEditor extends StatefulWidget {
 class _AccountEditorState extends State<_AccountEditor> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _nameController;
+  late final TextEditingController _accountNumberLastFourController;
   late final TextEditingController _balanceController;
   late final TextEditingController _creditLimitController;
   late final TextEditingController _statementBalanceController;
@@ -997,6 +995,8 @@ class _AccountEditorState extends State<_AccountEditor> {
   String? _error;
 
   bool get _editing => widget.account != null;
+  bool get _requiresAccountNumberLastFour =>
+      _type == 'bank' || _type == 'credit_card';
 
   List<AccountSummaryRow> get _savedBankAccounts => widget.summaryRows
       .where((r) => r.type == 'bank' || r.type == 'wallet' || r.type == 'cash')
@@ -1016,6 +1016,9 @@ class _AccountEditorState extends State<_AccountEditor> {
     _type = detail?.type ?? fallbackGroup.type;
     _nameController = TextEditingController(
       text: detail?.name ?? preset?.name ?? '',
+    );
+    _accountNumberLastFourController = TextEditingController(
+      text: detail?.accountNumberLastFour ?? '',
     );
     _balanceController = TextEditingController(
       text:
@@ -1058,6 +1061,7 @@ class _AccountEditorState extends State<_AccountEditor> {
   @override
   void dispose() {
     _nameController.dispose();
+    _accountNumberLastFourController.dispose();
     _balanceController.dispose();
     _creditLimitController.dispose();
     _statementBalanceController.dispose();
@@ -1076,6 +1080,11 @@ class _AccountEditorState extends State<_AccountEditor> {
       'icon': _icon,
       'color_code': _colorHex(_color),
       'is_default': _isDefault,
+      'account_number_last_four':
+          _requiresAccountNumberLastFour &&
+              _accountNumberLastFourController.text.isNotEmpty
+          ? _accountNumberLastFourController.text
+          : null,
     };
     if (_type != 'credit_card') {
       values['balance'] = double.parse(_balanceController.text.trim());
@@ -1227,6 +1236,29 @@ class _AccountEditorState extends State<_AccountEditor> {
                       },
               ),
               const SizedBox(height: 14),
+              if (_requiresAccountNumberLastFour) ...[
+                TextFormField(
+                  controller: _accountNumberLastFourController,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.digitsOnly,
+                    LengthLimitingTextInputFormatter(4),
+                  ],
+                  decoration: InputDecoration(
+                    labelText:
+                        'Last 4 digits of ${_type == 'credit_card' ? 'card' : 'account'} number',
+                    hintText: 'e.g. 1234',
+                    helperText: 'Required to match financial SMS messages. Only these four digits are stored.',
+                  ),
+                  validator: (value) {
+                    final digits = value?.trim() ?? '';
+                    return digits.length != 4
+                        ? 'Enter exactly the last 4 digits'
+                        : null;
+                  },
+                ),
+                const SizedBox(height: 14),
+              ],
               if (_type != 'credit_card') ...[
                 TextFormField(
                   controller: _balanceController,

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'constants/branding.dart';
+import 'pages/about_legal_page.dart';
 import 'pages/accounts_page.dart';
 import 'pages/budget_add_page.dart';
 import 'pages/budget_page.dart';
@@ -19,15 +20,18 @@ import 'pages/goals_page.dart';
 import 'pages/insights_page.dart';
 import 'pages/imported_transactions_page.dart';
 import 'pages/investments_page.dart';
+import 'pages/legal_document_page.dart';
 import 'pages/login_page.dart';
 import 'pages/liabilities_page.dart';
 import 'pages/liability_add_page.dart';
 import 'pages/liability_edit_page.dart';
+import 'pages/notification_settings_page.dart';
 import 'pages/notifications_page.dart';
 import 'pages/premium_page.dart';
 import 'pages/recurring_payments_page.dart';
 import 'pages/reports_page.dart';
 import 'pages/settings_page.dart';
+import 'pages/sms_import_settings_page.dart';
 import 'pages/signup_page.dart';
 import 'pages/transaction_add_page.dart';
 import 'pages/transaction_edit_page.dart';
@@ -130,9 +134,14 @@ class FinoraApp extends StatelessWidget {
         },
         '/transactions': (_) => const TransactionsPage(),
         '/notifications': (_) => const NotificationsPage(),
+        '/notification-settings': (_) => const NotificationSettingsPage(),
         '/premium': (_) => const PremiumPage(),
         '/recurring-payments': (_) => const RecurringPaymentsPage(),
         '/settings': (_) => const SettingsPage(),
+        '/about': (_) => const AboutLegalPage(),
+        '/privacy': (_) => LegalDocumentPage.privacy(),
+        '/terms': (_) => LegalDocumentPage.terms(),
+        '/sms-import-settings': (_) => const SmsImportSettingsPage(),
         '/message-imports': (_) => const ImportedTransactionsPage(),
         '/edit-profile': (_) => const EditProfilePage(),
         '/change-password': (_) => const ChangePasswordPage(),

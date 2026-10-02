@@ -44,6 +44,14 @@ class TransactionEditor extends StatefulWidget {
   final String? initialDestinationType;
   final int? initialDestinationId;
   final double? initialAmount;
+  final int? initialCategoryId;
+  final int? initialAccountId;
+  final int? initialPaymentMethodId;
+  final String? initialNote;
+  final String? initialDescription;
+  final DateTime? initialDate;
+  final int? recurringTemplateId;
+  final String? recurringDueDate;
   final bool initialRecurring;
 
   const TransactionEditor({
@@ -53,6 +61,14 @@ class TransactionEditor extends StatefulWidget {
     this.initialDestinationType,
     this.initialDestinationId,
     this.initialAmount,
+    this.initialCategoryId,
+    this.initialAccountId,
+    this.initialPaymentMethodId,
+    this.initialNote,
+    this.initialDescription,
+    this.initialDate,
+    this.recurringTemplateId,
+    this.recurringDueDate,
     this.initialRecurring = false,
   });
 
@@ -177,6 +193,19 @@ class _TransactionEditorState extends State<TransactionEditor> {
   bool get _isCreditCardPayment =>
       _isTransfer && _selectedDestinationAccount?.type == 'credit_card';
 
+  void _updateEmiInstallment(String tenureValue) {
+    final purchaseAmount = double.tryParse(_amount.text.trim());
+    final tenure = int.tryParse(tenureValue.trim());
+    if (purchaseAmount == null ||
+        !purchaseAmount.isFinite ||
+        purchaseAmount <= 0 ||
+        tenure == null ||
+        tenure <= 0) {
+      return;
+    }
+    _emiInstallmentAmount.text = (purchaseAmount / tenure).toStringAsFixed(2);
+  }
+
   String _accountBalanceLabel(AccountOption account) {
     if (account.type != 'credit_card') {
       return '${formatCurrency(account.balance)} available';
@@ -207,8 +236,12 @@ class _TransactionEditorState extends State<TransactionEditor> {
     );
     _interestAmount = TextEditingController(text: '0');
     _feeAmount = TextEditingController(text: '0');
-    _note = TextEditingController(text: transaction?.note ?? '');
-    _description = TextEditingController(text: transaction?.description ?? '');
+    _note = TextEditingController(
+      text: transaction?.note ?? widget.initialNote ?? '',
+    );
+    _description = TextEditingController(
+      text: transaction?.description ?? widget.initialDescription ?? '',
+    );
     _emiTenure = TextEditingController(text: '3');
     _emiInstallmentAmount = TextEditingController();
     _emiInterestRate = TextEditingController(text: '0');
@@ -216,7 +249,8 @@ class _TransactionEditorState extends State<TransactionEditor> {
     _recurring = !_editing && widget.initialRecurring && _type != _transfer;
     _date = transaction != null && transaction.date > 0
         ? DateTime.fromMillisecondsSinceEpoch(transaction.date)
-        : DateTime.now();
+        : widget.initialDate ?? DateTime.now();
+    _scannedPaymentMethodId = widget.initialPaymentMethodId;
     _destinationType =
         (transaction?.destinationType ?? widget.initialDestinationType) ==
             _goalDestination
@@ -276,12 +310,17 @@ class _TransactionEditorState extends State<TransactionEditor> {
         _categoryId = _knownId(
           _typeCategories.map((c) => c.id),
           transaction?.categoryId ??
+              widget.initialCategoryId?.toString() ??
               (requestedDestinationType == _liabilityDestination
                   ? '$_liabilityPaymentCategoryId'
                   : null),
         );
         _accountId = transaction == null
-            ? _accounts.where((a) => a.isDefault).firstOrNull?.id ??
+            ? _knownId(
+                    _accounts.map((a) => a.id),
+                    widget.initialAccountId?.toString(),
+                  ) ??
+                  _accounts.where((a) => a.isDefault).firstOrNull?.id ??
                   _accounts.firstOrNull?.id
             : _knownId(_accounts.map((a) => a.id), transaction.sourceAccountId);
         _destinationId = _knownId(
@@ -781,6 +820,8 @@ class _TransactionEditorState extends State<TransactionEditor> {
               ? _recurringCreateMode == _reminder
               : null,
           paymentMethodId: _scannedPaymentMethodId,
+          recurringTemplateId: widget.recurringTemplateId,
+          recurringDueDate: widget.recurringDueDate,
         );
       }
       if (!mounted) return;
@@ -1481,12 +1522,7 @@ class _TransactionEditorState extends State<TransactionEditor> {
                 _emiEnabled = value;
                 if (value) _recurring = false;
                 if (value && _emiInstallmentAmount.text.trim().isEmpty) {
-                  final purchaseAmount = double.tryParse(_amount.text.trim());
-                  final tenure = int.tryParse(_emiTenure.text.trim()) ?? 1;
-                  if (purchaseAmount != null && purchaseAmount > 0) {
-                    _emiInstallmentAmount.text = (purchaseAmount / tenure)
-                        .toStringAsFixed(2);
-                  }
+                  _updateEmiInstallment(_emiTenure.text);
                 }
               });
             },
@@ -1499,6 +1535,7 @@ class _TransactionEditorState extends State<TransactionEditor> {
                 Expanded(
                   child: TextFormField(
                     controller: _emiTenure,
+                    onChanged: _updateEmiInstallment,
                     keyboardType: TextInputType.number,
                     decoration: const InputDecoration(
                       labelText: 'Tenure (months)',

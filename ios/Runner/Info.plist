@@ -28,6 +28,8 @@
 	<true/>
 	<key>NSCameraUsageDescription</key>
 	<string>Finora uses the camera to scan receipts into transaction drafts.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Finora uses your location while the app is open to recommend nearby shops and hotels.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Finora uses selected receipt images to create transaction drafts.</string>
 	<key>UIApplicationSceneManifest</key>

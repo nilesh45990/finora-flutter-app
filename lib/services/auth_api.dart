@@ -1,7 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -12,9 +16,19 @@ const String _tokenKey = 'finora.token';
 const String _refreshTokenKey = 'finora.refreshToken';
 const String _userKey = 'finora.user';
 const String _pendingVerificationEmailKey = 'finora.pendingVerificationEmail';
+const String _installationIdKey = 'finora.installationId';
 const MethodChannel _messageSyncChannel = MethodChannel(
   'com.finora.finora_app/message_sync',
 );
+
+class _CachedGet {
+  final Future<dynamic> response;
+  final DateTime expiresAt;
+
+  const _CachedGet({required this.response, required this.expiresAt});
+}
+
+final Map<String, _CachedGet> _getCache = {};
 
 /// Mirrors `ApiError` in finora-web/src/api/auth.ts.
 class ApiException implements Exception {
@@ -40,6 +54,36 @@ Future<void> handleUnauthorized() async {
 }
 
 String _loginUrl() => '${ApiConfig.apiBase}/api/v1/auth/login';
+
+String _createInstallationId() {
+  final random = Random.secure();
+  final bytes = List<int>.generate(16, (_) => random.nextInt(256));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  final hex = bytes.map((byte) => byte.toRadixString(16).padLeft(2, '0')).join();
+  return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-'
+      '${hex.substring(12, 16)}-${hex.substring(16, 20)}-'
+      '${hex.substring(20)}';
+}
+
+Future<String> _getInstallationId() async {
+  final prefs = await SharedPreferences.getInstance();
+  final existing = prefs.getString(_installationIdKey)?.trim();
+  if (existing != null && existing.isNotEmpty) return existing;
+
+  final installationId = _createInstallationId();
+  await prefs.setString(_installationIdKey, installationId);
+  return installationId;
+}
+
+String _devicePlatform() {
+  if (kIsWeb) return 'web';
+  return switch (defaultTargetPlatform) {
+    TargetPlatform.android => 'android',
+    TargetPlatform.iOS => 'ios',
+    _ => 'web',
+  };
+}
 
 /// Mirrors `derivePasswordSHA256` in web: SHA-256(saltBytes + utf8(password)),
 /// hex-encoded. Salt is base64; empty salt means SHA-256(password) only.
@@ -71,6 +115,20 @@ Future<void> setToken(
   }
   if (user != null) {
     await prefs.setString(_userKey, jsonEncode(user));
+  }
+  try {
+    final storedUser = await getStoredUser();
+    final ownerId = _messageSyncOwnerId(storedUser, token);
+    if (ownerId != null) {
+      await _messageSyncChannel.invokeMethod<bool>(
+        'resumeAutomaticMessageSync',
+        {'api_base': ApiConfig.apiBase, 'token': token, 'owner_id': ownerId},
+      );
+    }
+  } on MissingPluginException {
+    // Non-Android builds do not register the native message-sync channel.
+  } on PlatformException {
+    // Authentication should still succeed if native sync cannot resume.
   }
 }
 
@@ -127,18 +185,31 @@ Future<Map<String, dynamic>?> getStoredUser() async {
 }
 
 Future<void> clearAuth() async {
+  _getCache.clear();
   try {
-    await _messageSyncChannel.invokeMethod<bool>(
-      'setAutomaticMessageSyncEnabled',
-      {'enabled': false},
-    );
+    await _messageSyncChannel.invokeMethod<void>('pauseAutomaticMessageSync');
   } on MissingPluginException {
     // Non-Android builds do not register the native message-sync channel.
+  } on PlatformException {
+    // Signing out must still clear local authentication if native sync fails.
   }
   final prefs = await SharedPreferences.getInstance();
   await prefs.remove(_tokenKey);
   await prefs.remove(_refreshTokenKey);
   await prefs.remove(_userKey);
+}
+
+String? _messageSyncOwnerId(Map<String, dynamic>? user, String token) {
+  for (final key in const ['id', 'user_id', 'userId', 'email']) {
+    final value = user?[key]?.toString().trim();
+    if (value != null && value.isNotEmpty) return value;
+  }
+  final claims = _parseJwt(token);
+  for (final key in const ['sub', 'user_id', 'userId', 'email']) {
+    final value = claims?[key]?.toString().trim();
+    if (value != null && value.isNotEmpty) return value;
+  }
+  return null;
 }
 
 Future<void> logout() async {
@@ -331,6 +402,34 @@ Future<dynamic> apiGet(String url) async {
   return body;
 }
 
+/// Reuses successful GET responses for reference data that changes rarely.
+/// Concurrent callers also share the same in-flight request.
+Future<dynamic> apiGetCached(
+  String url, {
+  Duration maxAge = const Duration(minutes: 5),
+}) {
+  final now = DateTime.now();
+  final cached = _getCache[url];
+  if (cached != null && cached.expiresAt.isAfter(now)) {
+    return cached.response;
+  }
+
+  late final Future<dynamic> request;
+  request = apiGet(url).catchError((Object error, StackTrace stackTrace) {
+    if (identical(_getCache[url]?.response, request)) {
+      _getCache.remove(url);
+    }
+    Error.throwWithStackTrace(error, stackTrace);
+  });
+  _getCache[url] = _CachedGet(response: request, expiresAt: now.add(maxAge));
+  return request;
+}
+
+/// Invalidates an exact cached URL and any cached query/detail URLs beneath it.
+void invalidateApiGetCache(String urlPrefix) {
+  _getCache.removeWhere((url, _) => url.startsWith(urlPrefix));
+}
+
 /// Authed PATCH mirroring `apiFetch()` with a PATCH method/body in web.
 Future<dynamic> apiPatch(String url, Object? jsonBody) async {
   final response = await _sendWithAutoRefresh(
@@ -430,17 +529,59 @@ Future<http.Response> _sendWithAutoRefresh(
   return response;
 }
 
+Future<bool> syncCurrentLocationToProfile() async {
+  try {
+    if (!await Geolocator.isLocationServiceEnabled()) return false;
+
+    var permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.denied) {
+      permission = await Geolocator.requestPermission();
+    }
+    if (permission == LocationPermission.denied ||
+        permission == LocationPermission.deniedForever) {
+      return false;
+    }
+
+    final position = await Geolocator.getCurrentPosition(
+      locationSettings: const LocationSettings(
+        accuracy: LocationAccuracy.medium,
+        timeLimit: Duration(seconds: 10),
+      ),
+    );
+    await apiPatch('${ApiConfig.apiBase}/api/v1/users/me', {
+      'latitude': position.latitude,
+      'longitude': position.longitude,
+    });
+    await updateStoredUserProfile({
+      'latitude': position.latitude,
+      'longitude': position.longitude,
+    });
+    return true;
+  } catch (_) {
+    // Location is optional; denied permission or a failed lookup must not block login.
+    return false;
+  }
+}
+
 /// Mirrors `login()` in finora-web/src/api/auth.ts.
 Future<Map<String, dynamic>> login({
   required String email,
   required String password,
 }) async {
   final derived = derivePasswordSha256(password, ApiConfig.authSaltBase64);
+  final installationId = await _getInstallationId();
 
   final response = await http.post(
     Uri.parse(_loginUrl()),
     headers: {'Content-Type': 'application/json'},
-    body: jsonEncode({'email': email, 'password': derived}),
+    body: jsonEncode({
+      'email': email,
+      'password': derived,
+      'device': {
+        'installation_id': installationId,
+        'platform': _devicePlatform(),
+      },
+    }),
   );
 
   Map<String, dynamic>? body;
@@ -472,6 +613,7 @@ Future<Map<String, dynamic>> login({
         ? body!['user'] as Map<String, dynamic>
         : null;
     await setToken(token, user, body?['refreshToken']?.toString());
+    unawaited(syncCurrentLocationToProfile());
   }
 
   return body ?? <String, dynamic>{'ok': true};

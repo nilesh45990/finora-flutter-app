@@ -30,15 +30,80 @@ class MessageSyncSummary {
   });
 }
 
+class DeveloperSmsSyncResult {
+  final String status;
+  final String? draftId;
+  final String? reason;
+
+  const DeveloperSmsSyncResult({
+    required this.status,
+    required this.draftId,
+    required this.reason,
+  });
+
+  bool get readyForReview => status == 'drafted' || status == 'needs_review';
+
+  factory DeveloperSmsSyncResult.fromJson(Map<String, dynamic> json) =>
+      DeveloperSmsSyncResult(
+        status: json['status']?.toString() ?? 'needs_review',
+        draftId: json['draft_id']?.toString(),
+        reason: json['reason']?.toString(),
+      );
+}
+
+class MessageSyncStatus {
+  final bool enabled;
+  final bool smsPermissionGranted;
+  final bool notificationPermissionGranted;
+  final DateTime? lastSyncedAt;
+  final int lastScanned;
+  final int lastReviewCount;
+
+  const MessageSyncStatus({
+    required this.enabled,
+    required this.smsPermissionGranted,
+    required this.notificationPermissionGranted,
+    required this.lastSyncedAt,
+    required this.lastScanned,
+    required this.lastReviewCount,
+  });
+
+  factory MessageSyncStatus.fromMap(Map<Object?, Object?> map) {
+    final timestamp = _integer(map['last_sync_at']);
+    return MessageSyncStatus(
+      enabled: map['enabled'] == true,
+      smsPermissionGranted: map['sms_permission_granted'] == true,
+      notificationPermissionGranted:
+          map['notification_permission_granted'] == true,
+      lastSyncedAt: timestamp > 0
+          ? DateTime.fromMillisecondsSinceEpoch(timestamp)
+          : null,
+      lastScanned: _integer(map['last_scanned']),
+      lastReviewCount: _integer(map['last_review_count']),
+    );
+  }
+
+  static const unsupported = MessageSyncStatus(
+    enabled: false,
+    smsPermissionGranted: false,
+    notificationPermissionGranted: false,
+    lastSyncedAt: null,
+    lastScanned: 0,
+    lastReviewCount: 0,
+  );
+}
+
 class MessageImportOption {
   final int id;
   final String name;
   final String type;
+  final String? accountNumberLastFour;
 
   const MessageImportOption({
     required this.id,
     required this.name,
     required this.type,
+    required this.accountNumberLastFour,
   });
 
   factory MessageImportOption.fromJson(Map<String, dynamic> json) =>
@@ -46,6 +111,7 @@ class MessageImportOption {
         id: _integer(json['id']),
         name: json['name']?.toString() ?? '',
         type: json['type']?.toString() ?? '',
+        accountNumberLastFour: json['account_number_last_four']?.toString(),
       );
 }
 
@@ -86,11 +152,13 @@ class MessageImportsData {
   final List<ImportedTransaction> items;
   final List<MessageImportOption> accounts;
   final List<MessageImportOption> categories;
+  final List<MessageImportOption> liabilities;
 
   const MessageImportsData({
     required this.items,
     required this.accounts,
     required this.categories,
+    required this.liabilities,
   });
 }
 
@@ -111,6 +179,10 @@ Future<MessageImportsData> getMessageImports() async {
     ),
     categories: _mapList(
       options is Map ? options['categories'] : null,
+      MessageImportOption.fromJson,
+    ),
+    liabilities: _mapList(
+      options is Map ? options['liabilities'] : null,
       MessageImportOption.fromJson,
     ),
   );
@@ -137,6 +209,17 @@ Future<bool> getAutomaticMessageSyncEnabled() async {
       false;
 }
 
+Future<MessageSyncStatus> getMessageSyncStatus() async {
+  if (defaultTargetPlatform != TargetPlatform.android) {
+    return MessageSyncStatus.unsupported;
+  }
+  final raw = await _channel.invokeMethod<Map<Object?, Object?>>(
+    'getMessageSyncStatus',
+    {'owner_id': await _currentUserIdentity()},
+  );
+  return MessageSyncStatus.fromMap(raw ?? const {});
+}
+
 Future<void> setAutomaticMessageSyncEnabled(bool enabled) async {
   if (defaultTargetPlatform != TargetPlatform.android) {
     throw const ApiException(
@@ -146,7 +229,15 @@ Future<void> setAutomaticMessageSyncEnabled(bool enabled) async {
     );
   }
   final token = enabled ? await getToken() : null;
+  final ownerId = enabled ? await _currentUserIdentity() : null;
   if (enabled && (token == null || token.isEmpty)) {
+    throw const ApiException(
+      'Sign in again before enabling automatic sync.',
+      401,
+      code: 'AUTH_REQUIRED',
+    );
+  }
+  if (enabled && (ownerId == null || ownerId.isEmpty)) {
     throw const ApiException(
       'Sign in again before enabling automatic sync.',
       401,
@@ -158,6 +249,7 @@ Future<void> setAutomaticMessageSyncEnabled(bool enabled) async {
     if (enabled) 'api_base': ApiConfig.apiBase,
     if (enabled) 'token': token,
     if (enabled) 'device_id': await _deviceId(),
+    if (enabled) 'owner_id': ownerId,
   });
 }
 
@@ -195,13 +287,15 @@ Future<MessageSyncSummary> syncFinancialMessages() async {
       .map((value) => Map<String, dynamic>.from(value))
       .toList();
   if (messages.isEmpty) {
-    return const MessageSyncSummary(
+    const summary = MessageSyncSummary(
       scanned: 0,
       drafted: 0,
       ignored: 0,
       needsReview: 0,
       duplicate: 0,
     );
+    await _recordMessageSyncResult(summary);
+    return summary;
   }
 
   final deviceId = await _deviceId();
@@ -224,24 +318,103 @@ Future<MessageSyncSummary> syncFinancialMessages() async {
       duplicate += _integer(summary['duplicate']);
     }
   }
-  return MessageSyncSummary(
+  final result = MessageSyncSummary(
     scanned: messages.length,
     drafted: drafted,
     ignored: ignored,
     needsReview: needsReview,
     duplicate: duplicate,
   );
+  await _recordMessageSyncResult(result);
+  return result;
+}
+
+Future<DeveloperSmsSyncResult> submitDeveloperSms({
+  required String sender,
+  required String body,
+}) async {
+  final now = DateTime.now();
+  final receivedAt = now.millisecondsSinceEpoch;
+  final response = await apiPost(
+    '${ApiConfig.apiBase}/api/v1/message-imports/batches',
+    {
+      'device_id': await _deviceId(),
+      'messages': [
+        {
+          'client_message_id': 'developer-${now.microsecondsSinceEpoch}',
+          'sender': sender.trim(),
+          'received_at': receivedAt,
+          'body': body.trim(),
+        },
+      ],
+    },
+  );
+  final data = response is Map ? response['data'] : null;
+  final items = data is Map ? data['items'] : null;
+  final item = items is List && items.isNotEmpty ? items.first : null;
+  if (item is! Map) {
+    throw const ApiException(
+      'The SMS pipeline returned an invalid response.',
+      502,
+      code: 'INVALID_MESSAGE_IMPORT_RESPONSE',
+    );
+  }
+  return DeveloperSmsSyncResult.fromJson(Map<String, dynamic>.from(item));
+}
+
+Future<void> _recordMessageSyncResult(MessageSyncSummary summary) async {
+  try {
+    await _channel.invokeMethod<void>('recordMessageSyncResult', {
+      'scanned': summary.scanned,
+      'review_count': summary.drafted + summary.needsReview,
+    });
+  } on MissingPluginException {
+    // Status history is an Android-only convenience.
+  }
 }
 
 Future<String> _deviceId() async {
   final preferences = await SharedPreferences.getInstance();
   final existing = preferences.getString(_deviceIdKey);
   if (existing != null && existing.length >= 8) return existing;
-  final random = Random.secure();
-  final bytes = List<int>.generate(24, (_) => random.nextInt(256));
+  late final List<int> bytes;
+  try {
+    final secureRandom = Random.secure();
+    bytes = List<int>.generate(24, (_) => secureRandom.nextInt(256));
+  } catch (_) {
+    // Browser development over a non-secure LAN origin may not expose Web Crypto.
+    // This identifier scopes deduplication only; it is not an authentication secret.
+    final fallbackRandom = Random(DateTime.now().microsecondsSinceEpoch);
+    bytes = List<int>.generate(24, (_) => fallbackRandom.nextInt(256));
+  }
   final created = base64UrlEncode(bytes).replaceAll('=', '');
   await preferences.setString(_deviceIdKey, created);
   return created;
+}
+
+Future<String?> _currentUserIdentity() async {
+  final user = await getStoredUser();
+  for (final key in const ['id', 'user_id', 'userId', 'email']) {
+    final value = user?[key]?.toString().trim();
+    if (value != null && value.isNotEmpty) return value;
+  }
+  final token = await getToken();
+  if (token == null || token.isEmpty) return null;
+  try {
+    final parts = token.split('.');
+    if (parts.length < 2) return null;
+    final payload = utf8.decode(
+      base64Url.decode(base64Url.normalize(parts[1])),
+    );
+    final decoded = jsonDecode(payload);
+    if (decoded is Map) {
+      for (final key in const ['sub', 'user_id', 'userId', 'email']) {
+        final value = decoded[key]?.toString().trim();
+        if (value != null && value.isNotEmpty) return value;
+      }
+    }
+  } catch (_) {}
+  return null;
 }
 
 int _integer(Object? value) => parseInt(value);

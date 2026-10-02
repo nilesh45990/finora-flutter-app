@@ -44,6 +44,7 @@ class AccountSummaryRow {
   final String? icon;
   final bool isDefault;
   final int? defaultPaymentMethodId;
+  final String? accountNumberLastFour;
   final double? creditLimit;
   final double? lastStatementBalance;
   final int? dueDay;
@@ -74,6 +75,7 @@ class AccountSummaryRow {
     this.icon,
     required this.isDefault,
     this.defaultPaymentMethodId,
+    this.accountNumberLastFour,
     this.creditLimit,
     this.lastStatementBalance,
     this.dueDay,
@@ -110,6 +112,7 @@ class AccountSummaryRow {
       icon: json['icon']?.toString(),
       isDefault: json['is_default'] == true || json['is_default'] == 1,
       defaultPaymentMethodId: json['default_payment_method_id']?.toInt(),
+      accountNumberLastFour: json['account_number_last_four']?.toString(),
       creditLimit: json['credit_limit'] == null
           ? null
           : parseDouble(json['credit_limit']),
@@ -161,6 +164,7 @@ class AccountDetail {
   final String? icon;
   final bool isDefault;
   final int? defaultPaymentMethodId;
+  final String? accountNumberLastFour;
   final double? creditLimit;
   final double? lastStatementBalance;
   final int? statementBillingDay;
@@ -177,6 +181,7 @@ class AccountDetail {
     this.icon,
     required this.isDefault,
     this.defaultPaymentMethodId,
+    this.accountNumberLastFour,
     this.creditLimit,
     this.lastStatementBalance,
     this.statementBillingDay,
@@ -194,6 +199,7 @@ class AccountDetail {
     icon: json['icon']?.toString(),
     isDefault: json['is_default'] == true || json['is_default'] == 1,
     defaultPaymentMethodId: json['default_payment_method_id']?.toInt(),
+    accountNumberLastFour: json['account_number_last_four']?.toString(),
     creditLimit: json['credit_limit'] == null
         ? null
         : parseDouble(json['credit_limit']),
@@ -255,6 +261,7 @@ Future<AccountDetail> createAccount(Map<String, dynamic> values) async {
     await apiPost('${ApiConfig.apiBase}/api/v1/accounts', values),
   );
   if (record == null) throw const ApiException('Account creation failed', 500);
+  invalidateApiGetCache('${ApiConfig.apiBase}/api/v1/accounts');
   return AccountDetail.fromJson(record);
 }
 
@@ -266,5 +273,6 @@ Future<AccountDetail> updateAccount(
     await apiPatch('${ApiConfig.apiBase}/api/v1/accounts/$id', values),
   );
   if (record == null) throw const ApiException('Account update failed', 500);
+  invalidateApiGetCache('${ApiConfig.apiBase}/api/v1/accounts');
   return AccountDetail.fromJson(record);
 }

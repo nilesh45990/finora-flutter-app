@@ -98,6 +98,11 @@ const List<NavDestination> appDestinations = [
     label: 'Settings',
     icon: Icons.settings_outlined,
   ),
+  NavDestination(
+    id: 'about',
+    label: 'About & Legal',
+    icon: Icons.info_outline_rounded,
+  ),
 ];
 
 const _navigationGroups = [
@@ -111,7 +116,7 @@ const _navigationGroups = [
   ),
   (label: 'GROW', ids: ['investments']),
   (label: 'UNDERSTAND', ids: ['insights', 'reports']),
-  (label: 'MORE', ids: ['categories', 'notifications', 'settings']),
+  (label: 'MORE', ids: ['categories', 'notifications', 'settings', 'about']),
 ];
 
 class AppShell extends StatefulWidget {
@@ -122,6 +127,7 @@ class AppShell extends StatefulWidget {
   final Color? backgroundColor;
   final Future<void> Function(String id)? onNavigate;
   final String mobileCoachDestinationId;
+  final String backRoute;
 
   const AppShell({
     super.key,
@@ -132,6 +138,7 @@ class AppShell extends StatefulWidget {
     this.backgroundColor,
     this.onNavigate,
     this.mobileCoachDestinationId = 'insights',
+    this.backRoute = '/dashboard',
   });
 
   @override
@@ -259,6 +266,10 @@ class _AppShellState extends State<AppShell> {
       Navigator.of(context).pushNamed('/settings');
       return;
     }
+    if (id == 'about') {
+      Navigator.of(context).pushNamed('/about');
+      return;
+    }
     if (id == 'premium') {
       Navigator.of(context).pushNamed('/premium');
       return;
@@ -272,7 +283,7 @@ class _AppShellState extends State<AppShell> {
     );
   }
 
-  void _goBack() => goBackOrTo(context, '/dashboard');
+  void _goBack() => goBackOrTo(context, widget.backRoute);
 
   Future<void> _signOut() async {
     await logout();

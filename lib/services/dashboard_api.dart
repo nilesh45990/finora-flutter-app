@@ -156,7 +156,11 @@ String formatAxisValue(double v) {
 }
 
 String formatBillDueLabel(int daysUntilDue) {
-  if (daysUntilDue <= 0) return 'Due today';
+  if (daysUntilDue < 0) {
+    final overdueDays = daysUntilDue.abs();
+    return '$overdueDays day${overdueDays == 1 ? '' : 's'} overdue';
+  }
+  if (daysUntilDue == 0) return 'Due today';
   if (daysUntilDue == 1) return 'Due tomorrow';
   return 'Due in $daysUntilDue days';
 }
@@ -634,6 +638,18 @@ class RecurringPaymentItem {
   final String? categoryColor;
   final String createMode;
   final bool reminderEnabled;
+  final String paymentKind;
+  final String? lenderName;
+  final double? outstandingBalance;
+  final int? remainingInstallments;
+  final int sourceAccountId;
+  final int? categoryId;
+  final int? paymentMethodId;
+  final int? destinationId;
+  final String? destinationType;
+  final String transactionType;
+  final String? description;
+  final String? note;
 
   const RecurringPaymentItem({
     required this.id,
@@ -646,10 +662,29 @@ class RecurringPaymentItem {
     this.categoryColor,
     required this.createMode,
     required this.reminderEnabled,
+    required this.paymentKind,
+    this.lenderName,
+    this.outstandingBalance,
+    this.remainingInstallments,
+    required this.sourceAccountId,
+    this.categoryId,
+    this.paymentMethodId,
+    this.destinationId,
+    this.destinationType,
+    required this.transactionType,
+    this.description,
+    this.note,
   });
 
   factory RecurringPaymentItem.fromJson(Map<String, dynamic> json) {
     final days = json['daysUntilDue'] ?? json['days_until_due'] ?? 0;
+    final remaining =
+        json['remainingInstallments'] ?? json['remaining_installments'];
+    int? intValue(dynamic value) => value == null
+        ? null
+        : value is num
+        ? value.toInt()
+        : int.tryParse('$value');
     return RecurringPaymentItem(
       id: '${json['id'] ?? ''}',
       name: json['name']?.toString() ?? '',
@@ -671,6 +706,38 @@ class RecurringPaymentItem {
           json['reminderEnabled'] == true ||
           json['reminder_enabled'] == true ||
           json['reminder_enabled'] == 1,
+      paymentKind:
+          json['paymentKind']?.toString() ??
+          json['payment_kind']?.toString() ??
+          'RECURRING_PAYMENT',
+      lenderName:
+          json['lenderName']?.toString() ?? json['lender_name']?.toString(),
+      outstandingBalance:
+          json['outstandingBalance'] == null &&
+              json['outstanding_balance'] == null
+          ? null
+          : _num(json['outstandingBalance'] ?? json['outstanding_balance']),
+      remainingInstallments: remaining == null
+          ? null
+          : remaining is num
+          ? remaining.toInt()
+          : int.tryParse('$remaining'),
+      sourceAccountId:
+          intValue(json['sourceAccountId'] ?? json['source_account_id']) ?? 0,
+      categoryId: intValue(json['categoryId'] ?? json['category_id']),
+      paymentMethodId: intValue(
+        json['paymentMethodId'] ?? json['payment_method_id'],
+      ),
+      destinationId: intValue(json['destinationId'] ?? json['destination_id']),
+      destinationType:
+          json['destinationType']?.toString() ??
+          json['destination_type']?.toString(),
+      transactionType:
+          json['transactionType']?.toString() ??
+          json['transaction_type']?.toString() ??
+          'expense',
+      description: json['description']?.toString(),
+      note: json['note']?.toString(),
     );
   }
 }
@@ -973,6 +1040,7 @@ Future<TransactionDetail> updateTransaction(
     '${ApiConfig.apiBase}/api/v1/transactions/$id',
     body,
   );
+  invalidateApiGetCache('${ApiConfig.apiBase}/api/v1/accounts');
   final data = _unwrap(resp);
   if (data is Map<String, dynamic>) return TransactionDetail.fromJson(data);
   throw ApiException('Invalid update response', 200);
@@ -986,6 +1054,7 @@ Future<void> deleteTransaction(String id, {String? reason}) async {
     '${ApiConfig.apiBase}/api/v1/transactions/$id',
     jsonBody: body.isNotEmpty ? body : null,
   );
+  invalidateApiGetCache('${ApiConfig.apiBase}/api/v1/accounts');
 }
 
 /// ---------------------------------------------------------------------------
@@ -1099,7 +1168,9 @@ class GoalOption {
 
 Future<List<CategoryOption>> fetchCategories({String? type}) async {
   final extra = type != null ? '?type=$type' : '';
-  final body = await apiGet('${ApiConfig.apiBase}/api/v1/categories$extra');
+  final body = await apiGetCached(
+    '${ApiConfig.apiBase}/api/v1/categories$extra',
+  );
   final data = _unwrap(body);
   final list = data is List ? data : _asList(data);
   final categories = list
@@ -1119,7 +1190,7 @@ Future<List<CategoryOption>> fetchCategories({String? type}) async {
 }
 
 Future<List<AccountOption>> fetchAccounts() async {
-  final body = await apiGet('${ApiConfig.apiBase}/api/v1/accounts');
+  final body = await apiGetCached('${ApiConfig.apiBase}/api/v1/accounts');
   final data = _unwrap(body);
   final list = data is List ? data : _asList(data);
   return list
@@ -1218,6 +1289,8 @@ Future<TransactionDetail> createTransactionApi({
   String? endDate,
   String? createMode,
   bool? reminderEnabled,
+  int? recurringTemplateId,
+  String? recurringDueDate,
 }) async {
   final body = <String, dynamic>{
     'amount': amount,
@@ -1237,6 +1310,10 @@ Future<TransactionDetail> createTransactionApi({
   if (feeAmount != null) body['fee_amount'] = feeAmount;
   if (splitSource != null) body['split_source'] = splitSource;
   if (emiPlan != null) body['emi_plan'] = emiPlan;
+  if (recurringTemplateId != null) {
+    body['recurring_template_id'] = recurringTemplateId;
+    body['recurring_due_date'] = recurringDueDate;
+  }
   if (isRecurring) {
     body['is_recurring'] = true;
     body['recurring_frequency_id'] = recurringFrequencyId;
@@ -1247,6 +1324,7 @@ Future<TransactionDetail> createTransactionApi({
     body['reminder_enabled'] = reminderEnabled;
   }
   final resp = await apiPost('${ApiConfig.apiBase}/api/v1/transactions', body);
+  invalidateApiGetCache('${ApiConfig.apiBase}/api/v1/accounts');
   final data = _unwrap(resp);
   if (data is Map<String, dynamic>) return TransactionDetail.fromJson(data);
   throw ApiException('Invalid create response', 201);

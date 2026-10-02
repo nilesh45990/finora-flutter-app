@@ -1,6 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- Required for all API calls (auth, dashboard, notifications). -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Used only for the one-time foreground location saved to the user's profile. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
     <!-- Restricted permissions: used only after an explicit user opt-in to import
          bank and payment SMS messages. Require Google Play declaration approval. -->
     <uses-permission android:name="android.permission.READ_SMS"/>

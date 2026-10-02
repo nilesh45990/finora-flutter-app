@@ -22,6 +22,28 @@ class TransactionAddPage extends StatelessWidget {
       initialAmount: arguments is Map
           ? double.tryParse('${arguments['amount'] ?? ''}')
           : null,
+      initialCategoryId: arguments is Map
+          ? int.tryParse('${arguments['categoryId'] ?? ''}')
+          : null,
+      initialAccountId: arguments is Map
+          ? int.tryParse('${arguments['accountId'] ?? ''}')
+          : null,
+      initialPaymentMethodId: arguments is Map
+          ? int.tryParse('${arguments['paymentMethodId'] ?? ''}')
+          : null,
+      initialNote: arguments is Map ? arguments['note']?.toString() : null,
+      initialDescription: arguments is Map
+          ? arguments['description']?.toString()
+          : null,
+      initialDate: arguments is Map
+          ? DateTime.tryParse('${arguments['date'] ?? ''}')
+          : null,
+      recurringTemplateId: arguments is Map
+          ? int.tryParse('${arguments['recurringTemplateId'] ?? ''}')
+          : null,
+      recurringDueDate: arguments is Map
+          ? arguments['recurringDueDate']?.toString()
+          : null,
       initialRecurring: arguments is Map && arguments['recurring'] == true,
     );
   }

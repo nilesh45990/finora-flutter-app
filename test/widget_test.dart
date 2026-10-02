@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import 'package:finora_app/constants/branding.dart';
 import 'package:finora_app/pages/login_page.dart';
+import 'package:finora_app/pages/legal_document_page.dart';
 import 'package:finora_app/pages/signup_page.dart';
 import 'package:finora_app/theme/app_theme.dart';
 
@@ -36,5 +37,27 @@ void main() {
     expect(find.text('EMAIL ADDRESS'), findsOneWidget);
     expect(find.text('CREATE A PASSWORD'), findsOneWidget);
     expect(find.text('Make your money feel manageable.'), findsNothing);
+  });
+
+  testWidgets('Signup lets users review legal documents before consent', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: const SignupPage(),
+        routes: {
+          '/terms': (_) => LegalDocumentPage.terms(),
+          '/privacy': (_) => LegalDocumentPage.privacy(),
+        },
+      ),
+    );
+
+    await tester.ensureVisible(find.text('Terms of Service'));
+    await tester.tap(find.text('Terms of Service'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('1. Acceptance of Terms'), findsOneWidget);
+    expect(find.text('Last updated: 1 October 2026'), findsOneWidget);
   });
 }

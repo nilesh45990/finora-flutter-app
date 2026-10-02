@@ -235,27 +235,61 @@ class _InsightsPageState extends State<InsightsPage> {
       sub: 'Your financial picture, priorities, and next best moves',
       selectedId: 'insights',
       mobileCoachDestinationId: 'insights',
-      body: RefreshIndicator(
-        onRefresh: _load,
-        child: CustomScrollView(
-          controller: _scrollController,
-          physics: const AlwaysScrollableScrollPhysics(),
-          slivers: [
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(0, 8, 0, 24),
-              sliver: SliverToBoxAdapter(child: _overview()),
+      body: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 180),
+        child: _status == _InsightsStatus.loading
+            ? _loadingView()
+            : _coachContent(),
+      ),
+    );
+  }
+
+  Widget _loadingView() {
+    return const Center(
+      key: ValueKey('coach-loading'),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            width: 28,
+            height: 28,
+            child: CircularProgressIndicator(
+              strokeWidth: 2.6,
+              color: AppColors.primary,
             ),
-            SliverToBoxAdapter(child: _sectionHeading()),
-            if (_interactionError != null)
-              SliverPadding(
-                padding: const EdgeInsets.only(bottom: 12),
-                sliver: SliverToBoxAdapter(child: _inlineError()),
-              ),
-            ..._content(),
-            SliverToBoxAdapter(child: _loadMoreFooter()),
-            const SliverToBoxAdapter(child: SizedBox(height: 104)),
-          ],
-        ),
+          ),
+          SizedBox(height: 14),
+          Text(
+            'Preparing your coaching view…',
+            style: TextStyle(color: AppColors.muted),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _coachContent() {
+    return RefreshIndicator(
+      key: const ValueKey('coach-content'),
+      onRefresh: _load,
+      child: CustomScrollView(
+        controller: _scrollController,
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(0, 8, 0, 24),
+            sliver: SliverToBoxAdapter(child: _overview()),
+          ),
+          SliverToBoxAdapter(child: _sectionHeading()),
+          if (_interactionError != null)
+            SliverPadding(
+              padding: const EdgeInsets.only(bottom: 12),
+              sliver: SliverToBoxAdapter(child: _inlineError()),
+            ),
+          ..._content(),
+          SliverToBoxAdapter(child: _loadMoreFooter()),
+          const SliverToBoxAdapter(child: SizedBox(height: 104)),
+        ],
       ),
     );
   }
