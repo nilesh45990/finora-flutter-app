@@ -1,10 +1,17 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher_string.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../constants/ai_consent.dart';
+import '../constants/api.dart';
+import '../constants/branding.dart';
+import '../constants/features.dart';
+import '../services/ai_consent_api.dart';
 import '../services/auth_api.dart';
 import '../services/message_sync_api.dart';
 import '../services/profile_api.dart';
 import '../theme/app_colors.dart';
+import '../widgets/ai_consent_sheet.dart';
 import '../widgets/app_shell.dart';
 import '../widgets/dashboard_widgets.dart';
 
@@ -26,13 +33,16 @@ class _SettingsPageState extends State<SettingsPage> {
   String? _profileError;
   bool _profileLoading = true;
   bool? _smsImportEnabled;
+  bool? _aiConsentGranted;
+  bool _aiConsentSaving = false;
+  String? _aiConsentError;
 
   @override
   void initState() {
     super.initState();
     _loadUser();
     _loadProfile();
-    _loadSmsImportStatus();
+    if (smsImportFeatureEnabled) _loadSmsImportStatus();
   }
 
   Future<void> _loadSmsImportStatus() async {
@@ -59,7 +69,10 @@ class _SettingsPageState extends State<SettingsPage> {
     try {
       final profile = await getUserProfile();
       if (!mounted) return;
-      setState(() => _profile = profile);
+      setState(() {
+        _profile = profile;
+        _aiConsentGranted = profile.aiConsentGranted;
+      });
     } on ApiException catch (err) {
       if (!mounted) return;
       setState(() => _profileError = err.message);
@@ -94,7 +107,13 @@ class _SettingsPageState extends State<SettingsPage> {
           const SizedBox(height: 16),
           _notificationsSection(),
           const SizedBox(height: 16),
-          _smsImportSection(),
+          if (smsImportFeatureEnabled) ...[
+            _smsImportSection(),
+            const SizedBox(height: 16),
+          ],
+          _aiConsentSection(),
+          const SizedBox(height: 16),
+          _supportPrivacySection(),
           const SizedBox(height: 16),
           _aboutLegalSection(),
         ],
@@ -109,7 +128,10 @@ class _SettingsPageState extends State<SettingsPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('Profile', style: ink(15, weight: FontWeight.w600)),
+          Text(
+            'Profile',
+            style: ink(AppTextSizes.bodyLarge, weight: FontWeight.w600),
+          ),
           const SizedBox(height: 14),
           Row(
             children: [
@@ -128,9 +150,9 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
                 child: Text(
                   user?.initials ?? 'U',
-                  style: GoogleFonts.dmSans(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
+                  style: textStyle(
+                    AppTextSizes.title,
+                    weight: FontWeight.w700,
                     color: Colors.white,
                   ),
                 ),
@@ -143,13 +165,16 @@ class _SettingsPageState extends State<SettingsPage> {
                     Text(
                       user?.name ?? 'User',
                       overflow: TextOverflow.ellipsis,
-                      style: ink(15, weight: FontWeight.w700),
+                      style: ink(
+                        AppTextSizes.bodyLarge,
+                        weight: FontWeight.w600,
+                      ),
                     ),
                     if ((user?.email.isNotEmpty == true))
                       Text(
                         user!.email,
                         overflow: TextOverflow.ellipsis,
-                        style: muted(12),
+                        style: muted(AppTextSizes.small),
                       ),
                   ],
                 ),
@@ -158,16 +183,17 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
           const SizedBox(height: 14),
           if (_profileLoading)
-            Text('Loading profile…', style: muted(12))
+            Text('Loading profile…', style: muted(AppTextSizes.small))
           else if (_profileError != null)
             _inlineAlert(_profileError!)
           else if (profile != null)
             Text(
               'Currency: ${profile.currencyCode.isEmpty ? 'INR' : profile.currencyCode} · '
               'Timezone: ${profile.timezone.isEmpty ? 'Asia/Kolkata' : profile.timezone} · '
+              'Salary cycle: ${profile.salaryCycleDay == null ? 'not set' : 'day ${profile.salaryCycleDay}'} · '
               'Language: English',
               style: GoogleFonts.dmSans(
-                fontSize: 12,
+                fontSize: AppTextSizes.small,
                 height: 1.5,
                 color: AppColors.muted,
               ),
@@ -197,8 +223,8 @@ class _SettingsPageState extends State<SettingsPage> {
     return _settingsLinkCard(
       icon: Icons.lock_outline_rounded,
       title: 'Security',
-      description: 'Update your password and keep your account secure.',
-      onTap: () => Navigator.of(context).pushNamed('/change-password'),
+      description: 'Manage app lock, biometrics, password, and this login.',
+      onTap: () => Navigator.of(context).pushNamed('/settings/security'),
     );
   }
 
@@ -230,12 +256,108 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
+  Future<void> _changeAiConsent(bool allow) async {
+    setState(() {
+      _aiConsentSaving = true;
+      _aiConsentError = null;
+    });
+    try {
+      if (allow) {
+        // Turning sharing on always shows the full disclosure first.
+        if (!await requestAiConsent(context)) return;
+      } else {
+        await updateAiConsent(granted: false);
+      }
+      if (mounted) setState(() => _aiConsentGranted = allow);
+    } catch (error) {
+      if (!mounted) return;
+      setState(
+        () => _aiConsentError = error is ApiException
+            ? error.message
+            : 'Could not save your choice. Please try again.',
+      );
+    } finally {
+      if (mounted) setState(() => _aiConsentSaving = false);
+    }
+  }
+
+  Widget _aiConsentSection() {
+    final granted = _aiConsentGranted;
+    return FinCard(
+      child: Material(
+        type: MaterialType.transparency,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SwitchListTile.adaptive(
+              contentPadding: EdgeInsets.zero,
+              title: Text(
+                'AI data sharing',
+                style: ink(AppTextSizes.bodyLarge, weight: FontWeight.w600),
+              ),
+              subtitle: Text(
+                'Lets chat, receipt scanning, and AI insights send the data they need to $aiConsentProviders. Everything else works without it.',
+                style: muted(AppTextSizes.small),
+              ),
+              value: granted ?? false,
+              onChanged: granted == null || _aiConsentSaving
+                  ? null
+                  : _changeAiConsent,
+            ),
+            if (_aiConsentError != null) _inlineAlert(_aiConsentError!),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _aboutLegalSection() {
     return _settingsLinkCard(
       icon: Icons.info_outline_rounded,
       title: 'About & legal',
-      description: 'Learn about Finora and review Privacy and Terms.',
+      description:
+          'Learn about ${Branding.productName} and review Privacy and Terms.',
       onTap: () => Navigator.of(context).pushNamed('/about'),
+    );
+  }
+
+  Widget _supportPrivacySection() {
+    final supportEmail = ApiConfig.supportEmail.trim();
+    return FinCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Support & privacy',
+            style: ink(AppTextSizes.bodyLarge, weight: FontWeight.w600),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Report an app problem without attaching financial details, review our privacy policy, or permanently delete your account.',
+            style: ink(AppTextSizes.small, color: AppColors.muted),
+          ),
+          const SizedBox(height: 14),
+          if (supportEmail.isNotEmpty)
+            OutlinedButton.icon(
+              onPressed: () => launchUrlString(
+                'mailto:$supportEmail?subject=${Uri.encodeComponent('${Branding.productName} app problem')}&body=${Uri.encodeComponent('Please describe what happened. Do not include account numbers, balances, transaction details, or passwords.\n\nApp version/device: ')}',
+              ),
+              icon: const Icon(Icons.support_agent_outlined),
+              label: const Text('Report a problem'),
+            ),
+          TextButton.icon(
+            onPressed: () => Navigator.of(context).pushNamed('/privacy'),
+            icon: const Icon(Icons.privacy_tip_outlined),
+            label: const Text('Privacy policy'),
+          ),
+          TextButton.icon(
+            onPressed: () => Navigator.of(context).pushNamed('/delete-account'),
+            style: TextButton.styleFrom(foregroundColor: AppColors.dangerInk),
+            icon: const Icon(Icons.delete_outline_rounded),
+            label: const Text('Delete account'),
+          ),
+        ],
+      ),
     );
   }
 
@@ -257,7 +379,7 @@ class _SettingsPageState extends State<SettingsPage> {
             border: Border.all(color: AppColors.cardBorder),
             boxShadow: const [
               BoxShadow(
-                color: Color(0x14102A43),
+                color: AppColors.shadowMedium,
                 blurRadius: 16,
                 offset: Offset(0, 5),
               ),
@@ -280,9 +402,12 @@ class _SettingsPageState extends State<SettingsPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(title, style: ink(14, weight: FontWeight.w700)),
+                    Text(
+                      title,
+                      style: ink(AppTextSizes.body, weight: FontWeight.w600),
+                    ),
                     const SizedBox(height: 3),
-                    Text(description, style: muted(12)),
+                    Text(description, style: muted(AppTextSizes.small)),
                   ],
                 ),
               ),
@@ -306,7 +431,7 @@ class _SettingsPageState extends State<SettingsPage> {
       ),
       child: Text(
         message,
-        style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.danger),
+        style: textStyle(AppTextSizes.small, color: AppColors.dangerInk),
       ),
     );
   }

@@ -8,6 +8,8 @@ import '../state/period.dart';
 import '../theme/app_colors.dart';
 import '../widgets/app_shell.dart';
 import '../widgets/dashboard_widgets.dart';
+import 'account_view_sheet.dart';
+import '../constants/branding.dart';
 
 enum _AccountsStatus { loading, ready, error }
 
@@ -17,6 +19,7 @@ class _AccountGroup {
   final String singular;
   final String icon;
   final Color color;
+  final String description;
 
   const _AccountGroup(
     this.type,
@@ -24,25 +27,8 @@ class _AccountGroup {
     this.singular,
     this.icon,
     this.color,
+    this.description,
   );
-}
-
-class _AccountPreset {
-  final String id;
-  final String name;
-  final String description;
-  final String type;
-  final String icon;
-  final Color color;
-
-  const _AccountPreset({
-    required this.id,
-    required this.name,
-    required this.description,
-    required this.type,
-    required this.icon,
-    required this.color,
-  });
 }
 
 const _groups = [
@@ -52,15 +38,31 @@ const _groups = [
     'Bank account',
     '🏦',
     AppColors.primary,
+    'Savings or current account',
   ),
-  _AccountGroup('cash', 'Cash', 'Cash', '💵', AppColors.success),
-  _AccountGroup('wallet', 'Wallets', 'Wallet', '👛', Color(0xFF3B82F6)),
+  _AccountGroup(
+    'cash',
+    'Cash',
+    'Cash',
+    '💵',
+    AppColors.success,
+    'Cash you keep on hand',
+  ),
+  _AccountGroup(
+    'wallet',
+    'Wallets',
+    'Wallet',
+    '👛',
+    Color(0xFF3B82F6),
+    'Online or mobile wallet',
+  ),
   _AccountGroup(
     'credit_card',
     'Credit cards',
     'Credit card',
     '💳',
     Color(0xFFEF4444),
+    'Track spending and repayments',
   ),
   _AccountGroup(
     'investment',
@@ -68,43 +70,15 @@ const _groups = [
     'Investment',
     '📈',
     Color(0xFFF59E0B),
+    'Brokerage, funds or deposits',
   ),
 ];
 
-const _accountPresets = [
-  _AccountPreset(
-    id: 'bank-account',
-    name: 'Bank account',
-    description: 'Savings or current account',
-    type: 'bank',
-    icon: '🏦',
-    color: AppColors.primary,
-  ),
-  _AccountPreset(
-    id: 'credit-card',
-    name: 'Credit card',
-    description: 'Track spending and repayments',
-    type: 'credit_card',
-    icon: '💳',
-    color: Color(0xFFEF4444),
-  ),
-  _AccountPreset(
-    id: 'cash-wallet',
-    name: 'Cash wallet',
-    description: 'Cash you keep on hand',
-    type: 'cash',
-    icon: '💵',
-    color: AppColors.success,
-  ),
-  _AccountPreset(
-    id: 'digital-wallet',
-    name: 'Digital wallet',
-    description: 'Online or mobile wallet',
-    type: 'wallet',
-    icon: '👛',
-    color: Color(0xFF3B82F6),
-  ),
-];
+const _presetCardHeight = 66.0;
+const _creditCardType = 'credit_card';
+const _upDirection = 'up';
+const _downDirection = 'down';
+const _flatDirection = 'flat';
 
 const _assetAccountTypes = {'bank', 'cash', 'wallet', 'investment'};
 const _liabilityAccountTypes = {'credit_card'};
@@ -170,6 +144,8 @@ class _AccountsPageState extends State<AccountsPage> {
   String? _error;
   String? _loadingEditId;
   int _generation = 0;
+  final _presetController = PageController();
+  int _presetIndex = 0;
 
   @override
   void initState() {
@@ -181,6 +157,7 @@ class _AccountsPageState extends State<AccountsPage> {
   @override
   void dispose() {
     periodStore.removeListener(_onPeriodChanged);
+    _presetController.dispose();
     super.dispose();
   }
 
@@ -210,7 +187,7 @@ class _AccountsPageState extends State<AccountsPage> {
 
   Future<void> _openAccountForm([
     AccountSummaryRow? account,
-    _AccountPreset? preset,
+    _AccountGroup? preset,
   ]) async {
     AccountDetail? detail;
     if (account != null) {
@@ -249,6 +226,10 @@ class _AccountsPageState extends State<AccountsPage> {
   }
 
   List<AccountSummaryRow> get _visibleRows => _summary?.rows ?? const [];
+
+  List<_AccountGroup> get _availablePresets => _groups
+      .where((group) => !_visibleRows.any((row) => row.type == group.type))
+      .toList();
 
   @override
   Widget build(BuildContext context) {
@@ -314,8 +295,10 @@ class _AccountsPageState extends State<AccountsPage> {
             if (_error != null) _errorBanner(),
             _overview(rows),
             const SizedBox(height: 22),
-            _presets(),
-            const SizedBox(height: 22),
+            if (_availablePresets.isNotEmpty) ...[
+              _presets(),
+              const SizedBox(height: 10),
+            ],
             _sectionHeading(),
             const SizedBox(height: 12),
             if (rows.isEmpty)
@@ -338,7 +321,7 @@ class _AccountsPageState extends State<AccountsPage> {
                   .where((group) => rows.any((row) => row.type == group.type))
                   .expand(
                     (group) => [
-                      _groupCard(
+                      _groupSection(
                         group,
                         rows.where((row) => row.type == group.type).toList(),
                       ),
@@ -372,96 +355,188 @@ class _AccountsPageState extends State<AccountsPage> {
     ),
   );
 
-  Widget _presets() => FinCard(
-    padding: const EdgeInsets.all(16),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'QUICK START',
-          style: GoogleFonts.dmSans(
-            fontSize: 12,
-            letterSpacing: 1.1,
-            fontWeight: FontWeight.w800,
-            color: AppColors.primary,
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text('Start with a preset', style: ink(16, weight: FontWeight.w800)),
-        const SizedBox(height: 3),
-        Text(
-          'Choose a common account type, then add your balance and details.',
-          style: muted(10.5),
-        ),
-        const SizedBox(height: 14),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final columns = constraints.maxWidth >= 620 ? 4 : 2;
-            final width = (constraints.maxWidth - (columns - 1) * 8) / columns;
-            return Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: _accountPresets
-                  .map((preset) => _presetCard(preset, width))
-                  .toList(),
-            );
-          },
-        ),
-      ],
-    ),
-  );
-
-  Widget _presetCard(_AccountPreset preset, double width) => SizedBox(
-    key: ValueKey(preset.id),
-    width: width,
-    child: Semantics(
-      button: true,
-      label: 'Use ${preset.name} preset',
-      child: InkWell(
-        onTap: () => _openAccountForm(null, preset),
-        borderRadius: AppRadii.control,
-        child: Container(
-          padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: AppRadii.control,
-            border: Border.all(color: AppColors.line),
-          ),
-          child: Row(
+  Widget _presets() {
+    final presets = _availablePresets;
+    final index = _presetIndex.clamp(0, presets.length - 1);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.fromLTRB(14, 13, 14, 14),
+      decoration: BoxDecoration(
+        color: AppColors.upgradeCardBackground,
+        borderRadius: AppRadii.card,
+        border: Border.all(color: AppColors.upgradeCardBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Container(
-                width: 34,
-                height: 34,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: preset.color.withValues(alpha: .1),
-                  borderRadius: AppRadii.control,
-                ),
-                child: Text(preset.icon, style: const TextStyle(fontSize: 16)),
-              ),
-              const SizedBox(width: 9),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      preset.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: ink(12, weight: FontWeight.w700),
+                      'QUICK START',
+                      style: GoogleFonts.dmSans(
+                        fontSize: AppTextSizes.caption,
+                        letterSpacing: 1.15,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.primary,
+                      ),
                     ),
-                    const SizedBox(height: 2),
+                    const SizedBox(height: 3),
                     Text(
-                      preset.description,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: muted(12),
+                      'Start with a preset',
+                      style: ink(
+                        AppTextSizes.bodyLarge,
+                        weight: FontWeight.w700,
+                      ),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(width: 4),
-              const Icon(Icons.add, size: 17, color: AppColors.primary),
+              if (presets.length > 1) _presetDots(presets, index),
+            ],
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            height: _presetCardHeight,
+            child: PageView.builder(
+              controller: _presetController,
+              clipBehavior: Clip.none,
+              itemCount: presets.length,
+              onPageChanged: (page) => setState(() => _presetIndex = page),
+              itemBuilder: (context, i) => Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 2),
+                child: _presetCard(presets[i]),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _presetDots(List<_AccountGroup> presets, int index) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      for (var i = 0; i < presets.length; i++)
+        GestureDetector(
+          onTap: () => _presetController.animateToPage(
+            i,
+            duration: const Duration(milliseconds: 280),
+            curve: Curves.easeOutCubic,
+          ),
+          behavior: HitTestBehavior.opaque,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2.5, vertical: 6),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 220),
+              width: i == index ? 16 : 6,
+              height: 6,
+              decoration: BoxDecoration(
+                color: i == index
+                    ? presets[i].color
+                    : AppColors.upgradeCardBorder,
+                borderRadius: AppRadii.pill,
+              ),
+            ),
+          ),
+        ),
+    ],
+  );
+
+  Widget _presetCard(_AccountGroup preset) => Semantics(
+    button: true,
+    label: 'Use ${preset.singular} preset',
+    child: Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () => _openAccountForm(null, preset),
+        borderRadius: AppRadii.card,
+        child: Ink(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: [preset.color.withValues(alpha: .1), AppColors.card],
+              stops: const [0, .7],
+            ),
+            borderRadius: AppRadii.card,
+            border: Border.all(color: preset.color.withValues(alpha: .18)),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: AppColors.card,
+                  borderRadius: AppRadii.card,
+                  border: Border.all(
+                    color: preset.color.withValues(alpha: .14),
+                  ),
+                ),
+                child: Text(
+                  preset.icon,
+                  style: const TextStyle(fontSize: AppTextSizes.titleLarge),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      preset.singular,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: ink(AppTextSizes.body, weight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 3),
+                    Text.rich(
+                      TextSpan(
+                        children: [
+                          TextSpan(
+                            text: _liabilityAccountTypes.contains(preset.type)
+                                ? 'Liability'
+                                : 'Asset',
+                            style: textStyle(
+                              AppTextSizes.small,
+                              weight: FontWeight.w700,
+                              color: preset.color,
+                            ),
+                          ),
+                          TextSpan(text: ' · ${preset.description}'),
+                        ],
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: muted(
+                        AppTextSizes.caption,
+                        weight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              Container(
+                width: 32,
+                height: 32,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: preset.color,
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.add_rounded,
+                  size: 18,
+                  color: Colors.white,
+                ),
+              ),
             ],
           ),
         ),
@@ -518,12 +593,12 @@ class _AccountsPageState extends State<AccountsPage> {
       children: [
         Text(
           'Tracked account balances',
-          style: ink(15, weight: FontWeight.w700),
+          style: ink(AppTextSizes.bodyLarge, weight: FontWeight.w600),
         ),
         const SizedBox(height: 3),
         Text(
-          'Only accounts added to Finora are included. Loans and other debt may not appear here.',
-          style: muted(12),
+          'Only accounts added to ${Branding.productName} are included. Loans and other debt may not appear here.',
+          style: muted(AppTextSizes.small),
         ),
         const SizedBox(height: 18),
         LayoutBuilder(
@@ -577,14 +652,14 @@ class _AccountsPageState extends State<AccountsPage> {
       Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(title, style: ink(12, weight: FontWeight.w800)),
+          Text(title, style: ink(AppTextSizes.small, weight: FontWeight.w700)),
           Text(
             _currency.format(
               values.values.fold<double>(0, (sum, value) => sum + value),
             ),
-            style: GoogleFonts.dmSans(
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
+            style: textStyle(
+              AppTextSizes.small,
+              weight: FontWeight.w600,
               color: color,
             ),
           ),
@@ -592,7 +667,7 @@ class _AccountsPageState extends State<AccountsPage> {
       ),
       const SizedBox(height: 11),
       if (!values.values.any((value) => value > 0))
-        Text(emptyLabel, style: muted(10.5)),
+        Text(emptyLabel, style: muted(AppTextSizes.caption)),
       ..._groups.where((group) => (values[group.type] ?? 0) > 0).map((group) {
         final value = values[group.type] ?? 0;
         return Padding(
@@ -604,7 +679,7 @@ class _AccountsPageState extends State<AccountsPage> {
                 child: Text(
                   '${group.icon}  ${group.label}',
                   overflow: TextOverflow.ellipsis,
-                  style: ink(12, weight: FontWeight.w700),
+                  style: ink(AppTextSizes.small, weight: FontWeight.w600),
                 ),
               ),
               Expanded(
@@ -614,7 +689,7 @@ class _AccountsPageState extends State<AccountsPage> {
                     value: value / maxValue,
                     minHeight: 8,
                     color: color,
-                    backgroundColor: const Color(0xFFF1F2F7),
+                    backgroundColor: AppColors.trackBackground,
                   ),
                 ),
               ),
@@ -625,9 +700,9 @@ class _AccountsPageState extends State<AccountsPage> {
                   _currency.format(value),
                   textAlign: TextAlign.right,
                   overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.dmSans(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
+                  style: textStyle(
+                    AppTextSizes.small,
+                    weight: FontWeight.w600,
                     color: value == 0 ? AppColors.muted : color,
                   ),
                 ),
@@ -639,314 +714,270 @@ class _AccountsPageState extends State<AccountsPage> {
     ],
   );
 
-  Widget _sectionHeading() => Row(
-    children: [
-      Expanded(
-        child: Text('Account groups', style: ink(18, weight: FontWeight.w800)),
-      ),
-      Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-        decoration: BoxDecoration(
-          color: AppColors.primarySoft,
-          borderRadius: AppRadii.pill,
-        ),
-        child: Text(
-          '${_visibleRows.length} ${_visibleRows.length == 1 ? 'account' : 'accounts'}',
-          style: GoogleFonts.dmSans(
-            fontSize: 12,
-            fontWeight: FontWeight.w700,
-            color: AppColors.primary,
-          ),
-        ),
-      ),
-    ],
+  Widget _sectionHeading() => Text(
+    'Account groups',
+    style: ink(AppTextSizes.title, weight: FontWeight.w700),
   );
 
-  Widget _groupCard(_AccountGroup group, List<AccountSummaryRow> rows) {
+  Widget _groupSection(_AccountGroup group, List<AccountSummaryRow> rows) {
     final total = rows.fold<double>(0, (sum, row) => sum + row.currentBalance);
-    return FinCard(
-      padding: EdgeInsets.zero,
-      child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Row(
-              children: [
-                Container(
-                  width: 40,
-                  height: 40,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: group.color.withValues(alpha: .1),
-                    borderRadius: AppRadii.card,
-                  ),
-                  child: Text(group.icon, style: const TextStyle(fontSize: 18)),
-                ),
-                const SizedBox(width: 11),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        group.label,
-                        style: ink(14, weight: FontWeight.w700),
-                      ),
-                      Text(
-                        '${rows.length} ${rows.length == 1 ? 'account' : 'accounts'}',
-                        style: muted(12),
-                      ),
-                    ],
+    final owed = group.type == _creditCardType && total < 0;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(2, 0, 2, 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  group.label.toUpperCase(),
+                  style: GoogleFonts.dmSans(
+                    fontSize: AppTextSizes.caption,
+                    letterSpacing: 1,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.muted,
                   ),
                 ),
+              ),
+              if (rows.length > 1)
+                // Card balances are stored as negative numbers; show what is owed instead.
                 Text(
-                  _currency.format(total),
-                  style: ink(13, weight: FontWeight.w700),
+                  owed
+                      ? '${_currency.format(total.abs())} owed'
+                      : _currency.format(total),
+                  style: ink(
+                    AppTextSizes.label,
+                    weight: FontWeight.w700,
+                  ).copyWith(color: owed ? AppColors.dangerInk : null),
+                ),
+            ],
+          ),
+        ),
+        for (var i = 0; i < rows.length; i++) ...[
+          if (i > 0) const SizedBox(height: 10),
+          _accountItem(group, rows[i]),
+        ],
+      ],
+    );
+  }
+
+  Future<void> _openAccountSheet(
+    _AccountGroup group,
+    AccountSummaryRow row,
+  ) async {
+    final action = await showAccountSheet(
+      context,
+      accountId: row.id,
+      header: _accountHeader(group, row),
+    );
+    if (!mounted) return;
+    if (action == AccountSheetAction.edit) {
+      await _openAccountForm(row);
+    } else if (action == AccountSheetAction.changed) {
+      await _load();
+    }
+  }
+
+  Widget _accountHeader(
+    _AccountGroup group,
+    AccountSummaryRow row, {
+    bool loading = false,
+  }) {
+    final color = _parseColor(row.colorCode) ?? group.color;
+    final icon = row.icon?.trim().isNotEmpty == true ? row.icon! : group.icon;
+    final isCard = row.type == _creditCardType;
+    // Card balances are stored as negative numbers; show the outstanding amount.
+    final balance = isCard
+        ? (-row.currentBalance).clamp(0, double.infinity).toDouble()
+        : row.currentBalance;
+    final subtitle = [
+      if (row.accountNumberLastFour != null)
+        '•••• ${row.accountNumberLastFour}',
+      if (isCard && row.availableCredit != null)
+        '${_currency.format(row.availableCredit)} available',
+    ].join(' · ');
+    return Row(
+      children: [
+        Container(
+          width: 40,
+          height: 40,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: color,
+            borderRadius: AppRadii.control,
+          ),
+          child: Text(
+            icon,
+            style: const TextStyle(fontSize: AppTextSizes.title),
+          ),
+        ),
+        const SizedBox(width: 11),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      row.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: ink(AppTextSizes.body, weight: FontWeight.w700),
+                    ),
+                  ),
+                  if (row.isDefault) ...[
+                    const SizedBox(width: 6),
+                    Text(
+                      '• Default',
+                      style: textStyle(
+                        AppTextSizes.small,
+                        weight: FontWeight.w600,
+                        color: AppColors.successInk,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              if (subtitle.isNotEmpty) ...[
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: muted(AppTextSizes.small),
                 ),
               ],
-            ),
+            ],
           ),
-          const Divider(height: 1, color: AppColors.line),
-          if (rows.isEmpty)
-            Padding(
-              padding: const EdgeInsets.all(25),
-              child: Text(
-                'No ${group.label.toLowerCase()} added',
-                style: muted(12),
-              ),
-            )
-          else
-            ...rows.map((row) => _accountItem(group, row)),
-        ],
-      ),
+        ),
+        const SizedBox(width: 10),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Text(
+              _currency.format(balance),
+              style: ink(AppTextSizes.bodyLarge, weight: FontWeight.w700)
+                  .copyWith(
+                    color: isCard && balance > 0 ? AppColors.dangerInk : null,
+                  ),
+            ),
+            if (loading)
+              const Padding(
+                padding: EdgeInsets.only(top: 4),
+                child: SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              )
+            else
+              _balanceChange(row, isCard),
+          ],
+        ),
+      ],
     );
   }
 
   Widget _accountItem(_AccountGroup group, AccountSummaryRow row) {
-    final color = _parseColor(row.colorCode) ?? group.color;
-    final icon = row.icon?.trim().isNotEmpty == true ? row.icon! : group.icon;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 15, 16, 0),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 38,
-                height: 38,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: color,
-                  borderRadius: AppRadii.control,
-                ),
-                child: Text(icon, style: const TextStyle(fontSize: 17)),
-              ),
-              const SizedBox(width: 11),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+    final isCard = row.type == _creditCardType;
+    final loading = _loadingEditId == row.id;
+    return FinCard(
+      padding: EdgeInsets.zero,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: loading ? null : () => _openAccountSheet(group, row),
+          borderRadius: AppRadii.card,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 14, 14, 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _accountHeader(group, row, loading: loading),
+                const Divider(height: 22, color: AppColors.line),
+                Row(
                   children: [
-                    Wrap(
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 7,
-                      children: [
-                        Text(row.name, style: ink(12, weight: FontWeight.w700)),
-                        if (row.isDefault)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.successSoft,
-                              borderRadius: AppRadii.pill,
-                            ),
-                            child: Text(
-                              'DEFAULT',
-                              style: GoogleFonts.dmSans(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w800,
-                                color: AppColors.successInk,
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      '${group.singular}${row.accountNumberLastFour == null ? '' : ' · •••• ${row.accountNumberLastFour}'} · Updated ${row.updatedAtHumanized.isEmpty ? 'recently' : row.updatedAtHumanized}',
-                      style: muted(12),
-                    ),
-                  ],
-                ),
-              ),
-              TextButton(
-                onPressed: _loadingEditId == row.id
-                    ? null
-                    : () => _openAccountForm(row),
-                child: Text(_loadingEditId == row.id ? 'Loading…' : 'Edit'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          _accountMetrics(row),
-          if (row.type == 'credit_card' && row.availableCredit != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  '${_currency.format(row.availableCredit)} available credit',
-                  style: muted(12),
-                ),
-              ),
-            ),
-          const Divider(height: 16, color: AppColors.line),
-        ],
-      ),
-    );
-  }
-
-  Widget _accountMetrics(AccountSummaryRow row) {
-    final data = [
-      _AccountMetricData(
-        row.type == 'credit_card' ? 'Outstanding' : 'Balance',
-        row.type == 'credit_card'
-            ? (-row.currentBalance).clamp(0, double.infinity)
-            : row.currentBalance,
-        row.type == 'credit_card'
-            ? (-row.previousBalance).clamp(0, double.infinity)
-            : row.previousBalance,
-        row.type == 'credit_card'
-            ? (-row.currentBalance).clamp(0, double.infinity) -
-                  (-row.previousBalance).clamp(0, double.infinity)
-            : row.balanceDifference,
-        row.balanceChangePercent,
-        row.type == 'credit_card'
-            ? row.balanceDirection == 'up'
-                  ? 'down'
-                  : row.balanceDirection == 'down'
-                  ? 'up'
-                  : 'flat'
-            : row.balanceDirection,
-        false,
-      ),
-      _AccountMetricData(
-        'Inflow',
-        row.currentIncome,
-        row.previousIncome,
-        row.incomeDifference,
-        row.incomeChangePercent,
-        row.incomeDirection,
-        false,
-      ),
-      _AccountMetricData(
-        'Outflow',
-        row.currentExpense,
-        row.previousExpense,
-        row.expenseDifference,
-        row.expenseChangePercent,
-        row.expenseDirection,
-        true,
-      ),
-    ];
-    return LayoutBuilder(
-      builder: (context, constraints) => constraints.maxWidth >= 560
-          ? Row(
-              children: data
-                  .map(
-                    (metric) => Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: _smallMetric(metric),
+                    Expanded(
+                      child: _flow(
+                        'In',
+                        row.currentIncome,
+                        AppColors.successInk,
                       ),
                     ),
-                  )
-                  .toList(),
-            )
-          : Column(
-              children: data
-                  .map(
-                    (metric) => Padding(
-                      padding: const EdgeInsets.only(bottom: 7),
-                      child: _smallMetric(metric),
+                    Container(width: 1, height: 16, color: AppColors.line),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: _flow(
+                        'Out',
+                        row.currentExpense,
+                        AppColors.dangerInk,
+                      ),
                     ),
-                  )
-                  .toList(),
-            ),
-    );
-  }
-
-  Widget _smallMetric(_AccountMetricData data) {
-    final positive =
-        data.direction == 'flat' ||
-        (data.expense ? data.direction == 'down' : data.direction == 'up');
-    final tone = data.direction == 'flat'
-        ? AppColors.muted
-        : positive
-        ? AppColors.successInk
-        : AppColors.dangerInk;
-    final arrow = data.direction == 'up'
-        ? '↑'
-        : data.direction == 'down'
-        ? '↓'
-        : '→';
-    return Container(
-      padding: const EdgeInsets.all(11),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFAFAFC),
-        borderRadius: AppRadii.control,
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(data.label, style: muted(12)),
-                const SizedBox(height: 2),
-                Text(
-                  _currency.format(data.current),
-                  style: ink(12, weight: FontWeight.w700),
-                ),
-                Text(
-                  'Previous ${_currency.format(data.previous)}',
-                  style: muted(12),
+                    if (isCard && row.currentBalance < 0)
+                      TextButton(
+                        onPressed: () => Navigator.of(context).pushNamed(
+                          '/transaction-add',
+                          arguments: {
+                            'type': 'transfer',
+                            'accountId': row.linkedBankAccountId,
+                            'destinationType': 'ACCOUNT',
+                            'destinationId': row.id,
+                            'amount': -row.currentBalance,
+                          },
+                        ),
+                        child: const Text('Pay card'),
+                      ),
+                  ],
                 ),
               ],
             ),
           ),
-          Text(
-            '$arrow ${data.difference > 0 ? '+' : ''}${_currency.format(data.difference)}\n${data.percent == null ? 'New' : '${data.percent!.abs().toStringAsFixed(1)}%'}',
-            textAlign: TextAlign.right,
-            style: GoogleFonts.dmSans(
-              fontSize: 12,
-              height: 1.4,
-              fontWeight: FontWeight.w700,
-              color: tone,
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
-}
 
-class _AccountMetricData {
-  final String label;
-  final double current;
-  final double previous;
-  final double difference;
-  final double? percent;
-  final String direction;
-  final bool expense;
-  const _AccountMetricData(
-    this.label,
-    this.current,
-    this.previous,
-    this.difference,
-    this.percent,
-    this.direction,
-    this.expense,
+  /// Change vs the previous period; hidden when there is nothing to compare.
+  Widget _balanceChange(AccountSummaryRow row, bool isCard) {
+    final percent = row.balanceChangePercent;
+    if (percent == null || row.balanceDirection == _flatDirection) {
+      return const SizedBox.shrink();
+    }
+    // A falling card balance means more is owed, so the arrow is flipped.
+    final rising = isCard
+        ? row.balanceDirection == _downDirection
+        : row.balanceDirection == _upDirection;
+    final good = isCard ? !rising : rising;
+    return Padding(
+      padding: const EdgeInsets.only(top: 2),
+      child: Text(
+        '${rising ? '↑' : '↓'} ${percent.abs().toStringAsFixed(1)}% vs prev',
+        style: textStyle(
+          AppTextSizes.small,
+          weight: FontWeight.w600,
+          color: good ? AppColors.successInk : AppColors.dangerInk,
+        ),
+      ),
+    );
+  }
+
+  Widget _flow(String label, double amount, Color tone) => Text.rich(
+    TextSpan(
+      children: [
+        TextSpan(text: '$label  ', style: muted(AppTextSizes.small)),
+        TextSpan(
+          text: _currency.format(amount),
+          style: ink(
+            AppTextSizes.label,
+            weight: FontWeight.w600,
+          ).copyWith(color: amount > 0 ? tone : null),
+        ),
+      ],
+    ),
+    maxLines: 1,
+    overflow: TextOverflow.ellipsis,
   );
 }
 
@@ -962,7 +993,7 @@ String _colorHex(Color color) =>
 class _AccountEditor extends StatefulWidget {
   final AccountSummaryRow? account;
   final AccountDetail? detail;
-  final _AccountPreset? preset;
+  final _AccountGroup? preset;
   final List<AccountSummaryRow> summaryRows;
 
   const _AccountEditor({
@@ -1015,7 +1046,7 @@ class _AccountEditorState extends State<_AccountEditor> {
     );
     _type = detail?.type ?? fallbackGroup.type;
     _nameController = TextEditingController(
-      text: detail?.name ?? preset?.name ?? '',
+      text: detail?.name ?? preset?.singular ?? '',
     );
     _accountNumberLastFourController = TextEditingController(
       text: detail?.accountNumberLastFour ?? '',
@@ -1156,23 +1187,26 @@ class _AccountEditorState extends State<_AccountEditor> {
                           (_editing ? 'Custom account' : 'New account')
                               .toUpperCase(),
                           style: GoogleFonts.dmSans(
-                            fontSize: 12,
+                            fontSize: AppTextSizes.small,
                             letterSpacing: 1.1,
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w700,
                             color: AppColors.primary,
                           ),
                         ),
                         const SizedBox(height: 4),
                         Text(
                           _editing ? 'Edit Account' : 'Add Account',
-                          style: ink(21, weight: FontWeight.w800),
+                          style: ink(
+                            AppTextSizes.titleLarge,
+                            weight: FontWeight.w700,
+                          ),
                         ),
                         const SizedBox(height: 2),
                         Text(
                           _editing
                               ? 'Update your account details and balance.'
                               : 'Enter the opening balance you have today.',
-                          style: muted(12),
+                          style: muted(AppTextSizes.small),
                         ),
                       ],
                     ),
@@ -1246,13 +1280,13 @@ class _AccountEditorState extends State<_AccountEditor> {
                   ],
                   decoration: InputDecoration(
                     labelText:
-                        'Last 4 digits of ${_type == 'credit_card' ? 'card' : 'account'} number',
+                        'Last 4 digits of ${_type == 'credit_card' ? 'card' : 'account'} number (optional)',
                     hintText: 'e.g. 1234',
-                    helperText: 'Required to match financial SMS messages. Only these four digits are stored.',
+                    helperText: 'Helps you tell similar accounts apart.',
                   ),
                   validator: (value) {
                     final digits = value?.trim() ?? '';
-                    return digits.length != 4
+                    return digits.isNotEmpty && digits.length != 4
                         ? 'Enter exactly the last 4 digits'
                         : null;
                   },
@@ -1414,7 +1448,10 @@ class _AccountEditorState extends State<_AccountEditor> {
                 ),
               ],
               const SizedBox(height: 18),
-              Text('Color', style: ink(12, weight: FontWeight.w700)),
+              Text(
+                'Color',
+                style: ink(AppTextSizes.small, weight: FontWeight.w600),
+              ),
               const SizedBox(height: 9),
               Wrap(
                 spacing: 10,
@@ -1452,7 +1489,10 @@ class _AccountEditorState extends State<_AccountEditor> {
                     .toList(),
               ),
               const SizedBox(height: 18),
-              Text('Icon', style: ink(12, weight: FontWeight.w700)),
+              Text(
+                'Icon',
+                style: ink(AppTextSizes.small, weight: FontWeight.w600),
+              ),
               const SizedBox(height: 9),
               Wrap(
                 spacing: 8,
@@ -1481,7 +1521,9 @@ class _AccountEditorState extends State<_AccountEditor> {
                           ),
                           child: Text(
                             icon,
-                            style: const TextStyle(fontSize: 19),
+                            style: const TextStyle(
+                              fontSize: AppTextSizes.titleLarge,
+                            ),
                           ),
                         ),
                       ),
@@ -1496,18 +1538,18 @@ class _AccountEditorState extends State<_AccountEditor> {
                 ),
                 value: _isDefault,
                 activeThumbColor: AppColors.primary,
-                tileColor: const Color(0xFFFAFAFF),
+                tileColor: AppColors.surfaceSubtle,
                 shape: RoundedRectangleBorder(
                   borderRadius: AppRadii.card,
                   side: const BorderSide(color: AppColors.line),
                 ),
                 title: Text(
                   'Make this my default account',
-                  style: ink(12, weight: FontWeight.w700),
+                  style: ink(AppTextSizes.small, weight: FontWeight.w600),
                 ),
                 subtitle: Text(
                   'It will be preselected when you add a transaction.',
-                  style: muted(12),
+                  style: muted(AppTextSizes.small),
                 ),
                 onChanged: _saving
                     ? null

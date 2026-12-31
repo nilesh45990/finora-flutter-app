@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 
+import '../utils/haptics.dart';
 import '../constants/goals.dart';
 import '../services/dashboard_api.dart' show formatCurrency;
 import '../services/goals_api.dart';
@@ -44,12 +44,6 @@ class _GoalEditorState extends State<GoalEditor> {
   String? _error;
 
   bool get _editing => widget.goal != null;
-  TextStyle _style(double size, {FontWeight? weight, Color? color}) =>
-      GoogleFonts.dmSans(
-        fontSize: size,
-        fontWeight: weight,
-        color: color ?? AppColors.ink,
-      );
 
   @override
   void initState() {
@@ -123,6 +117,7 @@ class _GoalEditorState extends State<GoalEditor> {
       } else {
         await createGoal(values);
       }
+      AppHaptics.success();
       if (mounted) Navigator.of(context).pop(true);
     } catch (error) {
       if (mounted) {
@@ -154,7 +149,7 @@ class _GoalEditorState extends State<GoalEditor> {
           ),
           title: Text(
             _editing ? 'Edit goal' : 'New goal',
-            style: _style(18, weight: FontWeight.w700),
+            style: ink(AppTextSizes.title, weight: FontWeight.w600),
           ),
         ),
         body: SafeArea(
@@ -326,9 +321,9 @@ class _GoalEditorState extends State<GoalEditor> {
                                 : _editing
                                 ? 'Save changes'
                                 : 'Create goal',
-                            style: _style(
-                              14,
-                              weight: FontWeight.w800,
+                            style: ink(
+                              AppTextSizes.body,
+                              weight: FontWeight.w700,
                               color: Colors.white,
                             ),
                           ),
@@ -372,7 +367,10 @@ class _GoalEditorState extends State<GoalEditor> {
               color: Colors.white.withValues(alpha: .18),
               borderRadius: AppRadii.card,
             ),
-            child: Text(_icon, style: const TextStyle(fontSize: 27)),
+            child: Text(
+              _icon,
+              style: const TextStyle(fontSize: AppTextSizes.display),
+            ),
           ),
           const SizedBox(width: 14),
           Expanded(
@@ -381,9 +379,9 @@ class _GoalEditorState extends State<GoalEditor> {
               children: [
                 Text(
                   'GOAL PREVIEW',
-                  style: _style(
-                    10,
-                    weight: FontWeight.w800,
+                  style: ink(
+                    AppTextSizes.caption,
+                    weight: FontWeight.w700,
                     color: Colors.white.withValues(alpha: .72),
                   ).copyWith(letterSpacing: 1.1),
                 ),
@@ -394,17 +392,17 @@ class _GoalEditorState extends State<GoalEditor> {
                       : _name.text.trim(),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: _style(
-                    17,
-                    weight: FontWeight.w800,
+                  style: ink(
+                    AppTextSizes.title,
+                    weight: FontWeight.w700,
                     color: Colors.white,
                   ),
                 ),
                 const SizedBox(height: 3),
                 Text(
                   formatCurrency(amount),
-                  style: _style(
-                    13,
+                  style: ink(
+                    AppTextSizes.label,
                     weight: FontWeight.w600,
                     color: Colors.white,
                   ),
@@ -429,7 +427,7 @@ class _GoalEditorState extends State<GoalEditor> {
       border: Border.all(color: AppColors.cardBorder),
       boxShadow: const [
         BoxShadow(
-          color: Color(0x0D211D35),
+          color: AppColors.shadowSubtle,
           blurRadius: 20,
           offset: Offset(0, 7),
         ),
@@ -438,9 +436,12 @@ class _GoalEditorState extends State<GoalEditor> {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(title, style: _style(16, weight: FontWeight.w800)),
+        Text(
+          title,
+          style: ink(AppTextSizes.bodyLarge, weight: FontWeight.w700),
+        ),
         const SizedBox(height: 4),
-        Text(subtitle, style: _style(12, color: AppColors.muted)),
+        Text(subtitle, style: ink(AppTextSizes.small, color: AppColors.muted)),
         const SizedBox(height: 20),
         ...children,
       ],
@@ -449,7 +450,7 @@ class _GoalEditorState extends State<GoalEditor> {
 
   Widget _label(String text) => Padding(
     padding: const EdgeInsets.only(bottom: 8),
-    child: Text(text, style: _style(12, weight: FontWeight.w700)),
+    child: Text(text, style: ink(AppTextSizes.small, weight: FontWeight.w600)),
   );
 
   InputDecoration _input(String hint, {String? prefix}) => InputDecoration(
@@ -489,7 +490,10 @@ class _GoalEditorState extends State<GoalEditor> {
             Icon(icon, size: 20, color: AppColors.primary),
             const SizedBox(width: 11),
             Expanded(
-              child: Text(value, style: _style(13, weight: FontWeight.w600)),
+              child: Text(
+                value,
+                style: ink(AppTextSizes.label, weight: FontWeight.w600),
+              ),
             ),
             trailing ??
                 const Icon(Icons.chevron_right_rounded, color: AppColors.muted),
@@ -519,7 +523,10 @@ class _GoalEditorState extends State<GoalEditor> {
             width: selected ? 2 : 1,
           ),
         ),
-        child: Text(icon, style: const TextStyle(fontSize: 21)),
+        child: Text(
+          icon,
+          style: const TextStyle(fontSize: AppTextSizes.titleLarge),
+        ),
       ),
     );
   }
@@ -563,9 +570,9 @@ class _GoalEditorState extends State<GoalEditor> {
         ChoiceChip(
           label: Text(
             value[0] + value.substring(1).toLowerCase(),
-            style: _style(
-              11,
-              weight: FontWeight.w700,
+            style: ink(
+              AppTextSizes.caption,
+              weight: FontWeight.w600,
               color: selected == value ? AppColors.primary : AppColors.bodyText,
             ),
           ),
@@ -593,7 +600,10 @@ class _GoalEditorState extends State<GoalEditor> {
         const Icon(Icons.error_outline_rounded, color: AppColors.errorText),
         const SizedBox(width: 10),
         Expanded(
-          child: Text(message, style: _style(12, color: AppColors.errorText)),
+          child: Text(
+            message,
+            style: ink(AppTextSizes.small, color: AppColors.errorText),
+          ),
         ),
       ],
     ),

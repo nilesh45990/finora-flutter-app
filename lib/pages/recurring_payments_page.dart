@@ -1,13 +1,16 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 
+import '../utils/haptics.dart';
 import '../services/dashboard_api.dart';
 import '../theme/app_colors.dart';
 import '../widgets/app_shell.dart';
 import '../widgets/dashboard_widgets.dart';
+import '../widgets/search_filter_bar.dart';
 
 enum _RecurringPaymentsStatus { loading, ready, empty, error }
+
+const int _recurringPaymentsPageSize = 20;
 
 class RecurringPaymentsPage extends StatefulWidget {
   const RecurringPaymentsPage({super.key});
@@ -17,15 +20,16 @@ class RecurringPaymentsPage extends StatefulWidget {
 }
 
 class _RecurringPaymentsPageState extends State<RecurringPaymentsPage> {
+  /// Fixed height for the pinned filter chip row (chip plus bottom gap).
+  static const double _filterHeaderHeight = 60;
+
   _RecurringPaymentsStatus _status = _RecurringPaymentsStatus.loading;
-  List<RecurringPaymentItem> _payments = const [];
+  List<RecurringScheduleItem> _payments = const [];
   String? _error;
   int _generation = 0;
   String _filter = 'ALL';
-
-  List<RecurringPaymentItem> get _visiblePayments => _filter == 'ALL'
-      ? _payments
-      : _payments.where((payment) => payment.paymentKind == _filter).toList();
+  bool _hasMore = false;
+  bool _loadingMore = false;
 
   @override
   void initState() {
@@ -40,11 +44,15 @@ class _RecurringPaymentsPageState extends State<RecurringPaymentsPage> {
       _error = null;
     });
     try {
-      final payments = await fetchUpcomingPayments(limit: 20);
+      final page = await fetchRecurringSchedules(
+        limit: _recurringPaymentsPageSize,
+        kind: _filter == 'ALL' ? null : _filter.toLowerCase(),
+      );
       if (!mounted || generation != _generation) return;
       setState(() {
-        _payments = payments;
-        _status = payments.isEmpty
+        _payments = page.items;
+        _hasMore = page.items.length < page.total;
+        _status = page.items.isEmpty
             ? _RecurringPaymentsStatus.empty
             : _RecurringPaymentsStatus.ready;
       });
@@ -52,8 +60,37 @@ class _RecurringPaymentsPageState extends State<RecurringPaymentsPage> {
       if (!mounted || generation != _generation) return;
       setState(() {
         _error = '$error';
+        _hasMore = false;
         _status = _RecurringPaymentsStatus.error;
       });
+    }
+  }
+
+  Future<void> _loadMore() async {
+    if (_loadingMore || !_hasMore) return;
+    setState(() {
+      _loadingMore = true;
+      _error = null;
+    });
+    try {
+      final page = await fetchRecurringSchedules(
+        limit: _recurringPaymentsPageSize,
+        offset: _payments.length,
+        kind: _filter == 'ALL' ? null : _filter.toLowerCase(),
+      );
+      if (!mounted) return;
+      setState(() {
+        _payments = [..._payments, ...page.items];
+        _hasMore = _payments.length < page.total;
+      });
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not load more payments: $error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _loadingMore = false);
     }
   }
 
@@ -65,40 +102,191 @@ class _RecurringPaymentsPageState extends State<RecurringPaymentsPage> {
     if (saved == true && mounted) await _load();
   }
 
-  Future<void> _recordPayment(RecurringPaymentItem payment) async {
+  Future<void> _addRecurringIncome() async {
+    final saved = await Navigator.of(context).pushNamed(
+      '/transaction-add',
+      arguments: const {'type': 'income', 'recurring': true},
+    );
+    if (saved == true && mounted) await _load();
+  }
+
+  Future<void> _recordPayment(RecurringScheduleItem payment) async {
     final saved = await Navigator.of(context).pushNamed(
       '/transaction-add',
       arguments: {
-        'type': 'expense',
+        'type': payment.type == 'income' ? 'income' : 'expense',
         'amount': payment.amount,
         'accountId': payment.sourceAccountId,
         'categoryId': payment.categoryId,
         'paymentMethodId': payment.paymentMethodId,
-        'destinationType': payment.paymentKind == 'LOAN_EMI'
+        'destinationType': payment.isDebtCommitment
             ? 'LIABILITY'
             : payment.destinationType,
         'destinationId': payment.destinationId,
         'description': payment.description,
         'note': payment.note,
-        'date': '${payment.dueDate}T09:00:00',
+        'date': '${payment.nextRunDate}T09:00:00',
         'recurringTemplateId': int.tryParse(payment.id),
-        'recurringDueDate': payment.dueDate,
+        'recurringDueDate': payment.nextRunDate,
       },
     );
     if (saved == true && mounted) await _load();
   }
 
-  TextStyle _style(
-    double size, {
-    FontWeight weight = FontWeight.w400,
-    Color color = AppColors.ink,
-  }) => GoogleFonts.dmSans(fontSize: size, fontWeight: weight, color: color);
+  Future<void> _runScheduleAction(
+    RecurringScheduleItem schedule,
+    String action,
+  ) async {
+    if (action == 'delete') {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Delete recurring schedule?'),
+          content: const Text(
+            'Future occurrences will stop. Existing transactions will be kept.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Keep'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Delete'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true) return;
+    }
+    try {
+      if (action == 'delete') {
+        await deleteRecurringSchedule(schedule.id);
+        AppHaptics.destructive();
+      } else {
+        await runRecurringScheduleAction(schedule.id, action);
+      }
+      if (mounted) await _load();
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not $action schedule: $error')),
+      );
+    }
+  }
+
+  Future<void> _editSchedule(RecurringScheduleItem schedule) async {
+    final amount = TextEditingController(text: '${schedule.amount}');
+    final interval = TextEditingController(text: '${schedule.intervalCount}');
+    var frequencyId = schedule.recurringFrequencyId;
+    var createMode = schedule.createMode;
+    final saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setSheetState) => Padding(
+          padding: EdgeInsets.fromLTRB(
+            20,
+            20,
+            20,
+            MediaQuery.viewInsetsOf(context).bottom + 24,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Edit recurring schedule',
+                style: ink(AppTextSizes.title, weight: FontWeight.w700),
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: amount,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: const InputDecoration(labelText: 'Amount'),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: interval,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(labelText: 'Every'),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: DropdownButtonFormField<int>(
+                      initialValue: frequencyId,
+                      decoration: const InputDecoration(labelText: 'Frequency'),
+                      items: const [
+                        DropdownMenuItem(value: 1, child: Text('Day')),
+                        DropdownMenuItem(value: 2, child: Text('Week')),
+                        DropdownMenuItem(value: 3, child: Text('Month')),
+                        DropdownMenuItem(value: 4, child: Text('Year')),
+                      ],
+                      onChanged: (value) => setSheetState(
+                        () => frequencyId = value ?? frequencyId,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                initialValue: createMode,
+                decoration: const InputDecoration(labelText: 'Entry mode'),
+                items: const [
+                  DropdownMenuItem(
+                    value: 'AUTO_CREATE',
+                    child: Text('Auto create'),
+                  ),
+                  DropdownMenuItem(value: 'REMINDER', child: Text('Reminder')),
+                ],
+                onChanged: (value) =>
+                    setSheetState(() => createMode = value ?? createMode),
+              ),
+              const SizedBox(height: 20),
+              FilledButton(
+                onPressed: () async {
+                  try {
+                    await updateRecurringSchedule(schedule.id, {
+                      'amount': double.parse(amount.text),
+                      'intervalCount': int.parse(interval.text),
+                      'recurringFrequencyId': frequencyId,
+                      'createMode': createMode,
+                      'reminderEnabled': createMode == 'REMINDER',
+                    });
+                    if (context.mounted) Navigator.pop(context, true);
+                  } catch (error) {
+                    if (!context.mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text('Could not save schedule: $error'),
+                      ),
+                    );
+                  }
+                },
+                child: const Text('Save schedule'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    amount.dispose();
+    interval.dispose();
+    if (saved == true && mounted) await _load();
+  }
 
   @override
   Widget build(BuildContext context) {
     return AppShell(
-      title: 'Recurring Payments',
-      sub: 'Track upcoming payments, automatic entries, and reminders',
+      title: 'Recurring Schedules',
+      sub: 'Manage recurring income, payments, and reminders',
       selectedId: 'recurring-payments',
       body: Stack(
         children: [
@@ -153,13 +341,30 @@ class _RecurringPaymentsPageState extends State<RecurringPaymentsPage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Your payment schedule',
-                style: _style(15, weight: FontWeight.w800),
+                'Your recurring schedule',
+                style: ink(AppTextSizes.bodyLarge, weight: FontWeight.w700),
               ),
               const SizedBox(height: 4),
               Text(
-                'Payments can be added automatically or shown as reminders when they are due.',
-                style: _style(12, color: AppColors.muted),
+                'Income and payments can be added automatically or shown as reminders when they are due.',
+                style: ink(AppTextSizes.small, color: AppColors.muted),
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: _addRecurringIncome,
+                    icon: const Icon(Icons.add_rounded, size: 18),
+                    label: const Text('Recurring income'),
+                  ),
+                  FilledButton.icon(
+                    onPressed: _addRecurringPayment,
+                    icon: const Icon(Icons.add_rounded, size: 18),
+                    label: const Text('Recurring payment'),
+                  ),
+                ],
               ),
             ],
           ),
@@ -186,7 +391,7 @@ class _RecurringPaymentsPageState extends State<RecurringPaymentsPage> {
             child: Center(
               child: DashboardEmpty(
                 icon: Icons.error_outline_rounded,
-                title: 'Could not load recurring payments',
+                title: 'Could not load recurring schedules',
                 description: _error ?? 'Please try again.',
                 actionLabel: 'Try again',
                 onAction: _load,
@@ -196,13 +401,14 @@ class _RecurringPaymentsPageState extends State<RecurringPaymentsPage> {
         ];
       case _RecurringPaymentsStatus.empty:
         return [
+          _pinnedFilterBar(),
           SliverFillRemaining(
             hasScrollBody: false,
             child: Center(
               child: DashboardEmpty(
                 icon: Icons.event_repeat_outlined,
-                title: 'No upcoming recurring payments',
-                description: 'Add a recurring payment or schedule a loan EMI to keep its next due date in view.',
+                title: 'No recurring schedules',
+                description: 'Add recurring income or a recurring payment to make upcoming cash flow dependable.',
                 actionLabel: 'Add recurring payment',
                 onAction: _addRecurringPayment,
               ),
@@ -210,16 +416,15 @@ class _RecurringPaymentsPageState extends State<RecurringPaymentsPage> {
           ),
         ];
       case _RecurringPaymentsStatus.ready:
-        final visiblePayments = _visiblePayments;
+        final visiblePayments = _payments;
         return [
-          SliverToBoxAdapter(child: _filterBar()),
-          const SliverToBoxAdapter(child: SizedBox(height: 12)),
+          _pinnedFilterBar(),
           if (visiblePayments.isEmpty)
             SliverToBoxAdapter(
               child: FinCard(
                 child: Text(
                   'No upcoming payments match this filter.',
-                  style: _style(13, color: AppColors.muted),
+                  style: ink(AppTextSizes.label, color: AppColors.muted),
                 ),
               ),
             )
@@ -230,48 +435,75 @@ class _RecurringPaymentsPageState extends State<RecurringPaymentsPage> {
               itemBuilder: (context, index) =>
                   _paymentCard(visiblePayments[index]),
             ),
+          if (_hasMore)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.only(top: 14),
+                child: OutlinedButton(
+                  onPressed: _loadingMore ? null : _loadMore,
+                  child: Text(_loadingMore ? 'Loading…' : 'Load more payments'),
+                ),
+              ),
+            ),
         ];
     }
   }
 
-  Widget _filterBar() => Wrap(
-    spacing: 8,
-    runSpacing: 8,
+  Widget _pinnedFilterBar() => SliverPersistentHeader(
+    pinned: true,
+    delegate: PinnedFilterHeaderDelegate(
+      height: _filterHeaderHeight,
+      padding: const EdgeInsets.only(bottom: 12),
+      child: _filterBar(),
+    ),
+  );
+
+  Widget _filterBar() => ListView(
+    scrollDirection: Axis.horizontal,
     children:
         const [
           ('ALL', 'All'),
-          ('LOAN_EMI', 'Loan EMIs'),
-          ('RECURRING_PAYMENT', 'Bills & subscriptions'),
+          ('INCOME', 'Income'),
+          ('EXPENSE', 'Bills & subscriptions'),
+          ('DEBT', 'Debt commitments'),
         ].map((option) {
           final selected = _filter == option.$1;
-          return ChoiceChip(
+          final chip = ChoiceChip(
             label: Text(option.$2),
             selected: selected,
-            labelStyle: _style(
-              12,
-              weight: FontWeight.w700,
+            labelStyle: ink(
+              AppTextSizes.small,
+              weight: FontWeight.w600,
               color: selected ? Colors.white : AppColors.ink,
             ),
-            onSelected: (_) => setState(() => _filter = option.$1),
+            onSelected: (_) {
+              setState(() => _filter = option.$1);
+              _load();
+            },
+          );
+          return Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: Center(child: chip),
           );
         }).toList(),
   );
 
-  Widget _paymentCard(RecurringPaymentItem payment) {
-    final urgent = payment.daysUntilDue <= 7;
+  Widget _paymentCard(RecurringScheduleItem payment) {
+    final dueDate = DateTime.tryParse(payment.nextRunDate);
+    final daysUntilDue = dueDate == null
+        ? 0
+        : DateUtils.dateOnly(dueDate)
+              .difference(DateUtils.dateOnly(DateTime.now()))
+              .inDays;
+    final urgent = daysUntilDue <= 7;
     final mode = payment.createMode.toUpperCase() == 'REMINDER'
         ? 'Reminder'
         : 'Auto create';
-    final kind = payment.paymentKind == 'LOAN_EMI'
-        ? 'Loan EMI'
+    final kind = payment.isDebtCommitment
+        ? 'Debt commitment'
+        : payment.type == 'income'
+        ? 'Recurring income'
         : 'Bill / subscription';
-    final loanDetails = [
-      payment.lenderName,
-      if (payment.remainingInstallments != null)
-        '${payment.remainingInstallments} instalment${payment.remainingInstallments == 1 ? '' : 's'} remaining',
-      if (payment.outstandingBalance != null)
-        '${formatCurrency(payment.outstandingBalance!)} outstanding',
-    ].whereType<String>().where((value) => value.isNotEmpty).join(' · ');
     return FinCard(
       padding: const EdgeInsets.all(16),
       child: Column(
@@ -289,8 +521,10 @@ class _RecurringPaymentsPageState extends State<RecurringPaymentsPage> {
                   borderRadius: AppRadii.card,
                 ),
                 child: Icon(
-                  payment.paymentKind == 'LOAN_EMI'
+                  payment.isDebtCommitment
                       ? Icons.account_balance_outlined
+                      : payment.type == 'income'
+                      ? Icons.trending_up_rounded
                       : categoryIcon(payment.categoryIcon),
                   size: 21,
                   color: AppColors.primary,
@@ -306,33 +540,37 @@ class _RecurringPaymentsPageState extends State<RecurringPaymentsPage> {
                       children: [
                         Expanded(
                           child: Text(
-                            payment.name,
+                            payment.note ??
+                                payment.description ??
+                                payment.categoryName,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
-                            style: _style(14, weight: FontWeight.w800),
+                            style: ink(
+                              AppTextSizes.body,
+                              weight: FontWeight.w700,
+                            ),
                           ),
                         ),
                         const SizedBox(width: 10),
                         Text(
                           formatCurrency(payment.amount),
-                          style: _style(14, weight: FontWeight.w800),
+                          style: ink(
+                            AppTextSizes.body,
+                            weight: FontWeight.w700,
+                          ),
                         ),
                       ],
                     ),
                     const SizedBox(height: 5),
                     Text(
                       '$kind · $mode',
-                      style: _style(12, color: AppColors.muted),
+                      style: ink(AppTextSizes.small, color: AppColors.muted),
                     ),
-                    if (loanDetails.isNotEmpty) ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        loanDetails,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: _style(11.5, color: AppColors.muted),
-                      ),
-                    ],
+                    const SizedBox(height: 4),
+                    Text(
+                      payment.sourceAccountName,
+                      style: ink(AppTextSizes.caption, color: AppColors.muted),
+                    ),
                     const SizedBox(height: 10),
                     Wrap(
                       spacing: 8,
@@ -340,12 +578,17 @@ class _RecurringPaymentsPageState extends State<RecurringPaymentsPage> {
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         _statusChip(
-                          formatBillDueLabel(payment.daysUntilDue),
+                          payment.status == 'PAUSED'
+                              ? 'Paused'
+                              : formatBillDueLabel(daysUntilDue),
                           urgent: urgent,
                         ),
                         Text(
-                          _formatDate(payment.dueDate),
-                          style: _style(12, color: AppColors.bodyText),
+                          _formatDate(payment.nextRunDate),
+                          style: ink(
+                            AppTextSizes.small,
+                            color: AppColors.bodyText,
+                          ),
                         ),
                       ],
                     ),
@@ -354,12 +597,51 @@ class _RecurringPaymentsPageState extends State<RecurringPaymentsPage> {
               ),
             ],
           ),
-          if (payment.createMode.toUpperCase() == 'REMINDER') ...[
+          if (payment.createMode.toUpperCase() == 'REMINDER' &&
+              payment.status == 'ACTIVE') ...[
             const SizedBox(height: 14),
             OutlinedButton.icon(
               onPressed: () => _recordPayment(payment),
               icon: const Icon(Icons.check_circle_outline_rounded, size: 18),
-              label: const Text('Record payment'),
+              label: Text(
+                payment.type == 'income' ? 'Record income' : 'Record payment',
+              ),
+            ),
+          ],
+          if (payment.status == 'ACTIVE' || payment.status == 'PAUSED') ...[
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                if (!payment.isDebtCommitment)
+                  TextButton(
+                    onPressed: () => _editSchedule(payment),
+                    child: const Text('Edit'),
+                  ),
+                TextButton(
+                  onPressed: () => _runScheduleAction(
+                    payment,
+                    payment.status == 'PAUSED' ? 'resume' : 'pause',
+                  ),
+                  child: Text(payment.status == 'PAUSED' ? 'Resume' : 'Pause'),
+                ),
+                TextButton(
+                  onPressed: () => _runScheduleAction(payment, 'skip'),
+                  child: const Text('Skip next'),
+                ),
+                if (!payment.isDebtCommitment)
+                  TextButton(
+                    onPressed: () => _runScheduleAction(payment, 'delete'),
+                    child: Text(
+                      'Delete',
+                      style: ink(
+                        AppTextSizes.label,
+                        color: AppColors.dangerInk,
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ],
         ],
@@ -370,15 +652,15 @@ class _RecurringPaymentsPageState extends State<RecurringPaymentsPage> {
   Widget _statusChip(String label, {required bool urgent}) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
     decoration: BoxDecoration(
-      color: urgent ? AppColors.dangerSoft : AppColors.primarySoft,
+      color: urgent ? AppColors.dangerSoft : AppColors.shellBackground,
       borderRadius: AppRadii.pill,
     ),
     child: Text(
       label,
-      style: _style(
-        10.5,
-        weight: FontWeight.w700,
-        color: urgent ? AppColors.dangerInk : AppColors.primaryStrong,
+      style: ink(
+        AppTextSizes.caption,
+        weight: FontWeight.w600,
+        color: urgent ? AppColors.dangerInk : AppColors.muted,
       ),
     ),
   );

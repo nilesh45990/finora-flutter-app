@@ -11,11 +11,11 @@ import '../theme/app_colors.dart';
 Color toneColor(String tone) {
   switch (tone) {
     case 'green':
-      return AppColors.success;
+      return AppColors.successInk;
     case 'red':
-      return AppColors.danger;
+      return AppColors.dangerInk;
     case 'orange':
-      return AppColors.warning;
+      return AppColors.warningInk;
     case 'blue':
     default:
       return AppColors.info;
@@ -35,20 +35,6 @@ Color toneSoft(String tone) {
       return AppColors.infoSoft;
   }
 }
-
-TextStyle ink(double size, {FontWeight weight = FontWeight.w400}) =>
-    GoogleFonts.dmSans(
-      fontSize: size,
-      fontWeight: weight,
-      color: AppColors.ink,
-    );
-
-TextStyle muted(double size, {FontWeight weight = FontWeight.w400}) =>
-    GoogleFonts.dmSans(
-      fontSize: size,
-      fontWeight: weight,
-      color: AppColors.muted,
-    );
 
 IconData categoryIcon(String? name) {
   final key = name?.trim().toLowerCase().replaceAll('_', '-');
@@ -171,7 +157,7 @@ class FinCard extends StatelessWidget {
         boxShadow: showShadow
             ? const [
                 BoxShadow(
-                  color: Color(0x14102A43),
+                  color: AppColors.shadowMedium,
                   blurRadius: 16,
                   offset: Offset(0, 5),
                 ),
@@ -210,15 +196,15 @@ class CardTitleRow extends StatelessWidget {
               children: [
                 Text(
                   title,
-                  style: GoogleFonts.dmSans(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
+                  style: textStyle(
+                    AppTextSizes.bodyLarge,
+                    weight: FontWeight.w600,
                     color: AppColors.ink,
                   ),
                 ),
                 if (subtitle != null) ...[
                   const SizedBox(height: 4),
-                  Text(subtitle!, style: muted(12)),
+                  Text(subtitle!, style: muted(AppTextSizes.small)),
                 ],
               ],
             ),
@@ -233,9 +219,9 @@ class CardTitleRow extends StatelessWidget {
               ),
               child: Text(
                 linkLabel!,
-                style: GoogleFonts.dmSans(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
+                style: textStyle(
+                  AppTextSizes.small,
+                  weight: FontWeight.w600,
                   color: AppColors.primary,
                 ),
               ),
@@ -279,13 +265,13 @@ class DashboardEmpty extends StatelessWidget {
         borderRadius: AppRadii.card,
         border: Border.all(color: AppColors.primary.withValues(alpha: 0.1)),
         gradient: const LinearGradient(
-          colors: [Color(0xFFF4F1FF), Color(0xFFEBE7FF)],
+          colors: [AppColors.surfaceGradientStart, AppColors.primarySoft],
         ),
         boxShadow: compact
             ? null
             : [
                 const BoxShadow(
-                  color: Color(0x1A6C5CE7),
+                  color: AppColors.primaryTint,
                   blurRadius: 22,
                   offset: Offset(0, 8),
                 ),
@@ -302,9 +288,9 @@ class DashboardEmpty extends StatelessWidget {
       children: [
         Text(
           title,
-          style: GoogleFonts.dmSans(
-            fontSize: 13,
-            fontWeight: FontWeight.w700,
+          style: textStyle(
+            AppTextSizes.label,
+            weight: FontWeight.w600,
             color: AppColors.ink,
           ),
         ),
@@ -313,7 +299,7 @@ class DashboardEmpty extends StatelessWidget {
           description,
           textAlign: compact ? TextAlign.left : TextAlign.center,
           style: GoogleFonts.dmSans(
-            fontSize: 12,
+            fontSize: AppTextSizes.small,
             height: 1.4,
             color: AppColors.muted,
           ),
@@ -387,7 +373,7 @@ class ProgressTrack extends StatelessWidget {
       borderRadius: AppRadii.pill,
       child: Container(
         height: height,
-        color: const Color(0xFFF0F1F5),
+        color: AppColors.trackBackground,
         alignment: Alignment.centerLeft,
         child: FractionallySizedBox(
           widthFactor: fraction.clamp(0, 1).toDouble(),
@@ -545,8 +531,9 @@ class _SparklinePainter extends CustomPainter {
 
 class ExpenseChart extends StatefulWidget {
   final List<ExpenseOverviewPoint> points;
+  final bool monthly;
 
-  const ExpenseChart({super.key, required this.points});
+  const ExpenseChart({super.key, required this.points, this.monthly = false});
 
   @override
   State<ExpenseChart> createState() => _ExpenseChartState();
@@ -612,7 +599,11 @@ class _ExpenseChartState extends State<ExpenseChart> {
                   if (_activeIdx != null) setState(() => _activeIdx = null);
                 },
                 child: CustomPaint(
-                  painter: _ExpenseChartPainter(widget.points, _activeIdx),
+                  painter: _ExpenseChartPainter(
+                    widget.points,
+                    _activeIdx,
+                    monthly: widget.monthly,
+                  ),
                 ),
               ),
             ),
@@ -694,18 +685,14 @@ void _paintLabel(
   String text,
   Offset at, {
   double size = 10,
-  Color color = const Color(0xFFA0A4B8),
+  Color color = AppColors.muted,
   TextAlign align = TextAlign.left,
   FontWeight weight = FontWeight.w400,
 }) {
   final tp = TextPainter(
     text: TextSpan(
       text: text,
-      style: GoogleFonts.dmSans(
-        fontSize: size,
-        color: color,
-        fontWeight: weight,
-      ),
+      style: textStyle(size, weight: weight, color: color),
     ),
     textDirection: TextDirection.ltr,
     textAlign: align,
@@ -721,8 +708,9 @@ void _paintLabel(
 class _ExpenseChartPainter extends CustomPainter {
   final List<ExpenseOverviewPoint> points;
   final int? activeIdx;
+  final bool monthly;
 
-  _ExpenseChartPainter(this.points, this.activeIdx);
+  _ExpenseChartPainter(this.points, this.activeIdx, {required this.monthly});
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -750,7 +738,7 @@ class _ExpenseChartPainter extends CustomPainter {
 
     // Y ticks + dashed gridlines.
     final gridPaint = Paint()
-      ..color = const Color(0xFFF1F2F8)
+      ..color = AppColors.trackBackground
       ..strokeWidth = 1;
     for (var i = 0; i <= 4; i++) {
       final v = maxY * (4 - i) / 4;
@@ -880,7 +868,7 @@ class _ExpenseChartPainter extends CustomPainter {
       );
       _paintLabel(
         canvas,
-        formatShortDate(active.date),
+        formatChartPointDate(active.date, monthly: monthly),
         Offset(bx + 10, by + 8),
       );
       canvas.drawCircle(
@@ -915,7 +903,7 @@ class _ExpenseChartPainter extends CustomPainter {
           : ((i * (points.length - 1)) / (ticks - 1)).round();
       _paintLabel(
         canvas,
-        formatShortDate(points[idx].date),
+        formatChartPointDate(points[idx].date, monthly: monthly),
         Offset(xForIdx(idx), height - 20),
         align: TextAlign.center,
       );
@@ -924,7 +912,9 @@ class _ExpenseChartPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _ExpenseChartPainter old) =>
-      old.points != points || old.activeIdx != activeIdx;
+      old.points != points ||
+      old.activeIdx != activeIdx ||
+      old.monthly != monthly;
 }
 
 // ---------------------------------------------------------------------------
@@ -957,13 +947,13 @@ class CategoryDonut extends StatelessWidget {
             children: [
               Text(
                 formatCurrency(total),
-                style: GoogleFonts.dmSans(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w800,
+                style: textStyle(
+                  AppTextSizes.bodyLarge,
+                  weight: FontWeight.w700,
                   color: AppColors.ink,
                 ),
               ),
-              Text('total', style: muted(12)),
+              Text('total', style: muted(AppTextSizes.small)),
             ],
           ),
         ],
@@ -1057,9 +1047,9 @@ class HealthRing extends StatelessWidget {
               fit: BoxFit.scaleDown,
               child: Text(
                 score == null ? '—' : '${score!.round()}',
-                style: GoogleFonts.dmSans(
-                  fontSize: size * .3,
-                  fontWeight: FontWeight.w800,
+                style: textStyle(
+                  size * .3,
+                  weight: FontWeight.w700,
                   color: AppColors.ink,
                 ),
               ),

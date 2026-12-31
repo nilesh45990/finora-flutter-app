@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../constants/api.dart';
 import 'auth_api.dart';
@@ -14,6 +15,8 @@ const List<String> notificationTypes = [
   'spending_spike',
   'cash_flow_warning',
   'review_available',
+  'transaction_auto_created',
+  'data_quality_warning',
 ];
 
 const Map<String, String> notificationLabels = {
@@ -25,6 +28,8 @@ const Map<String, String> notificationLabels = {
   'spending_spike': 'Spending spikes',
   'cash_flow_warning': 'Cash flow warnings',
   'review_available': 'Financial reviews',
+  'transaction_auto_created': 'Automated transactions',
+  'data_quality_warning': 'Data quality warnings',
 };
 
 /// Shared unread state used by the shell, menu badges, and notifications page.
@@ -84,6 +89,12 @@ class NotificationItem {
   final String? entityId;
   final bool isRead;
   final String createdAt;
+  final String presentation;
+  final String? actionKey;
+  final String? actionLabel;
+  final bool emailRequired;
+  final String? retentionUntil;
+  final String? managementUrl;
 
   const NotificationItem({
     required this.id,
@@ -95,6 +106,12 @@ class NotificationItem {
     this.entityId,
     required this.isRead,
     required this.createdAt,
+    this.presentation = 'feed',
+    this.actionKey,
+    this.actionLabel,
+    this.emailRequired = false,
+    this.retentionUntil,
+    this.managementUrl,
   });
 
   factory NotificationItem.fromJson(Map<String, dynamic> json) {
@@ -111,6 +128,20 @@ class NotificationItem {
       isRead: json['isRead'] == true || json['is_read'] == true,
       createdAt:
           json['createdAt']?.toString() ?? json['created_at']?.toString() ?? '',
+      presentation: json['presentation']?.toString() ?? 'feed',
+      actionKey:
+          json['actionKey']?.toString() ?? json['action_key']?.toString(),
+      actionLabel:
+          json['actionLabel']?.toString() ?? json['action_label']?.toString(),
+      emailRequired:
+          json['emailRequired'] == true || json['email_required'] == true,
+      retentionUntil:
+          json['retentionUntil']?.toString() ??
+          json['retention_until']?.toString(),
+      managementUrl: json['metaData'] is Map<String, dynamic>
+          ? (json['metaData'] as Map<String, dynamic>)['managementUrl']
+                ?.toString()
+          : null,
     );
   }
 
@@ -123,6 +154,8 @@ class NotificationItem {
 
   /// Mirrors `getNotificationRoute`; returns an AppShell destination id.
   String? get destinationId {
+    if (actionKey == 'RESET_CREDENTIALS') return 'forgot-password';
+    if (source == 'billing') return 'premium';
     if (source == 'bills') return 'recurring-payments';
     if (entityType == 'budget' || source == 'budget') return 'budget';
     if (entityType == 'goal' || source == 'goal') return 'goals';
@@ -135,6 +168,31 @@ class NotificationItem {
       return 'insights';
     }
     return null;
+  }
+}
+
+const List<String> _storeSubscriptionOrigins = [
+  'https://play.google.com/',
+  'https://apps.apple.com/',
+];
+
+/// Opens the store page where a failed Premium payment is fixed. Returns false
+/// when the notification should open inside the app instead.
+Future<bool> openNotificationStorePage(NotificationItem item) async {
+  final url = item.managementUrl;
+  if (item.actionKey != 'FIX_SUBSCRIPTION_PAYMENT' || url == null) return false;
+  return openStoreSubscriptionPage(url);
+}
+
+Future<bool> openStoreSubscriptionPage(String url) async {
+  if (!_storeSubscriptionOrigins.any(url.startsWith)) return false;
+  try {
+    return await launchUrl(
+      Uri.parse(url),
+      mode: LaunchMode.externalApplication,
+    );
+  } catch (_) {
+    return false;
   }
 }
 

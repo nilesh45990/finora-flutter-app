@@ -1,4 +1,4 @@
-package com.finora.finora_app
+package com.hisabniti.app
 
 import android.Manifest
 import android.app.Notification
@@ -48,9 +48,9 @@ object FinancialSmsNotification {
             "$reviewCount transactions ready to review"
         }
         val preview = if (reviewCount == 1) {
-            "A draft was prepared from a financial SMS. Open Finora to review it."
+            "A draft was prepared from a financial SMS. Open Hisabniti to review it."
         } else {
-            "Drafts were prepared from financial SMS. Open Finora to review them."
+            "Drafts were prepared from financial SMS. Open Hisabniti to review them."
         }
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(context, channelId)
@@ -58,7 +58,7 @@ object FinancialSmsNotification {
             Notification.Builder(context)
         }
         builder
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_hisabniti)
             .setContentTitle(title)
             .setContentText(preview)
             .setStyle(Notification.BigTextStyle().bigText(preview))

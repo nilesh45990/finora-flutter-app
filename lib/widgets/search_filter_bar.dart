@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import '../theme/app_colors.dart';
 
@@ -48,15 +47,15 @@ class SearchFilterBar extends StatelessWidget {
               textInputAction: TextInputAction.search,
               onChanged: onChanged,
               onSubmitted: onSubmitted,
-              style: GoogleFonts.dmSans(fontSize: 13, color: AppColors.ink),
+              style: textStyle(AppTextSizes.label, color: AppColors.ink),
               decoration: InputDecoration(
                 constraints: const BoxConstraints.tightFor(
                   height: _controlHeight,
                 ),
                 isDense: true,
                 hintText: hintText,
-                hintStyle: GoogleFonts.dmSans(
-                  fontSize: 13,
+                hintStyle: textStyle(
+                  AppTextSizes.label,
                   color: AppColors.fieldPlaceholder,
                 ),
                 prefixIcon: const Icon(Icons.search_rounded, size: 20),
@@ -172,7 +171,7 @@ class PinnedFilterHeaderDelegate extends SliverPersistentHeaderDelegate {
   ) => Material(
     color: backgroundColor,
     elevation: overlapsContent ? 2 : 0,
-    shadowColor: const Color(0x18211D35),
+    shadowColor: AppColors.shadowMedium,
     child: Padding(
       padding: padding,
       child: SizedBox.expand(child: child),

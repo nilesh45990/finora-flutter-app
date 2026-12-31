@@ -4,11 +4,14 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 
+import '../utils/haptics.dart';
 import '../services/auth_api.dart';
 import '../services/dashboard_api.dart';
 import '../services/liabilities_api.dart';
 import '../state/period.dart';
 import '../theme/app_colors.dart';
+import '../widgets/category_picker.dart';
+import '../widgets/loading_skeleton.dart';
 import '../widgets/app_shell.dart';
 import '../widgets/dashboard_widgets.dart';
 import '../widgets/search_filter_bar.dart';
@@ -132,10 +135,6 @@ class _TransactionsPageState extends State<TransactionsPage>
     try {
       final period = periodStore.value;
       final offset = reset ? 0 : _txns.length;
-      if (!reset && offset >= _total) {
-        setState(() => _hasMore = false);
-        return;
-      }
       final result = await fetchTransactions(
         period: period,
         limit: _pageSize,
@@ -155,11 +154,11 @@ class _TransactionsPageState extends State<TransactionsPage>
         _error = null;
         if (reset) {
           _txns = result.items;
-          _total = result.total;
         } else {
           _txns.addAll(result.items);
         }
-        _hasMore = _txns.length < result.total;
+        _total = result.total;
+        _hasMore = result.hasMore;
       });
     } catch (e) {
       if (!mounted || generation != _loadGeneration) return;
@@ -172,8 +171,9 @@ class _TransactionsPageState extends State<TransactionsPage>
   }
 
   void _onScroll() {
-    if (_scrollCtrl.position.pixels >=
-            _scrollCtrl.position.maxScrollExtent - 200 &&
+    if (!_scrollCtrl.hasClients) return;
+    final position = _scrollCtrl.position;
+    if (position.pixels >= position.maxScrollExtent - 200 &&
         !_isLoadingMore &&
         _hasMore &&
         _status == _TxnStatus.ready) {
@@ -205,9 +205,34 @@ class _TransactionsPageState extends State<TransactionsPage>
 
   Future<void> _viewTxn(TxnItem txn) async {
     final action = await showTransactionSheet(context, txn: txn);
+    if (action == TxnSheetAction.deleted) _showDeletedSnackBar(txn.id);
     if (action == TxnSheetAction.edited || action == TxnSheetAction.deleted) {
       await _refresh();
     }
+  }
+
+  void _showDeletedSnackBar(String id) {
+    AppHaptics.destructive();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: const Text('Transaction deleted'),
+        action: SnackBarAction(label: 'Undo', onPressed: () => _undoDelete(id)),
+      ),
+    );
+  }
+
+  Future<void> _undoDelete(String id) async {
+    try {
+      await restoreTransaction(id);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Transaction restored')));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Undo failed: $e')));
+    }
+    if (mounted) await _refresh();
   }
 
   Future<void> _addTransaction() async {
@@ -230,11 +255,11 @@ class _TransactionsPageState extends State<TransactionsPage>
         shape: RoundedRectangleBorder(borderRadius: AppRadii.card),
         title: Text(
           'Delete transaction?',
-          style: GoogleFonts.dmSans(fontWeight: FontWeight.w700),
+          style: GoogleFonts.dmSans(fontWeight: FontWeight.w600),
         ),
         content: Text(
-          'This will permanently remove this transaction.',
-          style: GoogleFonts.dmSans(fontSize: 13, color: AppColors.muted),
+          kDeleteTransactionMessage,
+          style: textStyle(AppTextSizes.label, color: AppColors.muted),
         ),
         actions: [
           TextButton(
@@ -249,8 +274,8 @@ class _TransactionsPageState extends State<TransactionsPage>
             child: Text(
               'Delete',
               style: GoogleFonts.dmSans(
-                color: AppColors.danger,
-                fontWeight: FontWeight.w700,
+                color: AppColors.dangerInk,
+                fontWeight: FontWeight.w600,
               ),
             ),
           ),
@@ -263,8 +288,7 @@ class _TransactionsPageState extends State<TransactionsPage>
     try {
       await deleteTransaction(txn.id);
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('Transaction deleted')));
+      _showDeletedSnackBar(txn.id);
       await _refresh();
     } catch (e) {
       if (!mounted) return;
@@ -406,10 +430,10 @@ class _TransactionsPageState extends State<TransactionsPage>
                         onPressed: resetDraft,
                         child: Text(
                           'Reset',
-                          style: GoogleFonts.dmSans(
-                            fontSize: 13,
+                          style: textStyle(
+                            AppTextSizes.label,
+                            weight: FontWeight.w600,
                             color: AppColors.primary,
-                            fontWeight: FontWeight.w600,
                           ),
                         ),
                       ),
@@ -417,9 +441,9 @@ class _TransactionsPageState extends State<TransactionsPage>
                         child: Text(
                           'Filters',
                           textAlign: TextAlign.center,
-                          style: GoogleFonts.dmSans(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w700,
+                          style: textStyle(
+                            AppTextSizes.title,
+                            weight: FontWeight.w600,
                             color: AppColors.ink,
                           ),
                         ),
@@ -464,9 +488,9 @@ class _TransactionsPageState extends State<TransactionsPage>
                                 ? AppColors.primary
                                 : AppColors.fieldBorder,
                           ),
-                          labelStyle: GoogleFonts.dmSans(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
+                          labelStyle: textStyle(
+                            AppTextSizes.small,
+                            weight: FontWeight.w600,
                             color: draftType == option.$1
                                 ? AppColors.primaryStrong
                                 : AppColors.fieldLabel,
@@ -478,24 +502,20 @@ class _TransactionsPageState extends State<TransactionsPage>
                   if (!isTransfer) ...[
                     Text('Category', style: _filterSectionLabelStyle()),
                     const SizedBox(height: 8),
-                    _sheetDropdown(
+                    AppCategoryPickerField(
                       value: draftCategory,
-                      hint: 'All categories',
-                      icon: Icons.category_outlined,
-                      items: [
-                        const DropdownMenuItem(
-                          value: '',
-                          child: Text('All categories'),
-                        ),
-                        ...availableCategories.map(
-                          (category) => DropdownMenuItem(
-                            value: category.id.toString(),
-                            child: AppDropdownOption(
-                              label: category.displayName,
-                              fallbackIcon: categoryIcon(category.icon),
-                            ),
+                      label: null,
+                      includeAll: true,
+                      showType: draftType == 'all',
+                      categories: [
+                        for (final category in availableCategories)
+                          AppCategoryOption(
+                            id: '${category.id}',
+                            name: category.name,
+                            type: category.type,
+                            group: category.parentName,
+                            icon: categoryIcon(category.icon),
                           ),
-                        ),
                       ],
                       onChanged: (value) =>
                           setSheetState(() => draftCategory = value ?? ''),
@@ -695,7 +715,7 @@ class _TransactionsPageState extends State<TransactionsPage>
                           child: Text(
                             'Apply filters',
                             style: GoogleFonts.dmSans(
-                              fontWeight: FontWeight.w700,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
                         ),
@@ -722,9 +742,9 @@ class _TransactionsPageState extends State<TransactionsPage>
     _load(reset: true);
   }
 
-  TextStyle _filterSectionLabelStyle() => GoogleFonts.dmSans(
-    fontSize: 12,
-    fontWeight: FontWeight.w700,
+  TextStyle _filterSectionLabelStyle() => textStyle(
+    AppTextSizes.small,
+    weight: FontWeight.w600,
     color: AppColors.fieldLabel,
   );
 
@@ -743,6 +763,7 @@ class _TransactionsPageState extends State<TransactionsPage>
               '$_total transactions · ${_periodLabel()} · Welcome back, $firstName 👋',
           selectedId: 'transactions',
           body: Stack(
+            fit: StackFit.expand,
             children: [
               _buildBody(),
               Positioned(
@@ -764,19 +785,7 @@ class _TransactionsPageState extends State<TransactionsPage>
 
   Widget _buildBody() {
     if (!_hasLoadedOnce && _status == _TxnStatus.loading) {
-      return const Center(
-        child: Padding(
-          padding: EdgeInsets.symmetric(vertical: 64),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              CircularProgressIndicator(color: AppColors.primary),
-              SizedBox(height: 16),
-              Text('Loading transactions…'),
-            ],
-          ),
-        ),
-      );
+      return LoadingSkeleton.transactions();
     }
 
     if (_status == _TxnStatus.error && _txns.isEmpty) {
@@ -845,7 +854,7 @@ class _TransactionsPageState extends State<TransactionsPage>
               sliver: SliverList(
                 delegate: SliverChildBuilderDelegate(
                   _buildTransactionListItem,
-                  childCount: _txns.length + (_hasMore ? 1 : 0),
+                  childCount: _txns.length + 1,
                 ),
               ),
             ),
@@ -869,7 +878,8 @@ class _TransactionsPageState extends State<TransactionsPage>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (startsDay) _transactionDayHeader(txn, isFirst: index == 0),
+        if (startsDay)
+          _transactionDayHeader(txn, isFirst: index == 0, startIndex: index),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 18),
           decoration: BoxDecoration(
@@ -902,7 +912,10 @@ class _TransactionsPageState extends State<TransactionsPage>
               ),
               child: const Icon(Icons.delete_outline, color: Colors.white),
             ),
-            confirmDismiss: (_) => _confirmDelete(txn),
+            confirmDismiss: (_) {
+              AppHaptics.selection();
+              return _confirmDelete(txn);
+            },
             onDismissed: (_) => _doDelete(txn),
             child: Semantics(
               button: true,
@@ -932,7 +945,38 @@ class _TransactionsPageState extends State<TransactionsPage>
     return '${local.year}-${local.month}-${local.day}';
   }
 
-  Widget _transactionDayHeader(TxnItem txn, {required bool isFirst}) {
+  /// Spending and money received for the day starting at [startIndex], or
+  /// null while later pages may still hold more rows for that day.
+  ({double spent, double received})? _dayTotals(int startIndex) {
+    var spent = 0.0;
+    var received = 0.0;
+    var index = startIndex;
+    final first = _txns[startIndex];
+    while (index < _txns.length && _isSameTransactionDay(first, _txns[index])) {
+      final item = _txns[index];
+      if (item.type == 'income') received += item.amount;
+      // Debt payments are money out but not spending in Finora's Phase 1 model.
+      if (item.type == 'expense' && item.destinationType != 'LIABILITY') {
+        spent += item.amount;
+      }
+      index++;
+    }
+    final complete = index < _txns.length || !_hasMore;
+    return complete ? (spent: spent, received: received) : null;
+  }
+
+  Widget _transactionDayHeader(
+    TxnItem txn, {
+    required bool isFirst,
+    required int startIndex,
+  }) {
+    final totals = _dayTotals(startIndex);
+    final totalParts = [
+      if (totals != null && totals.spent > 0)
+        'Spent ${formatCurrency(totals.spent)}',
+      if (totals != null && totals.received > 0)
+        'Received ${formatCurrency(totals.received)}',
+    ];
     final parsed = DateTime.tryParse(txn.date);
     final date = parsed == null
         ? null
@@ -957,13 +1001,21 @@ class _TransactionsPageState extends State<TransactionsPage>
       padding: EdgeInsets.only(top: isFirst ? 2 : 14, bottom: 6),
       child: Semantics(
         header: true,
-        child: Text(
-          label,
-          style: GoogleFonts.dmSans(
-            fontSize: 12,
-            fontWeight: FontWeight.w700,
-            color: AppColors.fieldLabel,
-          ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                label,
+                style: textStyle(
+                  AppTextSizes.small,
+                  weight: FontWeight.w600,
+                  color: AppColors.fieldLabel,
+                ),
+              ),
+            ),
+            if (totalParts.isNotEmpty)
+              Text(totalParts.join(' · '), style: muted(AppTextSizes.small)),
+          ],
         ),
       ),
     );
@@ -978,6 +1030,7 @@ class _TransactionsPageState extends State<TransactionsPage>
           accountOutflow: '—',
           everydaySpending: '—',
           debtPayments: '—',
+          creditCardDebt: '—',
           transactionCount: '—',
         ),
       );
@@ -986,6 +1039,7 @@ class _TransactionsPageState extends State<TransactionsPage>
     final accountOutflow = _summary?.accountOutflow.value ?? 0;
     final everydaySpending = _summary?.totalExpenses.value ?? 0;
     final debtPayments = _summary?.debtPayments.value ?? 0;
+    final creditCardDebt = _summary?.totalLiabilities.value ?? 0;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: _MoneySummary(
@@ -993,6 +1047,7 @@ class _TransactionsPageState extends State<TransactionsPage>
         accountOutflow: formatCurrency(accountOutflow),
         everydaySpending: formatCurrency(everydaySpending),
         debtPayments: formatCurrency(debtPayments),
+        creditCardDebt: formatCurrency(creditCardDebt),
         transactionCount: '$_total',
       ),
     );
@@ -1104,8 +1159,8 @@ class _TransactionsPageState extends State<TransactionsPage>
                     onPressed: _clearFilters,
                     child: Text(
                       'Clear all',
-                      style: GoogleFonts.dmSans(
-                        fontSize: 12,
+                      style: textStyle(
+                        AppTextSizes.small,
                         color: AppColors.muted,
                       ),
                     ),
@@ -1148,14 +1203,25 @@ class _TransactionsPageState extends State<TransactionsPage>
         ),
       ),
       hint: Text(hint),
-      style: GoogleFonts.dmSans(fontSize: 13, color: AppColors.ink),
+      style: textStyle(AppTextSizes.label, color: AppColors.ink),
       items: items,
       onChanged: onChanged,
     );
   }
 
   Widget _buildMoreIndicator() {
-    if (!_hasMore) return const SizedBox.shrink();
+    if (!_hasMore) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 20),
+        child: Center(
+          child: Text(
+            'You\'re all caught up',
+            style: muted(AppTextSizes.small),
+          ),
+        ),
+      );
+    }
+    if (!_isLoadingMore) return const SizedBox(height: 20);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 16),
       child: Center(
@@ -1168,7 +1234,7 @@ class _TransactionsPageState extends State<TransactionsPage>
               child: CircularProgressIndicator(strokeWidth: 2),
             ),
             const SizedBox(width: 10),
-            Text('Loading more…', style: muted(12)),
+            Text('Loading more…', style: muted(AppTextSizes.small)),
           ],
         ),
       ),
@@ -1227,9 +1293,9 @@ class _TransactionsPageState extends State<TransactionsPage>
                               txn.title,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: GoogleFonts.dmSans(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w700,
+                              style: textStyle(
+                                AppTextSizes.body,
+                                weight: FontWeight.w600,
                                 color: AppColors.ink,
                               ),
                             ),
@@ -1255,7 +1321,7 @@ class _TransactionsPageState extends State<TransactionsPage>
                     Text(
                       '$prefix${formatCurrency(txn.amount)}',
                       style: GoogleFonts.dmSans(
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w600,
                         color: toneColor(tone),
                       ),
                     ),
@@ -1272,9 +1338,9 @@ class _TransactionsPageState extends State<TransactionsPage>
                           contextLabel,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: GoogleFonts.dmSans(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w500,
+                          style: textStyle(
+                            AppTextSizes.small,
+                            weight: FontWeight.w500,
                             color: AppColors.bodyText,
                           ),
                         ),
@@ -1295,6 +1361,11 @@ class _TransactionsPageState extends State<TransactionsPage>
     final destination = txn.destinationName;
     final category = txn.categoryName.trim();
     final visibleCategory = category.toUpperCase() == 'N/A' ? '' : category;
+    if (txn.destinationType.toUpperCase() == 'GOAL') {
+      return destination.isEmpty
+          ? 'Goal progress'
+          : 'Goal progress  ·  $destination';
+    }
     final accountFlow = _joinTransactionRoute(source, destination);
 
     return [
@@ -1357,6 +1428,7 @@ class _MoneySummary extends StatelessWidget {
   final String accountOutflow;
   final String everydaySpending;
   final String debtPayments;
+  final String creditCardDebt;
   final String transactionCount;
 
   const _MoneySummary({
@@ -1364,6 +1436,7 @@ class _MoneySummary extends StatelessWidget {
     required this.accountOutflow,
     required this.everydaySpending,
     required this.debtPayments,
+    required this.creditCardDebt,
     required this.transactionCount,
   });
 
@@ -1386,15 +1459,15 @@ class _MoneySummary extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Available balance', style: muted(12)),
+                    Text('Account balance', style: muted(AppTextSizes.small)),
                     const SizedBox(height: 4),
                     Text(
                       availableBalance,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: GoogleFonts.dmSans(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w800,
+                        fontSize: AppTextSizes.headline,
+                        fontWeight: FontWeight.w700,
                         letterSpacing: -0.5,
                         color: AppColors.ink,
                       ),
@@ -1404,44 +1477,66 @@ class _MoneySummary extends StatelessWidget {
               ),
               Padding(
                 padding: const EdgeInsets.only(bottom: 2),
-                child: Text('$transactionCount transactions', style: muted(12)),
+                child: Text(
+                  '$transactionCount transactions',
+                  style: muted(AppTextSizes.small),
+                ),
               ),
             ],
           ),
           const SizedBox(height: 5),
-          Text('Bank, cash and wallet balance at period end', style: muted(12)),
+          Text(
+            'Bank, cash and wallet balance at period end',
+            style: muted(AppTextSizes.small),
+          ),
           const SizedBox(height: 11),
           Row(
             children: [
               Expanded(
                 child: _SummaryMetric(
-                  label: 'Left accounts',
+                  label: 'Cash outflow',
                   value: accountOutflow,
+                  description: 'Cash that actually left',
                   accentColor: AppColors.danger,
                 ),
               ),
               const _MetricDivider(),
               Expanded(
                 child: _SummaryMetric(
-                  label: 'Everyday spend',
+                  label: 'Spending incurred',
                   value: everydaySpending,
+                  description: 'Includes credit purchases',
                   accentColor: AppColors.ink,
+                ),
+              ),
+            ],
+          ),
+          const _MetricRowDivider(),
+          Row(
+            children: [
+              Expanded(
+                child: _SummaryMetric(
+                  label: 'Debt paid',
+                  value: debtPayments,
+                  description: 'Included in cash outflow',
+                  accentColor: AppColors.primary,
                 ),
               ),
               const _MetricDivider(),
               Expanded(
                 child: _SummaryMetric(
-                  label: 'Debt paid',
-                  value: debtPayments,
-                  accentColor: AppColors.primary,
+                  label: 'Credit-card debt',
+                  value: creditCardDebt,
+                  description: 'Card balance owed at period end',
+                  accentColor: AppColors.warning,
                 ),
               ),
             ],
           ),
           const SizedBox(height: 10),
           Text(
-            'Money left accounts excludes transfers between your own accounts. Everyday spending includes purchases made on credit.',
-            style: muted(12),
+            'Cash outflow includes debt payments and excludes transfers between your bank, cash and wallet accounts. Credit purchases count as spending when purchased; paying the card bill is not counted again.',
+            style: muted(AppTextSizes.small),
           ),
         ],
       ),
@@ -1452,11 +1547,13 @@ class _MoneySummary extends StatelessWidget {
 class _SummaryMetric extends StatelessWidget {
   final String label;
   final String value;
+  final String description;
   final Color? accentColor;
 
   const _SummaryMetric({
     required this.label,
     required this.value,
+    required this.description,
     this.accentColor,
   });
 
@@ -1480,7 +1577,13 @@ class _SummaryMetric extends StatelessWidget {
                 ),
                 const SizedBox(width: 5),
               ],
-              Flexible(child: Text(label, style: muted(12), maxLines: 1)),
+              Flexible(
+                child: Text(
+                  label,
+                  style: muted(AppTextSizes.small),
+                  maxLines: 1,
+                ),
+              ),
             ],
           ),
           const SizedBox(height: 3),
@@ -1488,11 +1591,18 @@ class _SummaryMetric extends StatelessWidget {
             value,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: GoogleFonts.dmSans(
-              fontSize: 13,
-              fontWeight: FontWeight.w700,
+            style: textStyle(
+              AppTextSizes.label,
+              weight: FontWeight.w600,
               color: AppColors.ink,
             ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            description,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: muted(AppTextSizes.caption),
           ),
         ],
       ),
@@ -1505,7 +1615,19 @@ class _MetricDivider extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(width: 1, height: 34, color: AppColors.line);
+    return Container(width: 1, height: 54, color: AppColors.line);
+  }
+}
+
+class _MetricRowDivider extends StatelessWidget {
+  const _MetricRowDivider();
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Container(height: 1, color: AppColors.line),
+    );
   }
 }
 
@@ -1536,9 +1658,9 @@ class _QuickFilterChip extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
           child: Text(
             label,
-            style: GoogleFonts.dmSans(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
+            style: textStyle(
+              AppTextSizes.small,
+              weight: FontWeight.w600,
               color: selected ? AppColors.primaryStrong : AppColors.fieldLabel,
             ),
           ),
@@ -1566,9 +1688,9 @@ class _ActiveFilterChip extends StatelessWidget {
         visualDensity: VisualDensity.compact,
         backgroundColor: AppColors.primarySoft,
         side: BorderSide.none,
-        labelStyle: GoogleFonts.dmSans(
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
+        labelStyle: textStyle(
+          AppTextSizes.small,
+          weight: FontWeight.w600,
           color: AppColors.primaryStrong,
         ),
         deleteIconColor: AppColors.primaryStrong,

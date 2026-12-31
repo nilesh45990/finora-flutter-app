@@ -276,6 +276,61 @@ class ChatQuickOptions {
       );
 }
 
+class ChatQuickSuggestion {
+  final String kind;
+  final String type;
+  final String label;
+  final double amount;
+  final int sourceAccountId;
+  final String sourceAccountName;
+  final int categoryId;
+  final String categoryName;
+  final int? paymentMethodId;
+  final String note;
+  final String? lastDate;
+  final int? recurringTemplateId;
+  final String? recurringDueDate;
+
+  const ChatQuickSuggestion({
+    required this.kind,
+    required this.type,
+    required this.label,
+    required this.amount,
+    required this.sourceAccountId,
+    required this.sourceAccountName,
+    required this.categoryId,
+    required this.categoryName,
+    this.paymentMethodId,
+    required this.note,
+    this.lastDate,
+    this.recurringTemplateId,
+    this.recurringDueDate,
+  });
+
+  bool get isDue => kind == 'due';
+
+  factory ChatQuickSuggestion.fromJson(Map<String, dynamic> json) =>
+      ChatQuickSuggestion(
+        kind: json['kind']?.toString() ?? 'recent',
+        type: json['type']?.toString() ?? 'expense',
+        label: json['label']?.toString() ?? 'Transaction',
+        amount: _number(json['amount']),
+        sourceAccountId: _integer(json['source_account_id']),
+        sourceAccountName: json['source_account_name']?.toString() ?? 'Account',
+        categoryId: _integer(json['category_id']),
+        categoryName: json['category_name']?.toString() ?? '',
+        paymentMethodId: json['payment_method_id'] == null
+            ? null
+            : _integer(json['payment_method_id']),
+        note: json['note']?.toString() ?? '',
+        lastDate: json['last_date']?.toString(),
+        recurringTemplateId: json['recurring_template_id'] == null
+            ? null
+            : _integer(json['recurring_template_id']),
+        recurringDueDate: json['recurring_due_date']?.toString(),
+      );
+}
+
 const _chatUrl = '${ApiConfig.apiBase}/api/v1/chat-transactions';
 
 Future<ChatDraft> parseChatTransactions(
@@ -285,7 +340,7 @@ Future<ChatDraft> parseChatTransactions(
   final payload = await apiPost('$_chatUrl/parse', {
     'message': message,
     'intent': ?intent,
-  });
+  }, timeout: slowRequestTimeout);
   final data = _unwrap(payload);
   if (data is! Map<String, dynamic>) {
     throw const ApiException('Invalid chat response', 500);
@@ -314,6 +369,15 @@ Future<ChatQuickOptions> getChatQuickOptions(String intent) async {
     throw const ApiException('Could not load quick actions', 500);
   }
   return ChatQuickOptions.fromJson(data);
+}
+
+Future<List<ChatQuickSuggestion>> getChatQuickSuggestions() async {
+  final data = _unwrap(await apiGet('$_chatUrl/quick-suggestions'));
+  final rows = data is Map<String, dynamic> ? data['items'] : null;
+  return (rows is List ? rows : const [])
+      .whereType<Map<String, dynamic>>()
+      .map(ChatQuickSuggestion.fromJson)
+      .toList();
 }
 
 Future<ChatDraft> createChatQuickDraft(Map<String, dynamic> values) async {

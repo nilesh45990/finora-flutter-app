@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher_string.dart';
 
@@ -79,6 +80,7 @@ class _LoginPageState extends State<LoginPage> {
 
     try {
       await login(email: _trimmedEmail, password: _passwordController.text);
+      TextInput.finishAutofillContext();
       if (!mounted) return;
       Navigator.of(context).pushReplacementNamed('/dashboard');
     } on ApiException catch (err) {
@@ -144,7 +146,7 @@ class _LoginPageState extends State<LoginPage> {
     final email = ApiConfig.supportEmail.trim();
     if (email.isEmpty) return;
     final uri =
-        'mailto:$email?subject=${Uri.encodeComponent('Finora login lockout')}';
+        'mailto:$email?subject=${Uri.encodeComponent('${Branding.productName} login lockout')}';
     try {
       final launched = await launchUrlString(uri);
       if (!launched && mounted) {
@@ -189,7 +191,7 @@ class _LoginPageState extends State<LoginPage> {
                       border: Border.all(color: AppColors.cardBorder),
                       boxShadow: const [
                         BoxShadow(
-                          color: Color(0x1A292053),
+                          color: AppColors.shadowMedium,
                           blurRadius: 70,
                           offset: Offset(0, 24),
                         ),
@@ -207,6 +209,10 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   Widget _buildForm(bool isWide) {
+    return AutofillGroup(child: _buildFormFields(isWide));
+  }
+
+  Widget _buildFormFields(bool isWide) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -222,26 +228,31 @@ class _LoginPageState extends State<LoginPage> {
           child: const Icon(
             Icons.login_rounded,
             size: 24,
-            color: AppColors.loginPurple,
+            color: AppColors.loginPrimary,
           ),
         ),
         const SizedBox(height: 25),
         Text(
           'SECURE ACCOUNT ACCESS',
           style: GoogleFonts.dmSans(
-            fontSize: 12,
-            fontWeight: FontWeight.w800,
+            fontSize: AppTextSizes.small,
+            fontWeight: FontWeight.w700,
             letterSpacing: 1.8,
-            color: AppColors.loginPurpleDark,
+            color: AppColors.loginPrimaryDark,
           ),
         ),
         const SizedBox(height: 17),
-        Text('Welcome back.', style: AppTheme.serifHeading(isWide ? 52 : 43)),
+        Text(
+          'Welcome back.',
+          style: AppTheme.authHeading(
+            isWide ? AppTextSizes.hero : AppTextSizes.displayLarge,
+          ),
+        ),
         const SizedBox(height: 16),
         Text(
           'Enter your email and password to continue to your account.',
           style: GoogleFonts.dmSans(
-            fontSize: 15,
+            fontSize: AppTextSizes.bodyLarge,
             height: 1.7,
             color: AppColors.loginMuted,
           ),
@@ -251,6 +262,7 @@ class _LoginPageState extends State<LoginPage> {
         const SizedBox(height: 8),
         TextField(
           controller: _emailController,
+          autofillHints: const [AutofillHints.email],
           keyboardType: TextInputType.emailAddress,
           autocorrect: false,
           textInputAction: TextInputAction.next,
@@ -274,10 +286,10 @@ class _LoginPageState extends State<LoginPage> {
               ),
               child: Text(
                 'Forgot password?',
-                style: GoogleFonts.dmSans(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.loginPurpleDark,
+                style: textStyle(
+                  AppTextSizes.small,
+                  weight: FontWeight.w700,
+                  color: AppColors.loginPrimaryDark,
                 ),
               ),
             ),
@@ -286,6 +298,7 @@ class _LoginPageState extends State<LoginPage> {
         const SizedBox(height: 8),
         TextField(
           controller: _passwordController,
+          autofillHints: const [AutofillHints.password],
           obscureText: _obscurePassword,
           textInputAction: TextInputAction.done,
           onChanged: (_) {
@@ -304,7 +317,7 @@ class _LoginPageState extends State<LoginPage> {
                 _obscurePassword
                     ? Icons.visibility_outlined
                     : Icons.visibility_off_outlined,
-                color: const Color(0xFF8C8798),
+                color: AppColors.loginMuted,
                 size: 20,
               ),
               tooltip: _obscurePassword ? 'Show password' : 'Hide password',
@@ -324,8 +337,8 @@ class _LoginPageState extends State<LoginPage> {
             child: Text(
               _error,
               style: GoogleFonts.dmSans(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
+                fontSize: AppTextSizes.small,
+                fontWeight: FontWeight.w600,
                 color: AppColors.errorText,
                 height: 1.5,
               ),
@@ -377,17 +390,14 @@ class _LoginPageState extends State<LoginPage> {
         Center(
           child: RichText(
             text: TextSpan(
-              style: GoogleFonts.dmSans(
-                fontSize: 12,
-                color: const Color(0xFF858091),
-              ),
+              style: textStyle(AppTextSizes.small, color: AppColors.loginMuted),
               children: [
                 TextSpan(text: 'New to ${Branding.productName}? '),
                 TextSpan(
                   text: 'Create your free account',
                   style: const TextStyle(
-                    color: AppColors.loginPurpleDark,
-                    fontWeight: FontWeight.w800,
+                    color: AppColors.loginPrimaryDark,
+                    fontWeight: FontWeight.w700,
                   ),
                   recognizer: TapGestureRecognizer()..onTap = _goSignup,
                 ),
@@ -416,9 +426,9 @@ class _LoginPageState extends State<LoginPage> {
             isAccount
                 ? 'Your account is temporarily blocked'
                 : 'This network is temporarily blocked',
-            style: GoogleFonts.dmSans(
-              fontSize: 12,
-              fontWeight: FontWeight.w800,
+            style: textStyle(
+              AppTextSizes.small,
+              weight: FontWeight.w700,
               color: AppColors.lockoutTitle,
             ),
           ),
@@ -427,7 +437,7 @@ class _LoginPageState extends State<LoginPage> {
             'Try again in approximately ${_formatLockoutTime(lockout.retryAfterSeconds)}. '
             'Contact the support team if you did not make these unsuccessful login attempts.',
             style: GoogleFonts.dmSans(
-              fontSize: 12,
+              fontSize: AppTextSizes.small,
               height: 1.55,
               color: AppColors.lockoutBody,
             ),
@@ -445,9 +455,9 @@ class _LoginPageState extends State<LoginPage> {
                 ),
                 child: Text(
                   'Reset your password →',
-                  style: GoogleFonts.dmSans(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
+                  style: textStyle(
+                    AppTextSizes.small,
+                    weight: FontWeight.w700,
                     color: AppColors.lockoutLink,
                   ),
                 ),
@@ -461,9 +471,9 @@ class _LoginPageState extends State<LoginPage> {
                   ),
                   child: Text(
                     'Contact support',
-                    style: GoogleFonts.dmSans(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w800,
+                    style: textStyle(
+                      AppTextSizes.small,
+                      weight: FontWeight.w700,
                       color: AppColors.lockoutLink,
                     ),
                   ),
@@ -479,9 +489,9 @@ class _LoginPageState extends State<LoginPage> {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: AppColors.loginPurpleSoft,
+        color: AppColors.loginPrimarySoft,
         borderRadius: AppRadii.card,
-        border: Border.all(color: AppColors.loginPurpleBorder),
+        border: Border.all(color: AppColors.loginPrimaryBorder),
       ),
       child: Row(
         children: [
@@ -491,16 +501,16 @@ class _LoginPageState extends State<LoginPage> {
               children: [
                 Text(
                   'Forgot your password?',
-                  style: GoogleFonts.dmSans(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
+                  style: textStyle(
+                    AppTextSizes.small,
+                    weight: FontWeight.w600,
                     color: AppColors.recoveryTitle,
                   ),
                 ),
                 Text(
                   'We can email you a secure reset link.',
-                  style: GoogleFonts.dmSans(
-                    fontSize: 12,
+                  style: textStyle(
+                    AppTextSizes.small,
                     color: AppColors.recoveryBody,
                   ),
                 ),
@@ -511,10 +521,10 @@ class _LoginPageState extends State<LoginPage> {
             onPressed: _goForgotPassword,
             child: Text(
               'Reset password →',
-              style: GoogleFonts.dmSans(
-                fontSize: 12,
-                fontWeight: FontWeight.w800,
-                color: AppColors.loginPurpleDark,
+              style: textStyle(
+                AppTextSizes.small,
+                weight: FontWeight.w700,
+                color: AppColors.loginPrimaryDark,
               ),
             ),
           ),
@@ -527,8 +537,8 @@ class _LoginPageState extends State<LoginPage> {
     return Text(
       text.toUpperCase(),
       style: GoogleFonts.dmSans(
-        fontSize: 12,
-        fontWeight: FontWeight.w800,
+        fontSize: AppTextSizes.small,
+        fontWeight: FontWeight.w700,
         letterSpacing: 0.8,
         color: AppColors.fieldLabel,
       ),

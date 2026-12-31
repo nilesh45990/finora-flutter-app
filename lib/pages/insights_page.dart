@@ -6,12 +6,17 @@ import 'package:intl/intl.dart';
 
 import '../constants/branding.dart';
 import '../services/dashboard_api.dart';
+import '../services/payments_api.dart';
 import '../state/period.dart';
 import '../theme/app_colors.dart';
+import '../widgets/loading_skeleton.dart';
+import '../widgets/ai_consent_sheet.dart';
 import '../widgets/app_shell.dart';
 import '../widgets/dashboard_widgets.dart';
 
 const int _insightsPageSize = 12;
+// Highest page size the budgets API accepts; enough to count every active budget.
+const int _planBudgetPageSize = 100;
 
 enum _InsightsStatus { loading, ready, empty, error }
 
@@ -28,9 +33,12 @@ class _InsightsPageState extends State<InsightsPage> {
   DashboardSummary? _summary;
   CategoryData? _categories;
   List<BudgetRow> _budgets = const [];
+  int _activeBudgetCount = 0;
   List<GoalRow> _goals = const [];
   HealthScore? _health;
   List<InsightItem> _insights = const [];
+  String _insightDisclaimer = '';
+  String _insightDisclaimerVersion = '';
   String? _error;
   String? _interactionError;
   int _total = 0;
@@ -39,6 +47,11 @@ class _InsightsPageState extends State<InsightsPage> {
   bool _loadingMore = false;
   String _filter = 'all';
   final Set<String> _busyInsights = {};
+  final Map<String, AiInsightNarrative> _aiExplanations = {};
+  final Map<String, GlobalKey> _insightKeys = {};
+  AiInsightNarrative? _aiSummary;
+  bool _isPaid = false;
+  bool _aiSummaryLoading = false;
 
   List<InsightItem> get _visibleInsights {
     return switch (_filter) {
@@ -84,9 +97,13 @@ class _InsightsPageState extends State<InsightsPage> {
       _summary = null;
       _categories = null;
       _budgets = const [];
+      _activeBudgetCount = 0;
       _goals = const [];
       _health = null;
       _insights = const [];
+      _insightDisclaimer = '';
+      _insightDisclaimerVersion = '';
+      _insightKeys.clear();
       _total = 0;
       _hasMore = false;
       _error = null;
@@ -106,9 +123,16 @@ class _InsightsPageState extends State<InsightsPage> {
         capture(fetchSummary(period: period)),
         capture(fetchInsightFeed(period: period, limit: _insightsPageSize)),
         capture(fetchExpenseCategories(period: period)),
-        capture(fetchBudgets(period: period)),
+        capture(
+          fetchBudgetPage(
+            period: period,
+            limit: _planBudgetPageSize,
+            status: 'active',
+          ),
+        ),
         capture(fetchGoals()),
         capture(fetchHealthScore(period: period)),
+        capture(getAccessSnapshot()),
       ]);
       if (!mounted || generation != _generation) return;
       final summary = results[0];
@@ -117,19 +141,37 @@ class _InsightsPageState extends State<InsightsPage> {
         final failure = feed is Error || feed is Exception ? feed : summary;
         throw failure ?? StateError('Unable to load financial insights');
       }
+      final access = results[6] is AccessSnapshot
+          ? results[6] as AccessSnapshot
+          : null;
+      AiInsightNarrative? aiSummary;
+      if (access?.active == true) {
+        try {
+          aiSummary = await fetchLatestWeeklyAiSummary();
+        } catch (_) {
+          // The deterministic insights stay usable when the optional AI summary fails.
+        }
+      }
+      if (!mounted || generation != _generation) return;
       setState(() {
         _summary = summary;
         _categories = results[2] is CategoryData
             ? results[2] as CategoryData
             : null;
-        _budgets = results[3] is List<BudgetRow>
-            ? results[3] as List<BudgetRow>
-            : const [];
+        final budgetPage = results[3] is BudgetPageResult
+            ? results[3] as BudgetPageResult
+            : null;
+        _budgets = budgetPage?.items ?? const [];
+        _activeBudgetCount = budgetPage?.total ?? _budgets.length;
         _goals = results[4] is List<GoalRow>
             ? results[4] as List<GoalRow>
             : const [];
         _health = results[5] is HealthScore ? results[5] as HealthScore : null;
+        _isPaid = access?.active == true;
+        _aiSummary = aiSummary;
         _insights = feed.items;
+        _insightDisclaimer = feed.disclaimer;
+        _insightDisclaimerVersion = feed.disclaimerVersion;
         _total = feed.total;
         _hasMore = feed.hasMore;
         _status = feed.items.isEmpty
@@ -228,13 +270,91 @@ class _InsightsPageState extends State<InsightsPage> {
     Navigator.of(context).pushNamed('/premium');
   }
 
+  Future<void> _generateAiSummary() async {
+    if (!_isPaid) {
+      _upgrade();
+      return;
+    }
+    if (!_canGenerateAiBrief) return;
+    setState(() {
+      _aiSummaryLoading = true;
+      _interactionError = null;
+    });
+    try {
+      final summary = await withAiConsent(
+        context,
+        generateWeeklyAiSummary,
+      );
+      if (mounted) setState(() => _aiSummary = summary);
+    } catch (error) {
+      if (mounted) setState(() => _interactionError = '$error');
+    } finally {
+      if (mounted) setState(() => _aiSummaryLoading = false);
+    }
+  }
+
+  bool get _canGenerateAiBrief =>
+      _insights
+          .where((insight) => !insight.access.locked)
+          .map((insight) => insight.type)
+          .toSet()
+          .length >=
+      2;
+
+  InsightItem? _insightById(String id) {
+    for (final insight in _insights) {
+      if (insight.id == id) return insight;
+    }
+    return null;
+  }
+
+  void _focusInsight(String id) {
+    final targetContext = _insightKeys[id]?.currentContext;
+    if (targetContext == null && _filter != 'all') {
+      setState(() => _filter = 'all');
+      WidgetsBinding.instance.addPostFrameCallback((_) => _focusInsight(id));
+      return;
+    }
+    if (targetContext == null) return;
+    Scrollable.ensureVisible(
+      targetContext,
+      duration: const Duration(milliseconds: 320),
+      curve: Curves.easeOutCubic,
+      alignment: .08,
+    );
+  }
+
+  Future<void> _explain(InsightItem insight) async {
+    if (!_isPaid) {
+      _upgrade();
+      return;
+    }
+    if (_busyInsights.contains(insight.id)) return;
+    setState(() {
+      _busyInsights.add(insight.id);
+      _interactionError = null;
+    });
+    try {
+      final explanation = await withAiConsent(
+        context,
+        () => explainInsightWithAi(insight.id),
+      );
+      if (mounted) {
+        setState(() => _aiExplanations[insight.id] = explanation);
+      }
+    } catch (error) {
+      if (mounted) setState(() => _interactionError = '$error');
+    } finally {
+      if (mounted) setState(() => _busyInsights.remove(insight.id));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return AppShell(
-      title: 'AI Insights',
+      title: 'Financial Insights',
       sub: 'Your financial picture, priorities, and next best moves',
       selectedId: 'insights',
-      mobileCoachDestinationId: 'insights',
       body: AnimatedSwitcher(
         duration: const Duration(milliseconds: 180),
         child: _status == _InsightsStatus.loading
@@ -244,29 +364,8 @@ class _InsightsPageState extends State<InsightsPage> {
     );
   }
 
-  Widget _loadingView() {
-    return const Center(
-      key: ValueKey('coach-loading'),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          SizedBox(
-            width: 28,
-            height: 28,
-            child: CircularProgressIndicator(
-              strokeWidth: 2.6,
-              color: AppColors.primary,
-            ),
-          ),
-          SizedBox(height: 14),
-          Text(
-            'Preparing your coaching view…',
-            style: TextStyle(color: AppColors.muted),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget _loadingView() =>
+      LoadingSkeleton.insights(key: const ValueKey('coach-loading'));
 
   Widget _coachContent() {
     return RefreshIndicator(
@@ -316,12 +415,12 @@ class _InsightsPageState extends State<InsightsPage> {
             percent: false,
           ),
           (
-            label: 'Cash-flow change',
+            label: 'Net cash flow',
             value: summary?.netCashFlow.value,
             change: summary?.netCashFlow.changePercent,
             color: (summary?.netCashFlow.value ?? 0) < 0
-                ? AppColors.danger
-                : AppColors.success,
+                ? AppColors.dangerInk
+                : AppColors.successInk,
             icon: Icons.swap_vert_rounded,
             percent: false,
           ),
@@ -334,7 +433,7 @@ class _InsightsPageState extends State<InsightsPage> {
             percent: true,
           ),
           (
-            label: 'Debt still owed',
+            label: 'Credit-card outstanding',
             value: summary?.totalLiabilities.value,
             change: summary?.totalLiabilities.changePercent,
             color: AppColors.warning,
@@ -346,6 +445,15 @@ class _InsightsPageState extends State<InsightsPage> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _coachHero(),
+        const SizedBox(height: 18),
+        _aiSummaryCard(),
+        if (_insightDisclaimer.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Semantics(
+            label: 'AI guidance disclaimer version $_insightDisclaimerVersion',
+            child: Text(_insightDisclaimer, style: muted(AppTextSizes.caption)),
+          ),
+        ],
         const SizedBox(height: 18),
         _sectionLabel('Money snapshot', periodStore.value.label),
         const SizedBox(height: 10),
@@ -386,9 +494,98 @@ class _InsightsPageState extends State<InsightsPage> {
     );
   }
 
+  Widget _aiSummaryCard() {
+    final summary = _aiSummary;
+    final sources =
+        summary?.sourceInsightIds
+            .map(_insightById)
+            .whereType<InsightItem>()
+            .toList() ??
+        const <InsightItem>[];
+    return FinCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'PREMIUM AI BRIEF',
+            style: GoogleFonts.dmSans(
+              fontSize: AppTextSizes.small,
+              fontWeight: FontWeight.w700,
+              letterSpacing: .8,
+              color: AppColors.primary,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            summary?.headline ?? 'Your Weekly AI Brief',
+            style: textStyle(
+              AppTextSizes.title,
+              weight: FontWeight.w600,
+              color: AppColors.ink,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            summary?.summary ??
+                (_isPaid
+                    ? _canGenerateAiBrief
+                          ? 'Your included brief connects and prioritizes your most important financial insights. Manual generation or refresh uses shared AI credits.'
+                          : 'Your Weekly AI Brief appears after at least two different financial insights are available.'
+                    : 'Premium connects and prioritizes advanced financial insights in one personalized weekly brief.'),
+            style: muted(AppTextSizes.label),
+          ),
+          if (summary != null) ...[
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 7,
+              runSpacing: 7,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  'Based on ${summary.sourceInsightIds.length} financial insights',
+                  style: muted(AppTextSizes.small),
+                ),
+                ...sources.map(
+                  (insight) => ActionChip(
+                    label: Text(_typeLabel(insight.type)),
+                    onPressed: () => _focusInsight(insight.id),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            ...summary.actions.map(
+              (action) => Padding(
+                padding: const EdgeInsets.only(bottom: 5),
+                child: Text('• $action', style: muted(AppTextSizes.small)),
+              ),
+            ),
+          ],
+          const SizedBox(height: 12),
+          FilledButton(
+            onPressed: _aiSummaryLoading || (_isPaid && !_canGenerateAiBrief)
+                ? null
+                : _generateAiSummary,
+            child: Text(
+              _aiSummaryLoading
+                  ? 'Preparing…'
+                  : !_isPaid
+                  ? 'View Premium'
+                  : !_canGenerateAiBrief
+                  ? 'Needs 2 insights'
+                  : summary == null
+                  ? 'Generate brief · uses AI credits'
+                  : 'Refresh brief · uses AI credits',
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _coachHero() {
     final summary = _summary;
-    final score = _health?.value?.clamp(0, 100).toDouble();
+    final score = _health?.score;
     final savingsRate = summary?.savingsRate.value ?? 0;
     final expenses = summary?.totalExpenses.value ?? 0;
     final income = summary?.totalIncome.value ?? 0;
@@ -430,7 +627,7 @@ class _InsightsPageState extends State<InsightsPage> {
         border: Border.all(color: AppColors.cardBorder),
         boxShadow: const [
           BoxShadow(
-            color: Color(0x0D211D35),
+            color: AppColors.shadowSubtle,
             blurRadius: 20,
             offset: Offset(0, 7),
           ),
@@ -457,8 +654,8 @@ class _InsightsPageState extends State<InsightsPage> {
                 child: Text(
                   'FINANCIAL COACH · ${periodStore.value.label.toUpperCase()}',
                   style: GoogleFonts.dmSans(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
+                    fontSize: AppTextSizes.small,
+                    fontWeight: FontWeight.w700,
                     letterSpacing: 0.7,
                     color: AppColors.primaryStrong,
                   ),
@@ -468,10 +665,12 @@ class _InsightsPageState extends State<InsightsPage> {
               Text(
                 headline,
                 style: GoogleFonts.dmSans(
-                  fontSize: compact ? 22 : 27,
+                  fontSize: compact
+                      ? AppTextSizes.headline
+                      : AppTextSizes.display,
                   height: 1.12,
                   letterSpacing: -0.7,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w700,
                   color: AppColors.ink,
                 ),
               ),
@@ -479,7 +678,7 @@ class _InsightsPageState extends State<InsightsPage> {
               Text(
                 body,
                 style: GoogleFonts.dmSans(
-                  fontSize: 12.5,
+                  fontSize: AppTextSizes.label,
                   height: 1.55,
                   color: AppColors.bodyText,
                 ),
@@ -509,17 +708,17 @@ class _InsightsPageState extends State<InsightsPage> {
                             Text(
                               'BEST NEXT MOVE',
                               style: GoogleFonts.dmSans(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w800,
+                                fontSize: AppTextSizes.small,
+                                fontWeight: FontWeight.w700,
                                 letterSpacing: 0.7,
-                                color: AppColors.warning,
+                                color: AppColors.warningInk,
                               ),
                             ),
                             const SizedBox(height: 4),
                             Text(
                               focus!.action!,
                               style: GoogleFonts.dmSans(
-                                fontSize: 12,
+                                fontSize: AppTextSizes.small,
                                 height: 1.45,
                                 fontWeight: FontWeight.w600,
                                 color: AppColors.ink,
@@ -536,6 +735,7 @@ class _InsightsPageState extends State<InsightsPage> {
           );
           final scoreCard = _CoachScore(
             score: score,
+            label: _health?.label,
             balance: summary?.totalBalance.value,
             savingsRate: savingsRate,
             spendingRate: spendingRate,
@@ -567,14 +767,14 @@ class _InsightsPageState extends State<InsightsPage> {
         Expanded(
           child: Text(
             title,
-            style: GoogleFonts.dmSans(
-              fontSize: 16,
-              fontWeight: FontWeight.w700,
+            style: textStyle(
+              AppTextSizes.bodyLarge,
+              weight: FontWeight.w600,
               color: AppColors.ink,
             ),
           ),
         ),
-        Text(subtitle, style: muted(12)),
+        Text(subtitle, style: muted(AppTextSizes.small)),
       ],
     );
   }
@@ -623,11 +823,11 @@ class _InsightsPageState extends State<InsightsPage> {
           children: [
             _PlanStat(
               label: 'Active budgets',
-              value: '${_budgets.length}',
+              value: '$_activeBudgetCount',
               detail: atRisk == 0
                   ? 'All tracked budgets look safe'
                   : '$atRisk need attention',
-              color: atRisk == 0 ? AppColors.success : AppColors.warning,
+              color: atRisk == 0 ? AppColors.successInk : AppColors.warningInk,
             ),
             const SizedBox(height: 12),
             _PlanStat(
@@ -657,31 +857,8 @@ class _InsightsPageState extends State<InsightsPage> {
               )
             : Column(
                 children: [
-                  _HealthDriver(
-                    label: 'Savings rate',
-                    value: _health!.savingsRate,
-                    max: 30,
-                  ),
-                  _HealthDriver(
-                    label: 'Budget discipline',
-                    value: _health!.budgetDiscipline,
-                    max: 25,
-                  ),
-                  _HealthDriver(
-                    label: 'Goal progress',
-                    value: _health!.goalProgress,
-                    max: 20,
-                  ),
-                  _HealthDriver(
-                    label: 'Spending stability',
-                    value: _health!.spendingStability,
-                    max: 15,
-                  ),
-                  _HealthDriver(
-                    label: 'Financial habits',
-                    value: _health!.financialHabits,
-                    max: 10,
-                  ),
+                  for (final driver in _health!.drivers)
+                    _HealthDriver(driver: driver),
                 ],
               ),
       ),
@@ -734,9 +911,9 @@ class _InsightsPageState extends State<InsightsPage> {
                   children: [
                     Text(
                       'Personalized guidance',
-                      style: GoogleFonts.dmSans(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
+                      style: textStyle(
+                        AppTextSizes.bodyLarge,
+                        weight: FontWeight.w600,
                         color: AppColors.ink,
                       ),
                     ),
@@ -744,13 +921,13 @@ class _InsightsPageState extends State<InsightsPage> {
                       const SizedBox(height: 5),
                       Text(
                         'Compared with the preceding period of equal length. Choose a month for monthly forecasts.',
-                        style: muted(12),
+                        style: muted(AppTextSizes.small),
                       ),
                     ],
                     const SizedBox(height: 5),
                     Text(
                       'Signals are ranked by urgency, with a practical next step for each.',
-                      style: muted(12),
+                      style: muted(AppTextSizes.small),
                     ),
                   ],
                 ),
@@ -769,9 +946,9 @@ class _InsightsPageState extends State<InsightsPage> {
                   ),
                   child: Text(
                     '$_total insights',
-                    style: GoogleFonts.dmSans(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
+                    style: textStyle(
+                      AppTextSizes.small,
+                      weight: FontWeight.w600,
                       color: AppColors.bodyText,
                     ),
                   ),
@@ -827,7 +1004,10 @@ class _InsightsPageState extends State<InsightsPage> {
                   ),
                 ),
                 const SizedBox(width: 12),
-                Text('Reviewing this period…', style: muted(13)),
+                Text(
+                  'Reviewing this period…',
+                  style: muted(AppTextSizes.label),
+                ),
               ],
             ),
           ),
@@ -910,12 +1090,17 @@ class _InsightsPageState extends State<InsightsPage> {
               children: _visibleInsights.map((insight) {
                 return SizedBox(
                   width: width,
-                  child: _InsightCard(
-                    insight: insight,
-                    busy: _busyInsights.contains(insight.id),
-                    onRead: () => _markRead(insight),
-                    onDismiss: () => _dismiss(insight),
-                    onUpgrade: _upgrade,
+                  child: KeyedSubtree(
+                    key: _insightKeys.putIfAbsent(insight.id, GlobalKey.new),
+                    child: _InsightCard(
+                      insight: insight,
+                      busy: _busyInsights.contains(insight.id),
+                      onRead: () => _markRead(insight),
+                      onDismiss: () => _dismiss(insight),
+                      onUpgrade: _upgrade,
+                      onExplain: () => _explain(insight),
+                      aiExplanation: _aiExplanations[insight.id],
+                    ),
                   ),
                 );
               }).toList(),
@@ -941,10 +1126,7 @@ class _InsightsPageState extends State<InsightsPage> {
           Expanded(
             child: Text(
               _interactionError!,
-              style: GoogleFonts.dmSans(
-                fontSize: 12,
-                color: AppColors.dangerInk,
-              ),
+              style: textStyle(AppTextSizes.small, color: AppColors.dangerInk),
             ),
           ),
         ],
@@ -968,7 +1150,7 @@ class _InsightsPageState extends State<InsightsPage> {
               )
             : Text(
                 _hasMore ? 'Scroll for more' : 'You’re all caught up',
-                style: muted(12),
+                style: muted(AppTextSizes.small),
               ),
       ),
     );
@@ -977,6 +1159,7 @@ class _InsightsPageState extends State<InsightsPage> {
 
 class _CoachScore extends StatelessWidget {
   final double? score;
+  final String? label;
   final double? balance;
   final double savingsRate;
   final double? spendingRate;
@@ -984,6 +1167,7 @@ class _CoachScore extends StatelessWidget {
 
   const _CoachScore({
     required this.score,
+    required this.label,
     required this.balance,
     required this.savingsRate,
     required this.spendingRate,
@@ -992,15 +1176,15 @@ class _CoachScore extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final value = score ?? savingsRate.clamp(0, 100).toDouble();
+    final value = score ?? 0;
     final hasScore = score != null;
     final scoreColor = !hasScore
-        ? AppColors.primary
+        ? AppColors.muted
         : value >= 75
-        ? AppColors.success
+        ? AppColors.successInk
         : value >= 50
-        ? AppColors.warning
-        : AppColors.danger;
+        ? AppColors.warningInk
+        : AppColors.dangerInk;
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -1033,10 +1217,14 @@ class _CoachScore extends StatelessWidget {
                   ),
                 ),
                 Text(
-                  loading ? '…' : value.toStringAsFixed(0),
-                  style: GoogleFonts.dmSans(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w800,
+                  loading
+                      ? '…'
+                      : hasScore
+                      ? value.toStringAsFixed(0)
+                      : '—',
+                  style: textStyle(
+                    AppTextSizes.headline,
+                    weight: FontWeight.w700,
                     color: AppColors.ink,
                   ),
                 ),
@@ -1049,10 +1237,14 @@ class _CoachScore extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  hasScore ? 'Financial health' : 'Savings pulse',
-                  style: GoogleFonts.dmSans(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
+                  hasScore
+                      ? 'Financial health'
+                      : (label?.isNotEmpty == true
+                            ? label!
+                            : 'Score unavailable'),
+                  style: textStyle(
+                    AppTextSizes.small,
+                    weight: FontWeight.w600,
                     color: AppColors.ink,
                   ),
                 ),
@@ -1094,14 +1286,14 @@ class _HeroStat extends StatelessWidget {
       Expanded(
         child: Text(
           label,
-          style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.muted),
+          style: textStyle(AppTextSizes.small, color: AppColors.muted),
         ),
       ),
       Text(
         value,
-        style: GoogleFonts.dmSans(
-          fontSize: 12,
-          fontWeight: FontWeight.w700,
+        style: textStyle(
+          AppTextSizes.small,
+          weight: FontWeight.w600,
           color: AppColors.ink,
         ),
       ),
@@ -1156,7 +1348,7 @@ class _MetricCard extends StatelessWidget {
           metric.label,
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
-          style: muted(12),
+          style: muted(AppTextSizes.small),
         ),
         const SizedBox(height: 4),
         SizedBox(
@@ -1164,7 +1356,7 @@ class _MetricCard extends StatelessWidget {
           child: FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
-            child: Text(_value, style: _valueStyle(15)),
+            child: Text(_value, style: _valueStyle(AppTextSizes.bodyLarge)),
           ),
         ),
         const SizedBox(height: 3),
@@ -1175,10 +1367,7 @@ class _MetricCard extends StatelessWidget {
                   formatSignedPercent(change),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.dmSans(
-                    fontSize: 12,
-                    color: AppColors.muted,
-                  ),
+                  style: textStyle(AppTextSizes.small, color: AppColors.muted),
                 )
               : null,
         ),
@@ -1190,13 +1379,13 @@ class _MetricCard extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(metric.label, style: muted(12)),
+        Text(metric.label, style: muted(AppTextSizes.small)),
         const SizedBox(height: 4),
         Text(
           _value,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: _valueStyle(17),
+          style: _valueStyle(AppTextSizes.title),
         ),
         if (!loading && change != null) ...[
           const SizedBox(height: 3),
@@ -1204,7 +1393,7 @@ class _MetricCard extends StatelessWidget {
             '${formatSignedPercent(change)} vs previous period',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.muted),
+            style: textStyle(AppTextSizes.small, color: AppColors.muted),
           ),
         ],
       ],
@@ -1233,11 +1422,7 @@ class _MetricCard extends StatelessWidget {
       : formatCurrency(metric.value);
 
   TextStyle _valueStyle(double size) {
-    return GoogleFonts.dmSans(
-      fontSize: size,
-      fontWeight: FontWeight.w800,
-      color: AppColors.ink,
-    );
+    return textStyle(size, weight: FontWeight.w700, color: AppColors.ink);
   }
 }
 
@@ -1283,9 +1468,9 @@ class _DetailCard extends StatelessWidget {
                 children: [
                   Text(
                     title,
-                    style: GoogleFonts.dmSans(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
+                    style: textStyle(
+                      AppTextSizes.label,
+                      weight: FontWeight.w600,
                       color: AppColors.ink,
                     ),
                   ),
@@ -1294,7 +1479,7 @@ class _DetailCard extends StatelessWidget {
                     subtitle,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: muted(12),
+                    style: muted(AppTextSizes.small),
                   ),
                 ],
               ),
@@ -1313,9 +1498,9 @@ class _DetailCard extends StatelessWidget {
               children: [
                 Text(
                   actionLabel,
-                  style: GoogleFonts.dmSans(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w700,
+                  style: textStyle(
+                    AppTextSizes.caption,
+                    weight: FontWeight.w600,
                     color: AppColors.primary,
                   ),
                 ),
@@ -1360,17 +1545,17 @@ class _CategoryRow extends StatelessWidget {
                   category.name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.dmSans(
-                    fontSize: 10.5,
+                  style: textStyle(
+                    AppTextSizes.caption,
                     color: AppColors.bodyText,
                   ),
                 ),
               ),
               Text(
                 formatCurrency(category.amount),
-                style: GoogleFonts.dmSans(
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w700,
+                style: textStyle(
+                  AppTextSizes.caption,
+                  weight: FontWeight.w600,
                   color: AppColors.ink,
                 ),
               ),
@@ -1380,7 +1565,7 @@ class _CategoryRow extends StatelessWidget {
                 child: Text(
                   '${share.toStringAsFixed(0)}%',
                   textAlign: TextAlign.end,
-                  style: muted(12),
+                  style: muted(AppTextSizes.small),
                 ),
               ),
             ],
@@ -1418,9 +1603,9 @@ class _PlanStat extends StatelessWidget {
       children: [
         Text(
           value,
-          style: GoogleFonts.dmSans(
-            fontSize: 24,
-            fontWeight: FontWeight.w800,
+          style: textStyle(
+            AppTextSizes.headlineLarge,
+            weight: FontWeight.w700,
             color: color,
           ),
         ),
@@ -1431,9 +1616,9 @@ class _PlanStat extends StatelessWidget {
             children: [
               Text(
                 label,
-                style: GoogleFonts.dmSans(
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w700,
+                style: textStyle(
+                  AppTextSizes.caption,
+                  weight: FontWeight.w600,
                   color: AppColors.ink,
                 ),
               ),
@@ -1442,7 +1627,7 @@ class _PlanStat extends StatelessWidget {
                 detail,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: muted(12),
+                style: muted(AppTextSizes.small),
               ),
             ],
           ),
@@ -1453,19 +1638,14 @@ class _PlanStat extends StatelessWidget {
 }
 
 class _HealthDriver extends StatelessWidget {
-  final String label;
-  final double? value;
-  final double max;
+  final HealthDriver driver;
 
-  const _HealthDriver({
-    required this.label,
-    required this.value,
-    required this.max,
-  });
+  const _HealthDriver({required this.driver});
 
   @override
   Widget build(BuildContext context) {
-    final amount = value ?? 0;
+    final amount = driver.points ?? 0;
+    final max = driver.max;
     return Padding(
       padding: const EdgeInsets.only(bottom: 9),
       child: Row(
@@ -1473,10 +1653,10 @@ class _HealthDriver extends StatelessWidget {
           SizedBox(
             width: 92,
             child: Text(
-              label,
+              driver.name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: muted(12),
+              style: muted(AppTextSizes.small),
             ),
           ),
           const SizedBox(width: 7),
@@ -1491,9 +1671,11 @@ class _HealthDriver extends StatelessWidget {
           SizedBox(
             width: 37,
             child: Text(
-              '${amount.toStringAsFixed(0)}/${max.toStringAsFixed(0)}',
+              driver.excluded
+                  ? '—'
+                  : '${amount.toStringAsFixed(0)}/${max.toStringAsFixed(0)}',
               textAlign: TextAlign.end,
-              style: muted(12),
+              style: muted(AppTextSizes.small),
             ),
           ),
         ],
@@ -1516,7 +1698,11 @@ class _CompactEmpty extends StatelessWidget {
       borderRadius: AppRadii.card,
       border: Border.all(color: AppColors.line),
     ),
-    child: Text(label, textAlign: TextAlign.center, style: muted(10.5)),
+    child: Text(
+      label,
+      textAlign: TextAlign.center,
+      style: muted(AppTextSizes.caption),
+    ),
   );
 }
 
@@ -1550,9 +1736,9 @@ class _InsightFilterChip extends StatelessWidget {
         ),
         child: Text(
           '$label  $count',
-          style: GoogleFonts.dmSans(
-            fontSize: 10.5,
-            fontWeight: FontWeight.w700,
+          style: textStyle(
+            AppTextSizes.caption,
+            weight: FontWeight.w600,
             color: selected ? Colors.white : AppColors.bodyText,
           ),
         ),
@@ -1567,6 +1753,8 @@ class _InsightCard extends StatelessWidget {
   final VoidCallback onRead;
   final VoidCallback onDismiss;
   final VoidCallback onUpgrade;
+  final VoidCallback onExplain;
+  final AiInsightNarrative? aiExplanation;
 
   const _InsightCard({
     required this.insight,
@@ -1574,6 +1762,8 @@ class _InsightCard extends StatelessWidget {
     required this.onRead,
     required this.onDismiss,
     required this.onUpgrade,
+    required this.onExplain,
+    required this.aiExplanation,
   });
 
   bool get _partiallyLocked =>
@@ -1615,8 +1805,8 @@ class _InsightCard extends StatelessWidget {
                           Text(
                             _typeLabel(insight.type).toUpperCase(),
                             style: GoogleFonts.dmSans(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
+                              fontSize: AppTextSizes.small,
+                              fontWeight: FontWeight.w600,
                               letterSpacing: 0.7,
                               color: AppColors.muted,
                             ),
@@ -1632,10 +1822,10 @@ class _InsightCard extends StatelessWidget {
                                 borderRadius: AppRadii.pill,
                               ),
                               child: Text(
-                                'PREMIUM',
+                                'ADVANCED',
                                 style: GoogleFonts.dmSans(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w800,
+                                  fontSize: AppTextSizes.small,
+                                  fontWeight: FontWeight.w700,
                                   letterSpacing: 0.6,
                                   color: AppColors.primary,
                                 ),
@@ -1647,9 +1837,9 @@ class _InsightCard extends StatelessWidget {
                       Text(
                         insight.title,
                         style: GoogleFonts.dmSans(
-                          fontSize: 15,
+                          fontSize: AppTextSizes.bodyLarge,
                           height: 1.3,
-                          fontWeight: FontWeight.w700,
+                          fontWeight: FontWeight.w600,
                           color: AppColors.ink,
                         ),
                       ),
@@ -1662,7 +1852,7 @@ class _InsightCard extends StatelessWidget {
             Text(
               insight.message,
               style: GoogleFonts.dmSans(
-                fontSize: 12.5,
+                fontSize: AppTextSizes.label,
                 height: 1.55,
                 color: AppColors.bodyText,
               ),
@@ -1685,13 +1875,13 @@ class _InsightCard extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text(metric.label, style: muted(12)),
+                        Text(metric.label, style: muted(AppTextSizes.small)),
                         const SizedBox(height: 3),
                         Text(
                           _formatMetric(metric),
-                          style: GoogleFonts.dmSans(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
+                          style: textStyle(
+                            AppTextSizes.small,
+                            weight: FontWeight.w600,
                             color: AppColors.ink,
                           ),
                         ),
@@ -1730,17 +1920,21 @@ class _InsightCard extends StatelessWidget {
                             children: [
                               Text(
                                 insight.access.locked
-                                    ? 'Unlock this insight'
+                                    ? 'Unlock Advanced Insights'
                                     : 'Unlock the full analysis',
-                                style: GoogleFonts.dmSans(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
+                                style: textStyle(
+                                  AppTextSizes.small,
+                                  weight: FontWeight.w600,
                                   color: AppColors.primaryStrong,
                                 ),
                               ),
-                              if (insight.action?.isNotEmpty == true) ...[
+                              if (!insight.access.locked &&
+                                  insight.action?.isNotEmpty == true) ...[
                                 const SizedBox(height: 2),
-                                Text(insight.action!, style: muted(12)),
+                                Text(
+                                  insight.action!,
+                                  style: muted(AppTextSizes.small),
+                                ),
                               ],
                             ],
                           ),
@@ -1768,8 +1962,8 @@ class _InsightCard extends StatelessWidget {
                     Text(
                       'NEXT STEP',
                       style: GoogleFonts.dmSans(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
+                        fontSize: AppTextSizes.small,
+                        fontWeight: FontWeight.w700,
                         letterSpacing: 0.7,
                         color: AppColors.primary,
                       ),
@@ -1778,7 +1972,7 @@ class _InsightCard extends StatelessWidget {
                     Text(
                       insight.action!,
                       style: GoogleFonts.dmSans(
-                        fontSize: 12,
+                        fontSize: AppTextSizes.small,
                         height: 1.4,
                         color: AppColors.primaryStrong,
                       ),
@@ -1786,47 +1980,95 @@ class _InsightCard extends StatelessWidget {
                   ],
                 ),
               ),
-            const SizedBox(height: 13),
-            Container(
-              padding: const EdgeInsets.only(top: 10),
-              decoration: const BoxDecoration(
-                border: Border(top: BorderSide(color: AppColors.line)),
-              ),
-              child: Row(
-                children: [
-                  if (busy)
-                    const SizedBox(
-                      width: 15,
-                      height: 15,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: AppColors.primary,
+            if (aiExplanation != null) ...[
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.primarySoft,
+                  borderRadius: AppRadii.card,
+                  border: Border.all(
+                    color: AppColors.primary.withValues(alpha: .22),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      aiExplanation!.headline,
+                      style: textStyle(
+                        AppTextSizes.label,
+                        weight: FontWeight.w600,
+                        color: AppColors.ink,
                       ),
-                    )
-                  else if (insight.isRead)
-                    Text('Read', style: muted(12))
-                  else
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      aiExplanation!.summary,
+                      style: muted(AppTextSizes.small),
+                    ),
+                    const SizedBox(height: 5),
+                    ...aiExplanation!.actions.map(
+                      (action) =>
+                          Text('• $action', style: muted(AppTextSizes.small)),
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      aiExplanation!.disclaimer,
+                      style: muted(AppTextSizes.caption),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            if (!insight.access.locked) ...[
+              const SizedBox(height: 13),
+              Container(
+                padding: const EdgeInsets.only(top: 10),
+                decoration: const BoxDecoration(
+                  border: Border(top: BorderSide(color: AppColors.line)),
+                ),
+                child: Row(
+                  children: [
                     TextButton(
-                      onPressed: onRead,
+                      onPressed: busy ? null : onExplain,
+                      child: const Text('Explain with AI · uses credits'),
+                    ),
+                    const SizedBox(width: 8),
+                    if (busy)
+                      const SizedBox(
+                        width: 15,
+                        height: 15,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: AppColors.primary,
+                        ),
+                      )
+                    else if (insight.isRead)
+                      Text('Read', style: muted(AppTextSizes.small))
+                    else
+                      TextButton(
+                        onPressed: onRead,
+                        style: TextButton.styleFrom(
+                          padding: EdgeInsets.zero,
+                          minimumSize: const Size(0, 34),
+                        ),
+                        child: const Text('Mark as read'),
+                      ),
+                    const Spacer(),
+                    TextButton(
+                      onPressed: busy ? null : onDismiss,
                       style: TextButton.styleFrom(
+                        foregroundColor: AppColors.muted,
                         padding: EdgeInsets.zero,
                         minimumSize: const Size(0, 34),
                       ),
-                      child: const Text('Mark as read'),
+                      child: const Text('Dismiss'),
                     ),
-                  const Spacer(),
-                  TextButton(
-                    onPressed: busy ? null : onDismiss,
-                    style: TextButton.styleFrom(
-                      foregroundColor: AppColors.muted,
-                      padding: EdgeInsets.zero,
-                      minimumSize: const Size(0, 34),
-                    ),
-                    child: const Text('Dismiss'),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
+            ],
           ],
         ),
       ),
@@ -1845,7 +2087,10 @@ class _InsightCard extends StatelessWidget {
           padding: const EdgeInsets.only(bottom: 7),
           child: Row(
             children: [
-              SizedBox(width: 58, child: Text(item.label, style: muted(12))),
+              SizedBox(
+                width: 58,
+                child: Text(item.label, style: muted(AppTextSizes.small)),
+              ),
               Expanded(
                 child: ClipRRect(
                   borderRadius: AppRadii.pill,
@@ -1863,9 +2108,9 @@ class _InsightCard extends StatelessWidget {
                 child: Text(
                   formatCurrency(item.value),
                   textAlign: TextAlign.end,
-                  style: GoogleFonts.dmSans(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
+                  style: textStyle(
+                    AppTextSizes.small,
+                    weight: FontWeight.w600,
                     color: AppColors.ink,
                   ),
                 ),
@@ -1928,7 +2173,7 @@ class _InsightCard extends StatelessWidget {
       child: Text(
         text,
         style: GoogleFonts.dmSans(
-          fontSize: 12,
+          fontSize: AppTextSizes.small,
           height: 1.45,
           color: AppColors.bodyText,
         ),
@@ -1950,7 +2195,6 @@ String _typeLabel(String type) {
     'spending_pace': 'Spending pace',
     'subscription_audit': 'Subscriptions',
     'burn_rate_runway': 'Budget forecast',
-    'smart_goal_booster': 'Goal booster',
     'weekend_spike': 'Behavior',
     'category_change': 'Category change',
     'budget_risk': 'Budget risk',

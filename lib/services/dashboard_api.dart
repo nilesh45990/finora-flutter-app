@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:intl/intl.dart';
 
 import '../constants/api.dart';
@@ -5,6 +7,38 @@ import '../state/period.dart';
 import '../utils/coercion.dart';
 import '../utils/number_parsers.dart';
 import 'auth_api.dart';
+
+class RecurringTemplateDetail {
+  final int recurringFrequencyId;
+  final int intervalCount;
+  final String startDate;
+  final String? endDate;
+  final String createMode;
+  final bool reminderEnabled;
+
+  const RecurringTemplateDetail({
+    required this.recurringFrequencyId,
+    required this.intervalCount,
+    required this.startDate,
+    this.endDate,
+    required this.createMode,
+    required this.reminderEnabled,
+  });
+
+  factory RecurringTemplateDetail.fromJson(Map<String, dynamic> json) {
+    int intValue(dynamic value, int fallback) => value is num
+        ? value.toInt()
+        : int.tryParse('${value ?? ''}') ?? fallback;
+    return RecurringTemplateDetail(
+      recurringFrequencyId: intValue(json['recurring_frequency_id'], 3),
+      intervalCount: intValue(json['interval_count'], 1),
+      startDate: '${json['start_date'] ?? ''}',
+      endDate: json['end_date']?.toString(),
+      createMode: '${json['create_mode'] ?? 'AUTO_CREATE'}',
+      reminderEnabled: parseOptionalBool(json['reminder_enabled']) == true,
+    );
+  }
+}
 
 /// Transaction detail returned by GET /api/v1/transactions/:id.
 class TransactionDetail {
@@ -26,6 +60,8 @@ class TransactionDetail {
   final String? toAccountType;
   final String? paymentMethodId;
   final bool isRecurring;
+  final bool excludeFromBudget;
+  final RecurringTemplateDetail? recurringTemplate;
 
   const TransactionDetail({
     required this.id,
@@ -46,6 +82,8 @@ class TransactionDetail {
     this.toAccountType,
     this.paymentMethodId,
     this.isRecurring = false,
+    this.excludeFromBudget = false,
+    this.recurringTemplate,
   });
 
   factory TransactionDetail.fromJson(Map<String, dynamic> json) {
@@ -72,6 +110,12 @@ class TransactionDetail {
       isRecurring:
           parseOptionalBool(json['is_recurring']) == true ||
           json['recurring_template_id'] != null,
+      excludeFromBudget: parseOptionalBool(json['exclude_from_budget']) == true,
+      recurringTemplate: json['recurring_template'] is Map<String, dynamic>
+          ? RecurringTemplateDetail.fromJson(
+              json['recurring_template'] as Map<String, dynamic>,
+            )
+          : null,
     );
   }
 }
@@ -138,7 +182,19 @@ String formatDateTime(String? value) {
   if (value == null || value.isEmpty) return '—';
   final date = DateTime.tryParse(value);
   if (date == null) return value;
-  return _dateTime.format(date);
+  // Server timestamps arrive in UTC; show them in the user's local time.
+  return _dateTime.format(date.isUtc ? date.toLocal() : date);
+}
+
+final DateFormat _monthLabel = DateFormat('MMM yy');
+
+/// Label for one chart point: a month for monthly buckets, otherwise a day.
+String formatChartPointDate(String? value, {required bool monthly}) {
+  if (!monthly) return formatShortDate(value);
+  if (value == null || value.isEmpty) return '—';
+  final date = DateTime.tryParse(value);
+  if (date == null) return value;
+  return _monthLabel.format(date);
 }
 
 String formatChartRange(String? start, String? end) {
@@ -202,6 +258,7 @@ class DashboardMetric {
 
 class DashboardSummary {
   final DashboardMetric totalBalance;
+  final double openingBalance;
   final DashboardMetric totalIncome;
   final DashboardMetric totalExpenses;
   final DashboardMetric accountOutflow;
@@ -215,9 +272,11 @@ class DashboardSummary {
   final DashboardMetric totalSavings;
   final DashboardMetric totalLiabilities;
   final DashboardMetric savingsRate;
+  final SafeToSpend? safeToSpend;
 
   const DashboardSummary({
     required this.totalBalance,
+    required this.openingBalance,
     required this.totalIncome,
     required this.totalExpenses,
     required this.accountOutflow,
@@ -231,6 +290,7 @@ class DashboardSummary {
     required this.totalSavings,
     required this.totalLiabilities,
     required this.savingsRate,
+    required this.safeToSpend,
   });
 
   factory DashboardSummary.fromJson(Map<String, dynamic> json) {
@@ -244,8 +304,14 @@ class DashboardSummary {
       );
     }
 
+    final totalBalance = metric('totalBalance', 'total_balance');
+    final rawOpeningBalance = json['openingBalance'] ?? json['opening_balance'];
+
     return DashboardSummary(
-      totalBalance: metric('totalBalance', 'total_balance'),
+      totalBalance: totalBalance,
+      openingBalance: rawOpeningBalance == null
+          ? totalBalance.previousValue
+          : _num(rawOpeningBalance),
       totalIncome: metric('totalIncome', 'total_income'),
       totalExpenses: metric('totalExpenses', 'total_expenses'),
       accountOutflow: metric('accountOutflow', 'account_outflow'),
@@ -259,6 +325,60 @@ class DashboardSummary {
       totalSavings: metric('totalSavings', 'total_savings'),
       totalLiabilities: metric('totalLiabilities', 'total_liabilities'),
       savingsRate: metric('savingsRate', 'savings_rate'),
+      safeToSpend: json['safeToSpend'] is Map<String, dynamic>
+          ? SafeToSpend.fromJson(json['safeToSpend'] as Map<String, dynamic>)
+          : json['safe_to_spend'] is Map<String, dynamic>
+          ? SafeToSpend.fromJson(json['safe_to_spend'] as Map<String, dynamic>)
+          : null,
+    );
+  }
+}
+
+class SafeToSpend {
+  final double amount;
+  final double shortfall;
+  final double availableBalance;
+  final double upcomingCommitments;
+  final double budgetReserve;
+  final String asOfDate;
+  final String horizonDate;
+  final String? nextIncomeDate;
+  final String basis;
+  final int daysCovered;
+
+  const SafeToSpend({
+    required this.amount,
+    required this.shortfall,
+    required this.availableBalance,
+    required this.upcomingCommitments,
+    required this.budgetReserve,
+    required this.asOfDate,
+    required this.horizonDate,
+    required this.nextIncomeDate,
+    required this.basis,
+    required this.daysCovered,
+  });
+
+  factory SafeToSpend.fromJson(Map<String, dynamic> json) {
+    final rawDaysCovered = json['daysCovered'] ?? json['days_covered'];
+    return SafeToSpend(
+      amount: _num(json['amount']),
+      shortfall: _num(json['shortfall']),
+      availableBalance: _num(
+        json['availableBalance'] ?? json['available_balance'],
+      ),
+      upcomingCommitments: _num(
+        json['upcomingCommitments'] ?? json['upcoming_commitments'],
+      ),
+      budgetReserve: _num(json['budgetReserve'] ?? json['budget_reserve']),
+      asOfDate: '${json['asOfDate'] ?? json['as_of_date'] ?? ''}',
+      horizonDate: '${json['horizonDate'] ?? json['horizon_date'] ?? ''}',
+      nextIncomeDate: (json['nextIncomeDate'] ?? json['next_income_date'])
+          ?.toString(),
+      basis: '${json['basis'] ?? 'month_end'}',
+      daysCovered: rawDaysCovered is num
+          ? rawDaysCovered.toInt()
+          : int.tryParse('${rawDaysCovered ?? ''}') ?? 0,
     );
   }
 }
@@ -288,11 +408,17 @@ class ExpenseOverview {
   final String end;
   final List<ExpenseOverviewPoint> points;
 
+  /// Server bucket size: `day`, `week` or `month`.
+  final String bucket;
+
   const ExpenseOverview({
     required this.start,
     required this.end,
     required this.points,
+    this.bucket = 'day',
   });
+
+  bool get isMonthly => bucket == 'month';
 }
 
 class CategoryItem {
@@ -340,6 +466,7 @@ class CategoryData {
 class InsightItem {
   final String id;
   final String type;
+  final String ruleVersion;
   final String tone; // red | green | blue
   final String title;
   final String message;
@@ -353,6 +480,7 @@ class InsightItem {
   const InsightItem({
     required this.id,
     required this.type,
+    required this.ruleVersion,
     required this.tone,
     required this.title,
     required this.message,
@@ -374,6 +502,7 @@ class InsightItem {
     return InsightItem(
       id: json['id']?.toString() ?? '',
       type: json['type']?.toString() ?? 'cash_flow',
+      ruleVersion: json['ruleVersion']?.toString() ?? 'legacy-v0',
       tone: tone,
       title: json['title']?.toString() ?? '',
       message:
@@ -402,6 +531,7 @@ class InsightItem {
   InsightItem copyWith({bool? isRead}) => InsightItem(
     id: id,
     type: type,
+    ruleVersion: ruleVersion,
     tone: tone,
     title: title,
     message: message,
@@ -413,6 +543,24 @@ class InsightItem {
     isRead: isRead ?? this.isRead,
   );
 }
+
+// Where each insight's next step can actually be taken.
+const Map<String, String> _insightActionRoutes = {
+  'cash_flow': '/transactions',
+  'spending_pace': '/transactions',
+  'weekend_spike': '/transactions',
+  'category_overspend': '/categories',
+  'category_change': '/categories',
+  'budget_risk': '/budget',
+  'burn_rate_runway': '/budget',
+  'subscription_audit': '/recurring-payments',
+  'upcoming_bills': '/recurring-payments',
+};
+
+/// Screen for an insight's action; locked or unknown insights open Insights.
+String insightActionRoute(InsightItem insight) => insight.access.locked
+    ? '/insights'
+    : _insightActionRoutes[insight.type] ?? '/insights';
 
 class InsightAccess {
   final String tier;
@@ -538,12 +686,55 @@ class InsightFeedPage {
   final List<InsightItem> items;
   final int total;
   final bool hasMore;
+  final String disclaimer;
+  final String disclaimerVersion;
 
   const InsightFeedPage({
     required this.items,
     required this.total,
     required this.hasMore,
+    required this.disclaimer,
+    required this.disclaimerVersion,
   });
+}
+
+class AiInsightNarrative {
+  final int id;
+  final String kind;
+  final List<String> sourceInsightIds;
+  final String headline;
+  final String summary;
+  final List<String> actions;
+  final String disclaimer;
+  final String disclaimerVersion;
+  final String generatedAt;
+
+  const AiInsightNarrative({
+    required this.id,
+    required this.kind,
+    required this.sourceInsightIds,
+    required this.headline,
+    required this.summary,
+    required this.actions,
+    required this.disclaimer,
+    required this.disclaimerVersion,
+    required this.generatedAt,
+  });
+
+  factory AiInsightNarrative.fromJson(Map<String, dynamic> json) =>
+      AiInsightNarrative(
+        id: (json['id'] as num?)?.toInt() ?? 0,
+        kind: json['kind']?.toString() ?? '',
+        sourceInsightIds: _asList(json['sourceInsightIds'])
+            .map((value) => '$value')
+            .toList(),
+        headline: json['headline']?.toString() ?? '',
+        summary: json['summary']?.toString() ?? '',
+        actions: _asList(json['actions']).map((value) => '$value').toList(),
+        disclaimer: json['disclaimer']?.toString() ?? '',
+        disclaimerVersion: json['disclaimerVersion']?.toString() ?? '',
+        generatedAt: json['generatedAt']?.toString() ?? '',
+      );
 }
 
 class TxnItem {
@@ -742,6 +933,134 @@ class RecurringPaymentItem {
   }
 }
 
+class UpcomingPaymentsSummary {
+  final String asOfDate;
+  final String? windowStart;
+  final String? windowEnd;
+  final int totalCount;
+  final double totalAmount;
+  final int overdueCount;
+  final double overdueAmount;
+  final int dueTodayCount;
+  final double dueTodayAmount;
+  final int upcomingCount;
+  final double upcomingAmount;
+
+  const UpcomingPaymentsSummary({
+    required this.asOfDate,
+    this.windowStart,
+    this.windowEnd,
+    required this.totalCount,
+    required this.totalAmount,
+    required this.overdueCount,
+    required this.overdueAmount,
+    required this.dueTodayCount,
+    required this.dueTodayAmount,
+    required this.upcomingCount,
+    required this.upcomingAmount,
+  });
+
+  factory UpcomingPaymentsSummary.fromJson(Map<String, dynamic> json) {
+    int count(String camel, String snake) {
+      final value = json[camel] ?? json[snake];
+      return value is num ? value.toInt() : int.tryParse('$value') ?? 0;
+    }
+
+    return UpcomingPaymentsSummary(
+      asOfDate: (json['asOfDate'] ?? json['as_of_date'] ?? '').toString(),
+      windowStart: (json['windowStart'] ?? json['window_start'])?.toString(),
+      windowEnd: (json['windowEnd'] ?? json['window_end'])?.toString(),
+      totalCount: count('totalCount', 'total_count'),
+      totalAmount: _num(json['totalAmount'] ?? json['total_amount']),
+      overdueCount: count('overdueCount', 'overdue_count'),
+      overdueAmount: _num(json['overdueAmount'] ?? json['overdue_amount']),
+      dueTodayCount: count('dueTodayCount', 'due_today_count'),
+      dueTodayAmount: _num(json['dueTodayAmount'] ?? json['due_today_amount']),
+      upcomingCount: count('upcomingCount', 'upcoming_count'),
+      upcomingAmount: _num(json['upcomingAmount'] ?? json['upcoming_amount']),
+    );
+  }
+}
+
+class RecurringScheduleItem {
+  final String id;
+  final int sourceAccountId;
+  final String sourceAccountName;
+  final int? categoryId;
+  final String categoryName;
+  final String? categoryIcon;
+  final String type;
+  final double amount;
+  final int? paymentMethodId;
+  final int? destinationId;
+  final String? destinationType;
+  final String? description;
+  final String? note;
+  final int recurringFrequencyId;
+  final int intervalCount;
+  final String startDate;
+  final String? endDate;
+  final String nextRunDate;
+  final String createMode;
+  final String status;
+  final bool isDebtCommitment;
+
+  const RecurringScheduleItem({
+    required this.id,
+    required this.sourceAccountId,
+    required this.sourceAccountName,
+    this.categoryId,
+    required this.categoryName,
+    this.categoryIcon,
+    required this.type,
+    required this.amount,
+    this.paymentMethodId,
+    this.destinationId,
+    this.destinationType,
+    this.description,
+    this.note,
+    required this.recurringFrequencyId,
+    required this.intervalCount,
+    required this.startDate,
+    this.endDate,
+    required this.nextRunDate,
+    required this.createMode,
+    required this.status,
+    required this.isDebtCommitment,
+  });
+
+  factory RecurringScheduleItem.fromJson(Map<String, dynamic> json) {
+    int? intValue(dynamic value) => value == null
+        ? null
+        : value is num
+        ? value.toInt()
+        : int.tryParse('$value');
+    return RecurringScheduleItem(
+      id: '${json['id'] ?? ''}',
+      sourceAccountId: intValue(json['sourceAccountId']) ?? 0,
+      sourceAccountName: '${json['sourceAccountName'] ?? ''}',
+      categoryId: intValue(json['categoryId']),
+      categoryName: '${json['categoryName'] ?? 'Uncategorized'}',
+      categoryIcon: json['categoryIcon']?.toString(),
+      type: '${json['type'] ?? 'expense'}',
+      amount: _num(json['amount']),
+      paymentMethodId: intValue(json['paymentMethodId']),
+      destinationId: intValue(json['destinationId']),
+      destinationType: json['destinationType']?.toString(),
+      description: json['description']?.toString(),
+      note: json['note']?.toString(),
+      recurringFrequencyId: intValue(json['recurringFrequencyId']) ?? 3,
+      intervalCount: intValue(json['intervalCount']) ?? 1,
+      startDate: '${json['startDate'] ?? ''}',
+      endDate: json['endDate']?.toString(),
+      nextRunDate: '${json['nextRunDate'] ?? ''}',
+      createMode: '${json['createMode'] ?? 'AUTO_CREATE'}',
+      status: '${json['status'] ?? 'ACTIVE'}',
+      isDebtCommitment: json['isDebtCommitment'] == true,
+    );
+  }
+}
+
 class BudgetRow {
   final String id;
   final String name;
@@ -750,11 +1069,21 @@ class BudgetRow {
   final String categoryName;
   final String period;
   final double used;
+  final double actual;
+  final double excluded;
   final double limit;
   final double progress;
   final double remaining;
+  final int daysRemaining;
+  final double dailyAllowance;
+  final double projectedSpend;
+  final double projectedVariance;
+  final String paceStatus;
   final String startDate;
   final String? endDate;
+  final String cycleStart;
+  final String cycleEnd;
+  final String asOfDate;
   final List<int> alertThresholds;
   final String notes;
   final String status;
@@ -769,11 +1098,21 @@ class BudgetRow {
     this.categoryName = '',
     this.period = 'monthly',
     required this.used,
+    this.actual = 0,
+    this.excluded = 0,
     required this.limit,
     required this.progress,
     required this.remaining,
+    this.daysRemaining = 0,
+    this.dailyAllowance = 0,
+    this.projectedSpend = 0,
+    this.projectedVariance = 0,
+    this.paceStatus = 'ON_PACE',
     this.startDate = '',
     this.endDate,
+    this.cycleStart = '',
+    this.cycleEnd = '',
+    this.asOfDate = '',
     this.alertThresholds = const [],
     this.notes = '',
     this.status = 'active',
@@ -789,8 +1128,13 @@ class BudgetRow {
           json['spent'] ??
           json['used'],
     );
-    final progress = limit > 0
-        ? (used / limit * 100).clamp(0, 100).toDouble()
+    final progress = _num(
+      json['utilization_percentage'] ?? json['utilizationPercentage'],
+    );
+    final resolvedProgress = progress > 0
+        ? progress
+        : limit > 0
+        ? (used / limit * 100).clamp(0, double.infinity).toDouble()
         : 0.0;
     final category = json['category'];
     final categoryName =
@@ -801,6 +1145,7 @@ class BudgetRow {
             .toString();
     final name = (json['name'] ?? categoryName).toString();
     final rawThresholds = json['alert_thresholds'] ?? json['alertThresholds'];
+    final rawDaysRemaining = json['days_remaining'] ?? json['daysRemaining'];
     final thresholds = rawThresholds is List
         ? rawThresholds
               .map(
@@ -824,20 +1169,35 @@ class BudgetRow {
       categoryName: categoryName,
       period: (json['period'] ?? 'monthly').toString(),
       used: used,
+      actual: _num(json['actual_amount'] ?? json['actualAmount'] ?? used),
+      excluded: _num(json['excluded_amount'] ?? json['excludedAmount']),
       limit: limit,
-      progress: progress,
+      progress: resolvedProgress,
       remaining: _num(
         json['remaining_amount'] ?? json['remainingAmount'] ?? limit - used,
       ),
+      daysRemaining: rawDaysRemaining is num
+          ? rawDaysRemaining.toInt()
+          : int.tryParse('$rawDaysRemaining') ?? 0,
+      dailyAllowance: _num(json['daily_allowance'] ?? json['dailyAllowance']),
+      projectedSpend: _num(json['projected_spend'] ?? json['projectedSpend']),
+      projectedVariance: _num(
+        json['projected_variance'] ?? json['projectedVariance'],
+      ),
+      paceStatus: (json['pace_status'] ?? json['paceStatus'] ?? 'ON_PACE')
+          .toString(),
       startDate: (json['start_date'] ?? json['startDate'] ?? '').toString(),
       endDate: (json['end_date'] ?? json['endDate'])?.toString(),
+      cycleStart: (json['cycle_start'] ?? json['cycleStart'] ?? '').toString(),
+      cycleEnd: (json['cycle_end'] ?? json['cycleEnd'] ?? '').toString(),
+      asOfDate: (json['as_of_date'] ?? json['asOfDate'] ?? '').toString(),
       alertThresholds: thresholds,
       notes: (json['notes'] ?? '').toString(),
       status: (json['status'] ?? 'active').toString(),
       icon: categoryName.isNotEmpty
           ? categoryName.substring(0, 1).toUpperCase()
           : (name.isNotEmpty ? name.substring(0, 1).toUpperCase() : '•'),
-      tone: _budgetToneForProgress(progress),
+      tone: _budgetToneForProgress(resolvedProgress),
     );
   }
 }
@@ -848,6 +1208,10 @@ class GoalRow {
   final double target;
   final double contributed;
   final double progress;
+  final double? requiredMonthlyContribution;
+  final String? projectedCompletionDate;
+  final bool? isOnTrack;
+  final String projectionStatus;
   final String? targetDate;
   final String priority;
   final String status;
@@ -860,6 +1224,10 @@ class GoalRow {
     required this.target,
     required this.contributed,
     required this.progress,
+    this.requiredMonthlyContribution,
+    this.projectedCompletionDate,
+    this.isOnTrack,
+    this.projectionStatus = 'NO_PACE',
     this.targetDate,
     required this.priority,
     required this.status,
@@ -868,21 +1236,64 @@ class GoalRow {
   });
 }
 
+class HealthDriver {
+  final String key;
+  final String name;
+  final String description;
+  final double? points;
+  final double max;
+  final double? numerator;
+  final double? denominator;
+  final bool excluded;
+  final String? excludedReason;
+
+  const HealthDriver({
+    required this.key,
+    required this.name,
+    required this.description,
+    required this.points,
+    required this.max,
+    required this.numerator,
+    required this.denominator,
+    required this.excluded,
+    required this.excludedReason,
+  });
+
+  /// Plain-language numerator/denominator caption, or why the driver was left out.
+  String get basis {
+    if (excluded) return excludedReason ?? 'Not enough data yet';
+    final top = numerator ?? 0;
+    final bottom = denominator ?? 0;
+    switch (key) {
+      case 'savings_rate':
+        return 'Saved ${formatCurrency(top)} of ${formatCurrency(bottom)} income';
+      case 'emergency_cushion':
+        final months = bottom > 0 ? math.max(0, top) / bottom : 0;
+        return '${formatCurrency(top)} covers ${months.toStringAsFixed(1)} months of ${formatCurrency(bottom)} average spending';
+      case 'budget_adherence':
+        return '${top.round()} of ${bottom.round()} budgets within limit';
+      case 'debt_load':
+        return top > 0
+            ? '${formatCurrency(top)} monthly loan payments vs ${formatCurrency(bottom)} monthly income'
+            : 'No monthly loan commitments';
+      case 'consistency':
+        return 'Activity recorded on ${top.round()} of ${bottom.round()} target days';
+      default:
+        return description;
+    }
+  }
+}
+
 class HealthScore {
-  final double? value; // 0..100
-  final double? savingsRate;
-  final double? budgetDiscipline;
-  final double? goalProgress;
-  final double? spendingStability;
-  final double? financialHabits;
+  /// 0..100, or null when there is not enough data (for example, no income).
+  final double? score;
+  final String label;
+  final List<HealthDriver> drivers;
 
   const HealthScore({
-    this.value,
-    this.savingsRate,
-    this.budgetDiscipline,
-    this.goalProgress,
-    this.spendingStability,
-    this.financialHabits,
+    required this.score,
+    required this.label,
+    required this.drivers,
   });
 }
 
@@ -890,13 +1301,12 @@ class HealthScore {
 // Fetchers (endpoint paths mirror finora-web api modules)
 // ---------------------------------------------------------------------------
 
-Future<({List<TxnItem> items, int total})> fetchRecentTransactions({
-  required PeriodSelection period,
-}) async {
+Future<({List<TxnItem> items, int total, bool hasMore})>
+fetchRecentTransactions({required PeriodSelection period}) async {
   return _fetchTransactions(period, limit: 5, offset: 0);
 }
 
-Future<({List<TxnItem> items, int total})> fetchTransactions({
+Future<({List<TxnItem> items, int total, bool hasMore})> fetchTransactions({
   required PeriodSelection period,
   required int limit,
   required int offset,
@@ -949,8 +1359,23 @@ Future<List<TxnItem>> fetchAccountTransactions({
   }
 }
 
-Future<({List<TxnItem> items, int total})> _fetchTransactions(
-  PeriodSelection period, {
+/// One page of an account's activity across all time, newest first.
+Future<({List<TxnItem> items, int total, bool hasMore})>
+fetchAccountTransactionPage({
+  required String accountId,
+  required int limit,
+  required int offset,
+}) async {
+  return _fetchTransactions(
+    null,
+    limit: limit,
+    offset: offset,
+    account: accountId,
+  );
+}
+
+Future<({List<TxnItem> items, int total, bool hasMore})> _fetchTransactions(
+  PeriodSelection? period, {
   required int limit,
   required int offset,
   String? type,
@@ -962,12 +1387,13 @@ Future<({List<TxnItem> items, int total})> _fetchTransactions(
   String? search,
 }) async {
   final params = <String, String>{
-    ...period.toQuery(),
+    ...?period?.toQuery(),
     'offset': offset.toString(),
     'limit': limit.toString(),
     if (type != null && type != 'all') 'type': type,
     if (category != null && category.isNotEmpty) 'category': category,
-    if (account != null && account.isNotEmpty) 'from_account_id': account,
+    // Matches the account as source or destination, so incoming transfers show too.
+    if (account != null && account.isNotEmpty) 'related_account_id': account,
     if (fromAccount != null && fromAccount.isNotEmpty)
       'from_account_id': fromAccount,
     if (destinationType != null && destinationType.isNotEmpty)
@@ -978,8 +1404,13 @@ Future<({List<TxnItem> items, int total})> _fetchTransactions(
   };
   final query = Uri(queryParameters: params).query;
   final body = await apiGet('${ApiConfig.apiBase}/api/v1/transactions?$query');
-  final items = _asList(_unwrap(body));
-  int total = items.length;
+  final rawItems = _asList(_unwrap(body));
+  final items = rawItems
+      .whereType<Map<String, dynamic>>()
+      .map(TxnItem.fromJson)
+      .toList();
+  int? total;
+  bool? hasMore;
   if (body is Map<String, dynamic>) {
     final meta = body['meta'] ?? body['pagination'];
     if (meta is Map<String, dynamic>) {
@@ -987,19 +1418,19 @@ Future<({List<TxnItem> items, int total})> _fetchTransactions(
       if (t is num) {
         total = t.toInt();
       } else if (t is String) {
-        total = int.tryParse(t) ?? total;
+        total = int.tryParse(t);
       }
+      final more = meta['hasMore'] ?? meta['has_more'];
+      if (more is bool) hasMore = more;
     } else if (body['total'] is num) {
       total = (body['total'] as num).toInt();
     }
   }
-  return (
-    items: items
-        .whereType<Map<String, dynamic>>()
-        .map(TxnItem.fromJson)
-        .toList(),
-    total: total,
-  );
+  final resolvedTotal = total ?? offset + items.length;
+  final resolvedHasMore =
+      hasMore ??
+      (total != null ? offset + items.length < total : items.length == limit);
+  return (items: items, total: resolvedTotal, hasMore: resolvedHasMore);
 }
 
 /// GET /api/v1/transactions/:id — full transaction detail.
@@ -1012,6 +1443,10 @@ Future<TransactionDetail> fetchTransaction(String id) async {
 
 /// PATCH /api/v1/transactions/:id — update a transaction.
 /// Fields mirror the web's `UpdateTransactionRequest` (all optional).
+String _localTransactionDateFromTimestamp(int timestamp) =>
+    DateFormat('yyyy-MM-dd')
+        .format(DateTime.fromMillisecondsSinceEpoch(timestamp));
+
 Future<TransactionDetail> updateTransaction(
   String id, {
   double? amount,
@@ -1024,6 +1459,15 @@ Future<TransactionDetail> updateTransaction(
   String? description,
   int? date,
   String? editScope,
+  bool? isRecurring,
+  int? recurringFrequencyId,
+  int? intervalCount,
+  String? startDate,
+  String? endDate,
+  String? createMode,
+  bool? reminderEnabled,
+  bool? excludeFromBudget,
+  required int? paymentMethodId,
 }) async {
   final body = <String, dynamic>{};
   if (amount != null) body['amount'] = amount;
@@ -1034,13 +1478,33 @@ Future<TransactionDetail> updateTransaction(
   if (destinationType != null) body['destination_type'] = destinationType;
   if (note != null) body['note'] = note;
   if (description != null) body['description'] = description;
-  if (date != null) body['date'] = date;
+  if (date != null) {
+    body['date'] = date;
+    body['local_transaction_date'] = _localTransactionDateFromTimestamp(date);
+  }
   if (editScope != null) body['edit_scope'] = editScope;
+  if (isRecurring != null) body['is_recurring'] = isRecurring;
+  if (recurringFrequencyId != null) {
+    body['recurring_frequency_id'] = recurringFrequencyId;
+  }
+  if (intervalCount != null) body['interval_count'] = intervalCount;
+  if (startDate != null) body['start_date'] = startDate;
+  if (endDate != null) body['end_date'] = endDate;
+  if (createMode != null) body['create_mode'] = createMode;
+  if (reminderEnabled != null) body['reminder_enabled'] = reminderEnabled;
+  if (excludeFromBudget != null) {
+    body['exclude_from_budget'] = excludeFromBudget;
+  }
+  if (paymentMethodId != null) {
+    body['payment_method_id'] = paymentMethodId;
+  }
   final resp = await apiPatch(
     '${ApiConfig.apiBase}/api/v1/transactions/$id',
     body,
   );
   invalidateApiGetCache('${ApiConfig.apiBase}/api/v1/accounts');
+  invalidateApiGetCache('${ApiConfig.apiBase}/api/v1/transactions');
+  invalidateApiGetCache('${ApiConfig.apiBase}/api/v1/dashboard/upcoming-bills');
   final data = _unwrap(resp);
   if (data is Map<String, dynamic>) return TransactionDetail.fromJson(data);
   throw ApiException('Invalid update response', 200);
@@ -1054,6 +1518,12 @@ Future<void> deleteTransaction(String id, {String? reason}) async {
     '${ApiConfig.apiBase}/api/v1/transactions/$id',
     jsonBody: body.isNotEmpty ? body : null,
   );
+  invalidateApiGetCache('${ApiConfig.apiBase}/api/v1/accounts');
+}
+
+/// POST /api/v1/transactions/:id/restore — undo a recent soft-delete.
+Future<void> restoreTransaction(String id) async {
+  await apiPost('${ApiConfig.apiBase}/api/v1/transactions/$id/restore', null);
   invalidateApiGetCache('${ApiConfig.apiBase}/api/v1/accounts');
 }
 
@@ -1113,6 +1583,7 @@ class AccountOption {
   final double? availableCredit;
   final bool isDefault;
   final String? icon;
+  final int? defaultPaymentMethodId;
   const AccountOption({
     required this.id,
     required this.name,
@@ -1122,6 +1593,7 @@ class AccountOption {
     this.availableCredit,
     required this.isDefault,
     this.icon,
+    this.defaultPaymentMethodId,
   });
   factory AccountOption.fromJson(Map<String, dynamic> json) => AccountOption(
     id: json['id'] is num
@@ -1138,10 +1610,20 @@ class AccountOption {
         : _num(json['available_credit']),
     isDefault: json['is_default'] == true || json['is_default'] == 1,
     icon: json['icon']?.toString(),
+    defaultPaymentMethodId: parseOptionalInt(json['default_payment_method_id']),
   );
 
   bool get isSelectable => true;
 }
+
+int? defaultPaymentMethodIdForAccount(AccountOption account) =>
+    switch (account.type) {
+      'credit_card' => 2,
+      'cash' => 5,
+      'wallet' => 8,
+      'investment' => 4,
+      _ => account.defaultPaymentMethodId,
+    };
 
 class GoalOption {
   final int id;
@@ -1270,7 +1752,7 @@ Future<List<LiabilityOption>> fetchLiabilities() async {
 Future<TransactionDetail> createTransactionApi({
   required double amount,
   required String type,
-  required String note,
+  String? note,
   required int date,
   int? categoryId,
   int? sourceAccountId,
@@ -1291,13 +1773,16 @@ Future<TransactionDetail> createTransactionApi({
   bool? reminderEnabled,
   int? recurringTemplateId,
   String? recurringDueDate,
+  bool excludeFromBudget = false,
 }) async {
   final body = <String, dynamic>{
     'amount': amount,
     'type': type,
-    'note': note,
     'date': date,
+    'local_transaction_date': _localTransactionDateFromTimestamp(date),
+    'exclude_from_budget': type == 'expense' && excludeFromBudget,
   };
+  if (note != null && note.trim().isNotEmpty) body['note'] = note.trim();
   if (categoryId != null) body['category_id'] = categoryId;
   if (sourceAccountId != null) body['source_account_id'] = sourceAccountId;
   if (destinationId != null) body['destination_id'] = destinationId;
@@ -1364,6 +1849,7 @@ Future<ExpenseOverview> fetchExpenseOverview({
     start: range is Map ? range['start']?.toString() ?? '' : '',
     end: range is Map ? range['end']?.toString() ?? '' : '',
     points: points,
+    bucket: data['bucket']?.toString() ?? 'day',
   );
 }
 
@@ -1411,9 +1897,29 @@ Future<CategoryData> fetchExpenseCategories({
   final total = _num(map['total'] ?? map['amount']) > 0
       ? _num(map['total'] ?? map['amount'])
       : normalized.fold<double>(0, (sum, e) => sum + e.amount);
-  final top = normalized.take(5).toList();
+  final top = normalized.take(_categoryPreviewCount).toList();
+  final rest = normalized.skip(_categoryPreviewCount);
+  if (rest.isNotEmpty) {
+    // Group the long tail so the chart and its percentages still cover all spending.
+    final otherAmount = rest.fold<double>(0, (sum, e) => sum + e.amount);
+    top.add(
+      CategoryItem(
+        id: otherCategoryId,
+        name: 'Other categories',
+        amount: otherAmount,
+        percentage: total > 0 ? otherAmount / total * 100 : 0,
+        colorValue: _otherCategoryColor,
+      ),
+    );
+  }
   return CategoryData(total: total, items: top);
 }
+
+const int _categoryPreviewCount = 5;
+const int _otherCategoryColor = 0xFF9CA3AF;
+
+/// Id of the synthetic slice that groups categories beyond the top five.
+const String otherCategoryId = 'other';
 
 Future<List<InsightItem>> fetchInsights({
   required PeriodSelection period,
@@ -1448,6 +1954,8 @@ Future<InsightFeedPage> fetchInsightFeed({
     items: parsed,
     total: total,
     hasMore: pagination['hasMore'] == true || offset + parsed.length < total,
+    disclaimer: map['disclaimer']?.toString() ?? '',
+    disclaimerVersion: map['disclaimerVersion']?.toString() ?? '',
   );
 }
 
@@ -1465,17 +1973,132 @@ Future<void> dismissInsight(String id) async {
   await apiPost('${ApiConfig.apiBase}/api/v1/insights/$id/dismiss', null);
 }
 
+Future<AiInsightNarrative?> fetchLatestWeeklyAiSummary() async {
+  final body = await apiGet('${ApiConfig.apiBase}/api/v1/ai-summaries/latest');
+  final data = _unwrap(body);
+  return data is Map<String, dynamic>
+      ? AiInsightNarrative.fromJson(data)
+      : null;
+}
+
+Future<AiInsightNarrative> generateWeeklyAiSummary() async {
+  final body = await apiPost(
+    '${ApiConfig.apiBase}/api/v1/ai-summaries/generate',
+    null,
+    timeout: slowRequestTimeout,
+  );
+  final data = _unwrap(body);
+  if (data is Map<String, dynamic>) return AiInsightNarrative.fromJson(data);
+  throw const ApiException('Invalid AI summary response', 200);
+}
+
+Future<AiInsightNarrative> explainInsightWithAi(String insightId) async {
+  final body = await apiPost('${ApiConfig.apiBase}/api/v1/ai-explanations', {
+    'insightId': int.parse(insightId),
+  }, timeout: slowRequestTimeout);
+  final data = _unwrap(body);
+  if (data is Map<String, dynamic>) return AiInsightNarrative.fromJson(data);
+  throw const ApiException('Invalid AI explanation response', 200);
+}
+
 Future<List<RecurringPaymentItem>> fetchUpcomingPayments({
   int limit = 4,
+  int offset = 0,
+  String scope = 'near_term',
 }) async {
+  final query = Uri(
+    queryParameters: {'limit': '$limit', 'offset': '$offset', 'scope': scope},
+  ).query;
   final body = await apiGet(
-    '${ApiConfig.apiBase}/api/v1/dashboard/upcoming-bills?limit=$limit',
+    '${ApiConfig.apiBase}/api/v1/dashboard/upcoming-bills?$query',
   );
   final data = _unwrap(body);
   return _asList(data)
       .whereType<Map<String, dynamic>>()
       .map(RecurringPaymentItem.fromJson)
       .toList();
+}
+
+Future<UpcomingPaymentsSummary> fetchUpcomingPaymentsSummary({
+  String scope = 'near_term',
+}) async {
+  final query = Uri(queryParameters: {'scope': scope}).query;
+  final body = await apiGet(
+    '${ApiConfig.apiBase}/api/v1/dashboard/upcoming-bills/summary?$query',
+  );
+  final data = _unwrap(body);
+  if (data is Map<String, dynamic>) {
+    return UpcomingPaymentsSummary.fromJson(data);
+  }
+  throw const ApiException('Invalid upcoming payments summary', 200);
+}
+
+class RecurringSchedulePageResult {
+  final List<RecurringScheduleItem> items;
+  final int total;
+
+  const RecurringSchedulePageResult({required this.items, required this.total});
+}
+
+Future<RecurringSchedulePageResult> fetchRecurringSchedules({
+  int limit = 20,
+  int offset = 0,
+  String? kind,
+  String? status,
+}) async {
+  final query = Uri(
+    queryParameters: {
+      'limit': '$limit',
+      'offset': '$offset',
+      if (kind != null && kind != 'all') 'kind': kind,
+      if (status != null && status != 'all') 'status': status,
+    },
+  ).query;
+  final body = await apiGet(
+    '${ApiConfig.apiBase}/api/v1/recurring-schedules?$query',
+  );
+  final items = _asList(_unwrap(body))
+      .whereType<Map<String, dynamic>>()
+      .map(RecurringScheduleItem.fromJson)
+      .toList();
+  final pagination = body is Map<String, dynamic>
+      ? body['pagination'] as Map<String, dynamic>?
+      : null;
+  final rawTotal = pagination?['total'];
+  final total = rawTotal is num
+      ? rawTotal.toInt()
+      : int.tryParse('${rawTotal ?? ''}') ?? items.length;
+  return RecurringSchedulePageResult(items: items, total: total);
+}
+
+Future<RecurringScheduleItem> updateRecurringSchedule(
+  String id,
+  Map<String, dynamic> values,
+) async {
+  final body = await apiPatch(
+    '${ApiConfig.apiBase}/api/v1/recurring-schedules/$id',
+    values,
+  );
+  final data = _unwrap(body);
+  if (data is Map<String, dynamic>) return RecurringScheduleItem.fromJson(data);
+  throw const ApiException('Invalid recurring schedule response', 200);
+}
+
+Future<RecurringScheduleItem> runRecurringScheduleAction(
+  String id,
+  String action,
+) async {
+  final body = await apiPost(
+    '${ApiConfig.apiBase}/api/v1/recurring-schedules/$id/$action',
+    null,
+  );
+  final data = _unwrap(body);
+  if (data is Map<String, dynamic>) return RecurringScheduleItem.fromJson(data);
+  throw const ApiException('Invalid recurring schedule response', 200);
+}
+
+Future<void> deleteRecurringSchedule(String id) async {
+  await apiDelete('${ApiConfig.apiBase}/api/v1/recurring-schedules/$id');
 }
 
 String _budgetToneForProgress(double progress) {
@@ -1531,7 +2154,7 @@ Future<BudgetPageResult> fetchBudgetPage({
 Future<List<BudgetRow>> fetchBudgets({required PeriodSelection period}) async {
   final result = await fetchBudgetPage(
     period: period,
-    limit: 4,
+    limit: 100,
     status: 'active',
   );
   return result.items;
@@ -1600,8 +2223,10 @@ Future<void> deleteBudget(String id) async {
   await apiDelete('${ApiConfig.apiBase}/api/v1/budgets/$id');
 }
 
+/// Active goals only, sorted by priority then target date. Completed, paused
+/// and cancelled goals are not plans the user is still working on.
 Future<List<GoalRow>> fetchGoals() async {
-  final body = await apiGet('${ApiConfig.apiBase}/api/v1/goals');
+  final body = await apiGet('${ApiConfig.apiBase}/api/v1/goals?status=ACTIVE');
   final data = _unwrap(body);
   final raw = data is List ? data : _asList(data);
   final goals = <GoalRow>[];
@@ -1624,6 +2249,18 @@ Future<List<GoalRow>> fetchGoals() async {
         target: target,
         contributed: contributed,
         progress: progress,
+        requiredMonthlyContribution: _optNum(
+          g,
+          'requiredMonthlyContribution',
+          'required_monthly_contribution',
+        ),
+        projectedCompletionDate:
+            g['projected_completion_date']?.toString() ??
+            g['projectedCompletionDate']?.toString(),
+        isOnTrack: parseOptionalBool(g['is_on_track'] ?? g['isOnTrack']),
+        projectionStatus:
+            (g['projection_status'] ?? g['projectionStatus'] ?? 'NO_PACE')
+                .toString(),
         targetDate: g['target_date']?.toString() ?? g['targetDate']?.toString(),
         priority: (g['priority'] ?? 'MEDIUM').toString(),
         status: (g['status'] ?? 'ACTIVE').toString(),
@@ -1639,7 +2276,7 @@ Future<List<GoalRow>> fetchGoals() async {
     if (pa != pb) return pa.compareTo(pb);
     return (a.targetDate ?? '').compareTo(b.targetDate ?? '');
   });
-  return goals.take(3).toList();
+  return goals;
 }
 
 double? _optNum(Map<String, dynamic> json, String camel, String snake) {
@@ -1655,47 +2292,24 @@ Future<HealthScore?> fetchHealthScore({required PeriodSelection period}) async {
     '${ApiConfig.apiBase}/api/v1/financial-health-score?${_pq(period)}',
   );
   final data = _unwrap(body);
-  Map<String, dynamic>? row;
-  if (data is List) {
-    for (final e in data) {
-      if (e is Map<String, dynamic>) {
-        row = e;
-        break;
-      }
-    }
-  } else if (data is Map<String, dynamic>) {
-    row = data;
-  }
-  if (row == null) return null;
-  double? clamp100(double? v) => v?.clamp(0, 100).toDouble();
-  double? clampMax(double? v, double max) => v?.clamp(0, max).toDouble();
+  if (data is! Map<String, dynamic> || data['drivers'] is! List) return null;
   return HealthScore(
-    value: clamp100(
-      _optNum(row, 'finalFinancialHealthScore', 'final_financial_health_score'),
-    ),
-    savingsRate: clampMax(
-      _optNum(row, 'savingsRateComponent', 'savings_rate_component'),
-      30,
-    ),
-    budgetDiscipline: clampMax(
-      _optNum(row, 'budgetDisciplineComponent', 'budget_discipline_component'),
-      25,
-    ),
-    goalProgress: clampMax(
-      _optNum(row, 'goalProgressComponent', 'goal_progress_component'),
-      20,
-    ),
-    spendingStability: clampMax(
-      _optNum(
-        row,
-        'spendingStabilityComponent',
-        'spending_stability_component',
-      ),
-      15,
-    ),
-    financialHabits: clampMax(
-      _optNum(row, 'financialHabitsComponent', 'financial_habits_component'),
-      10,
-    ),
+    score: _optNum(data, 'score', 'score')?.clamp(0, 100).toDouble(),
+    label: '${data['label'] ?? ''}',
+    drivers: [
+      for (final raw in data['drivers'] as List)
+        if (raw is Map<String, dynamic>)
+          HealthDriver(
+            key: '${raw['key'] ?? ''}',
+            name: '${raw['name'] ?? ''}',
+            description: '${raw['description'] ?? ''}',
+            points: _optNum(raw, 'points', 'points'),
+            max: _optNum(raw, 'max', 'max') ?? 0,
+            numerator: _optNum(raw, 'numerator', 'numerator'),
+            denominator: _optNum(raw, 'denominator', 'denominator'),
+            excluded: raw['excluded'] == true,
+            excludedReason: raw['excluded_reason'] as String?,
+          ),
+    ],
   );
 }

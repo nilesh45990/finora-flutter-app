@@ -9,7 +9,7 @@ import '../constants/api.dart';
 import '../utils/number_parsers.dart';
 import 'auth_api.dart';
 
-const _channel = MethodChannel('com.finora.finora_app/message_sync');
+const _channel = MethodChannel('com.hisabniti.app/message_sync');
 const _deviceIdKey = 'finora.messageSyncDeviceId';
 const _messageSyncWindow = Duration(days: 7);
 const _messageReadLimit = 200;
@@ -121,8 +121,17 @@ class ImportedTransaction {
   final int receivedAt;
   final String excerpt;
   final String status;
+  final String eventType;
   final double confidence;
   final Map<String, dynamic>? extracted;
+  final Map<String, dynamic>? possibleDuplicate;
+  final String? normalizedMerchant;
+  final String? transactionReference;
+  final String? paymentChannel;
+  final bool categoryCorrected;
+  final List<String> reviewReasons;
+  final Map<String, double> fieldConfidence;
+  final String? categorySource;
 
   const ImportedTransaction({
     required this.id,
@@ -130,22 +139,76 @@ class ImportedTransaction {
     required this.receivedAt,
     required this.excerpt,
     required this.status,
+    required this.eventType,
     required this.confidence,
     required this.extracted,
+    required this.possibleDuplicate,
+    required this.normalizedMerchant,
+    required this.transactionReference,
+    required this.paymentChannel,
+    required this.categoryCorrected,
+    required this.reviewReasons,
+    required this.fieldConfidence,
+    required this.categorySource,
   });
 
-  factory ImportedTransaction.fromJson(Map<String, dynamic> json) =>
-      ImportedTransaction(
-        id: _integer(json['id']),
-        sender: json['sender']?.toString() ?? '',
-        receivedAt: _integer(json['received_at']),
-        excerpt: json['redacted_excerpt']?.toString() ?? '',
-        status: json['status']?.toString() ?? 'needs_review',
-        confidence: (json['confidence'] as num?)?.toDouble() ?? 0,
-        extracted: json['extracted'] is Map
-            ? Map<String, dynamic>.from(json['extracted'] as Map)
-            : null,
-      );
+  factory ImportedTransaction.fromJson(Map<String, dynamic> json) {
+    final reviewMetadata = json['review_metadata'] is Map
+        ? Map<String, dynamic>.from(json['review_metadata'] as Map)
+        : const <String, dynamic>{};
+    final rawConfidence = reviewMetadata['field_confidence'];
+    return ImportedTransaction(
+      id: _integer(json['id']),
+      sender: json['sender']?.toString() ?? '',
+      receivedAt: _integer(json['received_at']),
+      excerpt: json['redacted_excerpt']?.toString() ?? '',
+      status: json['status']?.toString() ?? 'needs_review',
+      eventType: json['event_type']?.toString() ?? 'unresolved',
+      confidence: (json['confidence'] as num?)?.toDouble() ?? 0,
+      extracted: json['extracted'] is Map
+          ? Map<String, dynamic>.from(json['extracted'] as Map)
+          : null,
+      possibleDuplicate: json['possible_duplicate'] is Map
+          ? Map<String, dynamic>.from(json['possible_duplicate'] as Map)
+          : null,
+      normalizedMerchant: json['normalized_merchant']?.toString(),
+      transactionReference: json['transaction_reference']?.toString(),
+      paymentChannel: json['payment_channel']?.toString(),
+      categoryCorrected: json['category_corrected'] == true,
+      reviewReasons:
+          (reviewMetadata['reasons'] is List
+                  ? reviewMetadata['reasons'] as List
+                  : const [])
+              .map((value) => value.toString())
+              .where((value) => value.isNotEmpty)
+              .toList(),
+      fieldConfidence: rawConfidence is Map
+          ? Map<String, dynamic>.from(rawConfidence).map(
+              (key, value) => MapEntry(key, (value as num?)?.toDouble() ?? 0),
+            )
+          : const {},
+      categorySource: reviewMetadata['category_source']?.toString(),
+    );
+  }
+
+  bool get hasCertainDuplicate =>
+      possibleDuplicate?['match_kind']?.toString() == 'reference';
+
+  bool get safeForBulkConfirmation =>
+      status == 'drafted' &&
+      confidence >= .8 &&
+      reviewReasons.isEmpty &&
+      possibleDuplicate == null;
+}
+
+class MessageImportBatchConfirmation {
+  final List<int> confirmed;
+  final List<Map<String, dynamic>> skipped;
+
+  const MessageImportBatchConfirmation({
+    required this.confirmed,
+    required this.skipped,
+  });
 }
 
 class MessageImportsData {
@@ -154,11 +217,15 @@ class MessageImportsData {
   final List<MessageImportOption> categories;
   final List<MessageImportOption> liabilities;
 
+  /// Server totals across all imports (the item list is capped at 100).
+  final ({int review, int confirmed, int ignored})? counts;
+
   const MessageImportsData({
     required this.items,
     required this.accounts,
     required this.categories,
     required this.liabilities,
+    this.counts,
   });
 }
 
@@ -168,7 +235,15 @@ Future<MessageImportsData> getMessageImports() async {
   );
   final data = response is Map ? response['data'] : null;
   final options = data is Map ? data['options'] : null;
+  final counts = data is Map ? data['counts'] : null;
   return MessageImportsData(
+    counts: counts is Map
+        ? (
+            review: (counts['review'] as num?)?.toInt() ?? 0,
+            confirmed: (counts['confirmed'] as num?)?.toInt() ?? 0,
+            ignored: (counts['ignored'] as num?)?.toInt() ?? 0,
+          )
+        : null,
     items: _mapList(
       data is Map ? data['items'] : null,
       ImportedTransaction.fromJson,
@@ -192,11 +267,43 @@ Future<void> updateMessageImport(int id, Map<String, dynamic> values) async {
   await apiPatch('${ApiConfig.apiBase}/api/v1/message-imports/$id', values);
 }
 
-Future<void> confirmMessageImport(int id) async {
+Future<void> confirmMessageImport(int id, {bool allowDuplicate = false}) async {
   await apiPost(
-    '${ApiConfig.apiBase}/api/v1/message-imports/$id/confirm',
+    '${ApiConfig.apiBase}/api/v1/message-imports/$id/confirm'
+    '?allow_duplicate=$allowDuplicate',
     null,
   );
+}
+
+Future<MessageImportBatchConfirmation> confirmMessageImportsBatch(
+  List<int> ids,
+) async {
+  final response = await apiPost(
+    '${ApiConfig.apiBase}/api/v1/message-imports/confirm-batch',
+    {'ids': ids},
+  );
+  final data = response is Map ? response['data'] : null;
+  final confirmed = data is Map && data['confirmed'] is List
+      ? (data['confirmed'] as List).map(_integer).toList()
+      : const <int>[];
+  final skipped = data is Map && data['skipped'] is List
+      ? (data['skipped'] as List)
+            .whereType<Map>()
+            .map((value) => Map<String, dynamic>.from(value))
+            .toList()
+      : const <Map<String, dynamic>>[];
+  return MessageImportBatchConfirmation(confirmed: confirmed, skipped: skipped);
+}
+
+Future<void> reportMessageImportFeedback(
+  int id, {
+  required String issueType,
+  String? note,
+}) async {
+  await apiPost('${ApiConfig.apiBase}/api/v1/message-imports/$id/feedback', {
+    'issue_type': issueType,
+    'note': note?.trim().isEmpty == true ? null : note?.trim(),
+  });
 }
 
 Future<void> ignoreMessageImport(int id) async {

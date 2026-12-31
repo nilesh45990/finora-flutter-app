@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:google_fonts/google_fonts.dart';
 
+import '../utils/haptics.dart';
 import '../services/categories_api.dart';
 import '../theme/app_colors.dart';
 import '../utils/navigation.dart';
@@ -91,13 +91,6 @@ class _CategoryEditorState extends State<CategoryEditor> {
     return Color(int.parse('FF${value.substring(1)}', radix: 16));
   }
 
-  TextStyle _style(double size, {FontWeight? weight, Color? color}) =>
-      GoogleFonts.dmSans(
-        fontSize: size,
-        fontWeight: weight,
-        color: color ?? AppColors.ink,
-      );
-
   Future<void> _save() async {
     if (_saving) return;
     FocusScope.of(context).unfocus();
@@ -135,6 +128,7 @@ class _CategoryEditorState extends State<CategoryEditor> {
           content: Text(_editing ? 'Category updated' : 'Category created'),
         ),
       );
+      AppHaptics.success();
       Navigator.of(context).pop(true);
     } catch (error) {
       if (!mounted) return;
@@ -166,7 +160,7 @@ class _CategoryEditorState extends State<CategoryEditor> {
         ),
         title: Text(
           _editing ? 'Edit category' : 'New category',
-          style: _style(18, weight: FontWeight.w700),
+          style: ink(AppTextSizes.title, weight: FontWeight.w600),
         ),
       ),
       body: SafeArea(
@@ -210,7 +204,7 @@ class _CategoryEditorState extends State<CategoryEditor> {
                                       maxLength: 100,
                                       textCapitalization:
                                           TextCapitalization.words,
-                                      style: _style(14),
+                                      style: ink(AppTextSizes.body),
                                       onChanged: (_) => setState(() {}),
                                       validator: (value) =>
                                           value == null || value.trim().isEmpty
@@ -225,7 +219,7 @@ class _CategoryEditorState extends State<CategoryEditor> {
                                     TextFormField(
                                       controller: _icon,
                                       maxLength: 50,
-                                      style: _style(14),
+                                      style: ink(AppTextSizes.body),
                                       onChanged: (_) => setState(() {}),
                                       validator: (value) =>
                                           value == null || value.trim().isEmpty
@@ -285,7 +279,7 @@ class _CategoryEditorState extends State<CategoryEditor> {
                                           RegExp(r'[#0-9a-fA-F]'),
                                         ),
                                       ],
-                                      style: _style(14),
+                                      style: ink(AppTextSizes.body),
                                       onChanged: (_) => setState(() {}),
                                       validator: (value) =>
                                           _normalizedColor(value) == null
@@ -313,7 +307,10 @@ class _CategoryEditorState extends State<CategoryEditor> {
                                 ),
                                 child: Text(
                                   _error!,
-                                  style: _style(12, color: AppColors.errorText),
+                                  style: ink(
+                                    AppTextSizes.small,
+                                    color: AppColors.errorText,
+                                  ),
                                 ),
                               ),
                             ],
@@ -351,7 +348,10 @@ class _CategoryEditorState extends State<CategoryEditor> {
           child: Text(
             _icon.text.trim().isEmpty ? '🏷️' : _icon.text.trim(),
             maxLines: 1,
-            style: const TextStyle(fontSize: 30, color: Colors.white),
+            style: const TextStyle(
+              fontSize: AppTextSizes.displayLarge,
+              color: Colors.white,
+            ),
           ),
         ),
         const SizedBox(width: 16),
@@ -363,12 +363,12 @@ class _CategoryEditorState extends State<CategoryEditor> {
                 _name.text.trim().isEmpty ? 'Your category' : _name.text.trim(),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: _style(20, weight: FontWeight.w800),
+                style: ink(AppTextSizes.titleLarge, weight: FontWeight.w700),
               ),
               const SizedBox(height: 4),
               Text(
                 'Custom expense category',
-                style: _style(12, color: AppColors.bodyText),
+                style: ink(AppTextSizes.small, color: AppColors.bodyText),
               ),
             ],
           ),
@@ -395,7 +395,10 @@ class _CategoryEditorState extends State<CategoryEditor> {
             width: selected ? 2 : 1,
           ),
         ),
-        child: Text(icon, style: const TextStyle(fontSize: 23)),
+        child: Text(
+          icon,
+          style: const TextStyle(fontSize: AppTextSizes.headline),
+        ),
       ),
     );
   }
@@ -465,9 +468,9 @@ class _CategoryEditorState extends State<CategoryEditor> {
                       : _editing
                       ? 'Save changes'
                       : 'Create category',
-                  style: _style(
-                    14,
-                    weight: FontWeight.w700,
+                  style: ink(
+                    AppTextSizes.body,
+                    weight: FontWeight.w600,
                     color: Colors.white,
                   ),
                 ),
@@ -486,7 +489,7 @@ class _CategoryEditorState extends State<CategoryEditor> {
       border: Border.all(color: AppColors.cardBorder),
       boxShadow: const [
         BoxShadow(
-          color: Color(0x0D211D35),
+          color: AppColors.shadowSubtle,
           blurRadius: 20,
           offset: Offset(0, 7),
         ),
@@ -497,9 +500,9 @@ class _CategoryEditorState extends State<CategoryEditor> {
 
   Widget _label(String text) => Text(
     text,
-    style: _style(
-      10,
-      weight: FontWeight.w800,
+    style: ink(
+      AppTextSizes.caption,
+      weight: FontWeight.w700,
       color: AppColors.muted,
     ).copyWith(letterSpacing: 1.2),
   );
@@ -508,8 +511,8 @@ class _CategoryEditorState extends State<CategoryEditor> {
     labelText: label,
     hintText: hint,
     counterText: '',
-    labelStyle: _style(13, color: AppColors.fieldLabel),
-    hintStyle: _style(13, color: AppColors.fieldPlaceholder),
+    labelStyle: ink(AppTextSizes.label, color: AppColors.fieldLabel),
+    hintStyle: ink(AppTextSizes.label, color: AppColors.fieldPlaceholder),
     filled: true,
     fillColor: AppColors.fieldBackground,
     border: OutlineInputBorder(

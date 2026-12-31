@@ -1,8 +1,11 @@
-package com.finora.finora_app
+package com.hisabniti.app
 
 import android.Manifest
 import android.content.Context
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -15,7 +18,8 @@ import androidx.work.workDataOf
 import java.util.concurrent.TimeUnit
 
 object FinancialSmsSync {
-    private const val preferencesName = "finora_message_sync"
+    private const val legacyPreferencesName = "finora_message_sync"
+    private const val securePreferencesName = "finora_message_sync_secure"
     private const val enabledKey = "automatic_sync_enabled"
     private const val apiBaseKey = "api_base"
     private const val tokenKey = "auth_token"
@@ -169,6 +173,37 @@ object FinancialSmsSync {
         .setRequiredNetworkType(NetworkType.CONNECTED)
         .build()
 
-    private fun preferences(context: Context) =
-        context.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
+    private fun preferences(context: Context): SharedPreferences {
+        val masterKey = MasterKey.Builder(context)
+            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+            .build()
+        val secure = EncryptedSharedPreferences.create(
+            context,
+            securePreferencesName,
+            masterKey,
+            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+        )
+        migrateLegacyPreferences(context, secure)
+        return secure
+    }
+
+    private fun migrateLegacyPreferences(context: Context, secure: SharedPreferences) {
+        val legacy = context.getSharedPreferences(legacyPreferencesName, Context.MODE_PRIVATE)
+        if (legacy.all.isEmpty()) return
+
+        val editor = secure.edit()
+        legacy.all.forEach { (key, value) ->
+            when (value) {
+                is Boolean -> editor.putBoolean(key, value)
+                is Float -> editor.putFloat(key, value)
+                is Int -> editor.putInt(key, value)
+                is Long -> editor.putLong(key, value)
+                is String -> editor.putString(key, value)
+                is Set<*> -> editor.putStringSet(key, value.filterIsInstance<String>().toSet())
+            }
+        }
+        // Remove the plaintext copy only after the encrypted write has completed successfully.
+        if (editor.commit()) legacy.edit().clear().apply()
+    }
 }

@@ -1,4 +1,4 @@
-package com.finora.finora_app
+package com.hisabniti.app
 
 import android.content.BroadcastReceiver
 import android.content.Context

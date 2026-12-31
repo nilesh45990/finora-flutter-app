@@ -22,56 +22,65 @@ class AppTheme {
     return base.copyWith(
       textTheme: GoogleFonts.dmSansTextTheme(base.textTheme).copyWith(
         displayLarge: GoogleFonts.dmSans(
-          fontSize: 42,
-          height: 0.98,
-          letterSpacing: -1.9,
+          fontSize: AppTextSizes.hero,
+          height: 1.1,
+          letterSpacing: -0.5,
           color: AppColors.loginInk,
         ),
         headlineLarge: GoogleFonts.dmSans(
-          fontSize: 24,
-          fontWeight: FontWeight.w700,
+          fontSize: AppTextSizes.headlineLarge,
+          fontWeight: FontWeight.w600,
           color: AppColors.ink,
         ),
         headlineMedium: GoogleFonts.dmSans(
-          fontSize: 20,
-          fontWeight: FontWeight.w700,
+          fontSize: AppTextSizes.titleLarge,
+          fontWeight: FontWeight.w600,
           color: AppColors.ink,
         ),
         headlineSmall: GoogleFonts.dmSans(
-          fontSize: 17,
-          fontWeight: FontWeight.w700,
+          fontSize: AppTextSizes.title,
+          fontWeight: FontWeight.w600,
           color: AppColors.ink,
         ),
         titleLarge: GoogleFonts.dmSans(
-          fontSize: 16,
-          fontWeight: FontWeight.w700,
+          fontSize: AppTextSizes.bodyLarge,
+          fontWeight: FontWeight.w600,
           color: AppColors.ink,
         ),
         titleMedium: GoogleFonts.dmSans(
-          fontSize: 14,
+          fontSize: AppTextSizes.body,
           fontWeight: FontWeight.w600,
           color: AppColors.ink,
         ),
         titleSmall: GoogleFonts.dmSans(
-          fontSize: 13,
+          fontSize: AppTextSizes.label,
           fontWeight: FontWeight.w600,
           color: AppColors.ink,
         ),
-        bodyLarge: GoogleFonts.dmSans(fontSize: 14, color: AppColors.bodyText),
-        bodyMedium: GoogleFonts.dmSans(fontSize: 13, color: AppColors.bodyText),
-        bodySmall: GoogleFonts.dmSans(fontSize: 12, color: AppColors.muted),
+        bodyLarge: GoogleFonts.dmSans(
+          fontSize: AppTextSizes.bodyLarge,
+          color: AppColors.bodyText,
+        ),
+        bodyMedium: GoogleFonts.dmSans(
+          fontSize: AppTextSizes.body,
+          color: AppColors.bodyText,
+        ),
+        bodySmall: GoogleFonts.dmSans(
+          fontSize: AppTextSizes.small,
+          color: AppColors.muted,
+        ),
         labelLarge: GoogleFonts.dmSans(
-          fontSize: 14,
-          fontWeight: FontWeight.w700,
+          fontSize: AppTextSizes.body,
+          fontWeight: FontWeight.w600,
           color: AppColors.ink,
         ),
         labelMedium: GoogleFonts.dmSans(
-          fontSize: 12,
+          fontSize: AppTextSizes.small,
           fontWeight: FontWeight.w600,
           color: AppColors.muted,
         ),
         labelSmall: GoogleFonts.dmSans(
-          fontSize: 11,
+          fontSize: AppTextSizes.caption,
           fontWeight: FontWeight.w500,
           color: AppColors.muted,
         ),
@@ -81,7 +90,7 @@ class AppTheme {
         fillColor: AppColors.fieldBackground,
         hintStyle: GoogleFonts.dmSans(
           color: AppColors.fieldPlaceholder,
-          fontSize: 14,
+          fontSize: AppTextSizes.body,
         ),
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 15,
@@ -107,7 +116,7 @@ class AppTheme {
       cardTheme: CardThemeData(
         color: AppColors.card,
         elevation: 0.7,
-        shadowColor: const Color(0x1A102A43),
+        shadowColor: AppColors.shadowMedium,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
           borderRadius: AppRadii.card,
@@ -121,8 +130,8 @@ class AppTheme {
           minimumSize: const Size(44, 48),
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
           textStyle: GoogleFonts.dmSans(
-            fontSize: 13,
-            fontWeight: FontWeight.w700,
+            fontSize: AppTextSizes.label,
+            fontWeight: FontWeight.w600,
           ),
           shape: RoundedRectangleBorder(borderRadius: AppRadii.control),
         ),
@@ -162,8 +171,8 @@ class AppTheme {
           minimumSize: const Size.fromHeight(54),
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
           textStyle: GoogleFonts.dmSans(
-            fontSize: 14,
-            fontWeight: FontWeight.w800,
+            fontSize: AppTextSizes.body,
+            fontWeight: FontWeight.w700,
           ),
           shape: RoundedRectangleBorder(borderRadius: AppRadii.control),
           elevation: 2,
@@ -175,14 +184,14 @@ class AppTheme {
           foregroundColor: AppColors.primary,
           side: const BorderSide(color: AppColors.primary),
           minimumSize: const Size(44, 48),
-          textStyle: GoogleFonts.dmSans(fontWeight: FontWeight.w700),
+          textStyle: GoogleFonts.dmSans(fontWeight: FontWeight.w600),
           shape: RoundedRectangleBorder(borderRadius: AppRadii.control),
         ),
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
           foregroundColor: AppColors.primary,
-          textStyle: GoogleFonts.dmSans(fontWeight: FontWeight.w700),
+          textStyle: GoogleFonts.dmSans(fontWeight: FontWeight.w600),
           shape: RoundedRectangleBorder(borderRadius: AppRadii.compact),
         ),
       ),
@@ -191,31 +200,27 @@ class AppTheme {
         selectedColor: AppColors.primary,
         side: const BorderSide(color: AppColors.cardBorder),
         shape: RoundedRectangleBorder(borderRadius: AppRadii.compact),
-        labelStyle: GoogleFonts.dmSans(
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
-          color: AppColors.ink,
+        checkmarkColor: Colors.white,
+        // Selected chips sit on the primary fill, so their label turns white.
+        labelStyle: WidgetStateTextStyle.resolveWith(
+          (states) => GoogleFonts.dmSans(
+            fontSize: AppTextSizes.small,
+            fontWeight: FontWeight.w600,
+            color: states.contains(WidgetState.selected)
+                ? Colors.white
+                : AppColors.ink,
+          ),
         ),
       ),
     );
   }
 
-  /// Serif style used for headings
-  static TextStyle serifHeading(double size) => TextStyle(
-    fontFamily: 'Georgia',
-    fontFamilyFallback: const ['Times New Roman', 'serif'],
+  /// Large DM Sans heading used on the login, signup and recovery pages.
+  static TextStyle authHeading(double size) => GoogleFonts.dmSans(
     fontSize: size,
-    height: 0.98,
-    letterSpacing: -1.8,
+    fontWeight: FontWeight.w700,
+    height: 1.1,
+    letterSpacing: -0.5,
     color: AppColors.loginInk,
-  );
-
-  static TextStyle serifShowcaseHeading(double size) => TextStyle(
-    fontFamily: 'Georgia',
-    fontFamilyFallback: const ['Times New Roman', 'serif'],
-    fontSize: size,
-    height: 1.0,
-    letterSpacing: -1.5,
-    color: Colors.white,
   );
 }

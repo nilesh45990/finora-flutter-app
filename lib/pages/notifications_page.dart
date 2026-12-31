@@ -74,6 +74,12 @@ class _NotificationsPageState extends State<NotificationsPage> {
       entityId: item.entityId,
       isRead: true,
       createdAt: item.createdAt,
+      presentation: item.presentation,
+      actionKey: item.actionKey,
+      actionLabel: item.actionLabel,
+      emailRequired: item.emailRequired,
+      retentionUntil: item.retentionUntil,
+      managementUrl: item.managementUrl,
     );
   }
 
@@ -108,6 +114,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
       }
     }
 
+    if (await openNotificationStorePage(item)) return;
     final destination = item.destinationId;
     if (!mounted || destination == null) return;
     await _navigateTo(destination, entityId: item.entityId);
@@ -143,6 +150,8 @@ class _NotificationsPageState extends State<NotificationsPage> {
       'recurring-payments' => '/recurring-payments',
       'insights' => '/insights',
       'settings' => '/settings',
+      'premium' => '/premium',
+      'forgot-password' => '/forgot-password',
       _ => null,
     };
     if (route != null) {
@@ -247,8 +256,8 @@ class _NotificationsPageState extends State<NotificationsPage> {
               Expanded(
                 child: Text(
                   '${_items.length} notification${_items.length == 1 ? '' : 's'}',
-                  style: GoogleFonts.dmSans(
-                    fontSize: 13,
+                  style: textStyle(
+                    AppTextSizes.label,
                     color: AppColors.bodyText,
                   ),
                 ),
@@ -266,9 +275,9 @@ class _NotificationsPageState extends State<NotificationsPage> {
               padding: const EdgeInsets.fromLTRB(4, 12, 4, 8),
               child: Text(
                 group.key,
-                style: GoogleFonts.dmSans(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
+                style: textStyle(
+                  AppTextSizes.small,
+                  weight: FontWeight.w600,
                   color: AppColors.fieldLabel,
                 ),
               ),
@@ -282,10 +291,10 @@ class _NotificationsPageState extends State<NotificationsPage> {
 
   Widget _notificationTile(NotificationItem item) {
     final tone = item.tone == 'red'
-        ? AppColors.danger
+        ? AppColors.dangerInk
         : item.tone == 'blue'
         ? AppColors.info
-        : AppColors.success;
+        : AppColors.successInk;
     final icon = item.tone == 'red'
         ? Icons.warning_amber_rounded
         : item.tone == 'blue'
@@ -335,11 +344,11 @@ class _NotificationsPageState extends State<NotificationsPage> {
                           Expanded(
                             child: Text(
                               item.title,
-                              style: GoogleFonts.dmSans(
-                                fontSize: 14,
-                                fontWeight: item.isRead
+                              style: textStyle(
+                                AppTextSizes.body,
+                                weight: item.isRead
                                     ? FontWeight.w600
-                                    : FontWeight.w700,
+                                    : FontWeight.w600,
                                 color: AppColors.ink,
                               ),
                             ),
@@ -359,7 +368,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
                       Text(
                         item.message,
                         style: GoogleFonts.dmSans(
-                          fontSize: 12,
+                          fontSize: AppTextSizes.small,
                           height: 1.45,
                           color: AppColors.bodyText,
                         ),
@@ -367,8 +376,8 @@ class _NotificationsPageState extends State<NotificationsPage> {
                       const SizedBox(height: 7),
                       Text(
                         relativeTime(item.createdAt),
-                        style: GoogleFonts.dmSans(
-                          fontSize: 12,
+                        style: textStyle(
+                          AppTextSizes.small,
                           color: AppColors.muted,
                         ),
                       ),

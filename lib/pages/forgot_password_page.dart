@@ -105,7 +105,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                     border: Border.all(color: AppColors.cardBorder),
                     boxShadow: const [
                       BoxShadow(
-                        color: Color(0x1A292053),
+                        color: AppColors.shadowMedium,
                         blurRadius: 70,
                         offset: Offset(0, 24),
                       ),
@@ -142,11 +142,11 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
             child: Text(
               _sent ? '✓' : '↗',
               style: TextStyle(
-                fontSize: 23,
-                fontWeight: FontWeight.w800,
+                fontSize: AppTextSizes.headline,
+                fontWeight: FontWeight.w700,
                 color: _sent
                     ? AppColors.signupGreenDark
-                    : AppColors.loginPurple,
+                    : AppColors.loginPrimary,
               ),
             ),
           ),
@@ -154,22 +154,24 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
           Text(
             'SECURE ACCOUNT RECOVERY',
             style: GoogleFonts.dmSans(
-              fontSize: 12,
-              fontWeight: FontWeight.w800,
+              fontSize: AppTextSizes.small,
+              fontWeight: FontWeight.w700,
               letterSpacing: 1.8,
-              color: AppColors.loginPurpleDark,
+              color: AppColors.loginPrimaryDark,
             ),
           ),
           const SizedBox(height: 17),
           Text(
             'Let’s get you back in.',
-            style: AppTheme.serifHeading(isWide ? 52 : 43),
+            style: AppTheme.authHeading(
+              isWide ? AppTextSizes.hero : AppTextSizes.displayLarge,
+            ),
           ),
           const SizedBox(height: 16),
           Text(
             'Enter your account email and we’ll send a secure, one-time link to choose a new password.',
             style: GoogleFonts.dmSans(
-              fontSize: 15,
+              fontSize: AppTextSizes.bodyLarge,
               height: 1.7,
               color: AppColors.loginMuted,
             ),
@@ -189,9 +191,9 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                 children: [
                   Text(
                     'Check your inbox',
-                    style: GoogleFonts.dmSans(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
+                    style: textStyle(
+                      AppTextSizes.bodyLarge,
+                      weight: FontWeight.w600,
                       color: AppColors.recoverySuccessTitle,
                     ),
                   ),
@@ -199,7 +201,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                   RichText(
                     text: TextSpan(
                       style: GoogleFonts.dmSans(
-                        fontSize: 12,
+                        fontSize: AppTextSizes.small,
                         height: 1.6,
                         color: AppColors.recoverySuccessBody,
                       ),
@@ -208,8 +210,8 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                         TextSpan(
                           text: sentEmail,
                           style: const TextStyle(
-                            color: Color(0xFF34483F),
-                            fontWeight: FontWeight.w700,
+                            color: AppColors.signupSuccessText,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
                         const TextSpan(
@@ -249,8 +251,8 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
             Text(
               'EMAIL ADDRESS',
               style: GoogleFonts.dmSans(
-                fontSize: 12,
-                fontWeight: FontWeight.w800,
+                fontSize: AppTextSizes.small,
+                fontWeight: FontWeight.w700,
                 letterSpacing: 0.8,
                 color: AppColors.fieldLabel,
               ),
@@ -258,6 +260,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
             const SizedBox(height: 8),
             TextField(
               controller: _emailController,
+              autofillHints: const [AutofillHints.email],
               keyboardType: TextInputType.emailAddress,
               autocorrect: false,
               textInputAction: TextInputAction.done,
@@ -286,8 +289,8 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                 child: Text(
                   _error,
                   style: GoogleFonts.dmSans(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
+                    fontSize: AppTextSizes.small,
+                    fontWeight: FontWeight.w600,
                     color: AppColors.errorText,
                     height: 1.5,
                   ),
@@ -331,16 +334,16 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
             Center(
               child: RichText(
                 text: TextSpan(
-                  style: GoogleFonts.dmSans(
-                    fontSize: 12,
-                    color: const Color(0xFF858091),
+                  style: textStyle(
+                    AppTextSizes.small,
+                    color: AppColors.loginMuted,
                   ),
                   children: [
                     TextSpan(
                       text: '← Back to login',
                       style: const TextStyle(
-                        color: AppColors.loginPurpleDark,
-                        fontWeight: FontWeight.w800,
+                        color: AppColors.loginPrimaryDark,
+                        fontWeight: FontWeight.w700,
                       ),
                       recognizer: TapGestureRecognizer()..onTap = _backToLogin,
                     ),

@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../constants/branding.dart';
@@ -73,6 +74,7 @@ class _SignupPageState extends State<SignupPage> {
         privacyAccepted: _privacyAccepted,
       );
       if (!mounted) return;
+      TextInput.finishAutofillContext();
       setState(() => _registeredEmail = email);
     } on ApiException catch (err) {
       if (!mounted) return;
@@ -125,7 +127,7 @@ class _SignupPageState extends State<SignupPage> {
                       border: Border.all(color: AppColors.cardBorder),
                       boxShadow: const [
                         BoxShadow(
-                          color: Color(0x1A292053),
+                          color: AppColors.shadowMedium,
                           blurRadius: 70,
                           offset: Offset(0, 24),
                         ),
@@ -143,6 +145,10 @@ class _SignupPageState extends State<SignupPage> {
   }
 
   Widget _buildForm(bool isWide) {
+    return AutofillGroup(child: _buildFormFields(isWide));
+  }
+
+  Widget _buildFormFields(bool isWide) {
     final registered = _registeredEmail.isNotEmpty;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -166,8 +172,8 @@ class _SignupPageState extends State<SignupPage> {
         Text(
           'CREATE YOUR ACCOUNT',
           style: GoogleFonts.dmSans(
-            fontSize: 12,
-            fontWeight: FontWeight.w800,
+            fontSize: AppTextSizes.small,
+            fontWeight: FontWeight.w700,
             letterSpacing: 1.8,
             color: AppColors.signupGreenDark,
           ),
@@ -175,13 +181,15 @@ class _SignupPageState extends State<SignupPage> {
         const SizedBox(height: 17),
         Text(
           'Let’s get you started.',
-          style: AppTheme.serifHeading(isWide ? 52 : 43),
+          style: AppTheme.authHeading(
+            isWide ? AppTextSizes.hero : AppTextSizes.displayLarge,
+          ),
         ),
         const SizedBox(height: 16),
         Text(
           'Add your details to create your ${Branding.productName} account.',
           style: GoogleFonts.dmSans(
-            fontSize: 15,
+            fontSize: AppTextSizes.bodyLarge,
             height: 1.7,
             color: AppColors.loginMuted,
           ),
@@ -191,6 +199,7 @@ class _SignupPageState extends State<SignupPage> {
         const SizedBox(height: 7),
         TextField(
           controller: _nameController,
+          autofillHints: const [AutofillHints.name],
           textInputAction: TextInputAction.next,
           onChanged: (_) {
             _clearError();
@@ -203,6 +212,7 @@ class _SignupPageState extends State<SignupPage> {
         const SizedBox(height: 7),
         TextField(
           controller: _emailController,
+          autofillHints: const [AutofillHints.email],
           keyboardType: TextInputType.emailAddress,
           autocorrect: false,
           textInputAction: TextInputAction.next,
@@ -217,6 +227,7 @@ class _SignupPageState extends State<SignupPage> {
         const SizedBox(height: 7),
         TextField(
           controller: _passwordController,
+          autofillHints: const [AutofillHints.newPassword],
           obscureText: _obscurePassword,
           textInputAction: TextInputAction.done,
           onChanged: (_) {
@@ -235,7 +246,7 @@ class _SignupPageState extends State<SignupPage> {
                 _obscurePassword
                     ? Icons.visibility_outlined
                     : Icons.visibility_off_outlined,
-                color: const Color(0xFF8C8798),
+                color: AppColors.loginMuted,
                 size: 20,
               ),
               tooltip: _obscurePassword ? 'Show password' : 'Hide password',
@@ -271,8 +282,8 @@ class _SignupPageState extends State<SignupPage> {
             child: Text(
               _error,
               style: GoogleFonts.dmSans(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
+                fontSize: AppTextSizes.small,
+                fontWeight: FontWeight.w600,
                 color: AppColors.errorText,
                 height: 1.5,
               ),
@@ -342,7 +353,7 @@ class _SignupPageState extends State<SignupPage> {
                     '✓',
                     style: TextStyle(
                       color: Colors.white,
-                      fontWeight: FontWeight.w900,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                 ),
@@ -353,9 +364,9 @@ class _SignupPageState extends State<SignupPage> {
                     children: [
                       Text(
                         'One last step',
-                        style: GoogleFonts.dmSans(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
+                        style: textStyle(
+                          AppTextSizes.label,
+                          weight: FontWeight.w600,
                           color: AppColors.signupSuccessText,
                         ),
                       ),
@@ -363,7 +374,7 @@ class _SignupPageState extends State<SignupPage> {
                       RichText(
                         text: TextSpan(
                           style: GoogleFonts.dmSans(
-                            fontSize: 12,
+                            fontSize: AppTextSizes.small,
                             height: 1.5,
                             color: AppColors.signupSuccessText,
                           ),
@@ -374,7 +385,7 @@ class _SignupPageState extends State<SignupPage> {
                             TextSpan(
                               text: _registeredEmail,
                               style: const TextStyle(
-                                fontWeight: FontWeight.w700,
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
                             const TextSpan(text: '.'),
@@ -390,9 +401,9 @@ class _SignupPageState extends State<SignupPage> {
                         ),
                         child: Text(
                           'Open verification screen →',
-                          style: GoogleFonts.dmSans(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w800,
+                          style: textStyle(
+                            AppTextSizes.small,
+                            weight: FontWeight.w700,
                             color: AppColors.signupSuccessAction,
                           ),
                         ),
@@ -408,17 +419,14 @@ class _SignupPageState extends State<SignupPage> {
         Center(
           child: RichText(
             text: TextSpan(
-              style: GoogleFonts.dmSans(
-                fontSize: 12,
-                color: const Color(0xFF858091),
-              ),
+              style: textStyle(AppTextSizes.small, color: AppColors.loginMuted),
               children: [
                 const TextSpan(text: 'Already have an account? '),
                 TextSpan(
                   text: 'Log in',
                   style: const TextStyle(
-                    color: AppColors.loginPurpleDark,
-                    fontWeight: FontWeight.w800,
+                    color: AppColors.loginPrimaryDark,
+                    fontWeight: FontWeight.w700,
                   ),
                   recognizer: TapGestureRecognizer()..onTap = _goLogin,
                 ),
@@ -434,8 +442,8 @@ class _SignupPageState extends State<SignupPage> {
     return Text(
       text.toUpperCase(),
       style: GoogleFonts.dmSans(
-        fontSize: 12,
-        fontWeight: FontWeight.w800,
+        fontSize: AppTextSizes.small,
+        fontWeight: FontWeight.w700,
         letterSpacing: 0.8,
         color: AppColors.fieldLabel,
       ),
@@ -463,8 +471,8 @@ class _SignupPageState extends State<SignupPage> {
             children: [
               Text(
                 prefix,
-                style: GoogleFonts.dmSans(
-                  fontSize: 13,
+                style: textStyle(
+                  AppTextSizes.label,
                   color: AppColors.loginMuted,
                 ),
               ),
@@ -478,8 +486,8 @@ class _SignupPageState extends State<SignupPage> {
                 child: Text(
                   linkText,
                   style: GoogleFonts.dmSans(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
+                    fontSize: AppTextSizes.label,
+                    fontWeight: FontWeight.w600,
                     color: AppColors.primary,
                     decoration: TextDecoration.underline,
                   ),

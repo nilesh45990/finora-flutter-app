@@ -1,5 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:intl/intl.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+const String _periodModeKey = 'finora.reportingPeriod.mode';
+const String _periodMonthKey = 'finora.reportingPeriod.month';
+const String _periodFromKey = 'finora.reportingPeriod.from';
+const String _periodToKey = 'finora.reportingPeriod.to';
 
 /// Port of finora-web/src/state/PeriodContext.tsx.
 ///
@@ -86,12 +94,42 @@ class PeriodStore extends ValueNotifier<PeriodSelection> {
   PeriodStore() : super(PeriodSelection.month(currentMonthToken()));
 
   Future<void> load() async {
-    value = PeriodSelection.month(currentMonthToken());
+    final preferences = await SharedPreferences.getInstance();
+    final mode = preferences.getString(_periodModeKey);
+    final stored = mode == 'range'
+        ? PeriodSelection.range(
+            preferences.getString(_periodFromKey) ?? '',
+            preferences.getString(_periodToKey) ?? '',
+          )
+        : PeriodSelection.month(
+            preferences.getString(_periodMonthKey) ?? currentMonthToken(),
+          );
+    value = stored.isValid
+        ? stored
+        : PeriodSelection.month(currentMonthToken());
   }
 
   void setPeriod(PeriodSelection next) {
     if (!next.isValid || next == value) return;
     value = next;
+    unawaited(_persist(next));
+  }
+
+  Future<void> _persist(PeriodSelection selection) async {
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.setString(
+      _periodModeKey,
+      selection.mode == PeriodMode.month ? 'month' : 'range',
+    );
+    if (selection.mode == PeriodMode.month) {
+      await preferences.setString(_periodMonthKey, selection.month);
+      await preferences.remove(_periodFromKey);
+      await preferences.remove(_periodToKey);
+      return;
+    }
+    await preferences.setString(_periodFromKey, selection.fromDate);
+    await preferences.setString(_periodToKey, selection.toDate);
+    await preferences.remove(_periodMonthKey);
   }
 }
 

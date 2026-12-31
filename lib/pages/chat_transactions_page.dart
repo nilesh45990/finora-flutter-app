@@ -2,9 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 
+import '../utils/haptics.dart';
+import '../services/ai_consent_api.dart';
 import '../services/auth_api.dart';
 import '../services/chat_transactions_api.dart';
 import '../theme/app_colors.dart';
+import '../widgets/ai_consent_sheet.dart';
 import '../widgets/app_shell.dart';
 
 const int _historyPageSize = 10;
@@ -14,6 +17,9 @@ enum _MessageKind { user, assistant, transaction }
 
 class _QuickFlow {
   final ChatQuickOptions options;
+  bool amountConfirmed = false;
+  bool showAllCategories = false;
+  String categoryQuery = '';
   int? categoryId;
   int? liabilityId;
   String? destinationType;
@@ -74,14 +80,17 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
   bool _sending = false;
   bool _loadingOlder = false;
   bool _hasOlder = false;
+  bool _guidedMenuOpen = false;
   int _historyOffset = 0;
   String? _workingDraftId;
   _QuickFlow? _quickFlow;
+  List<ChatQuickSuggestion> _suggestions = const [];
 
   @override
   void initState() {
     super.initState();
     _loadHistory();
+    _loadSuggestions();
   }
 
   @override
@@ -116,6 +125,61 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
           ),
         );
       });
+    }
+  }
+
+  Future<void> _loadSuggestions() async {
+    try {
+      final items = await getChatQuickSuggestions();
+      if (mounted) setState(() => _suggestions = items);
+    } catch (_) {
+      // Suggestions are optional, so chat stays usable when they cannot load.
+      if (mounted) setState(() => _suggestions = const []);
+    }
+  }
+
+  Future<void> _addSuggestion(ChatQuickSuggestion suggestion) async {
+    if (_sending) return;
+    setState(() => _sending = true);
+    try {
+      final draft = await createChatQuickDraft({
+        'intent': suggestion.type,
+        'amount': suggestion.amount,
+        'source_account_id': suggestion.sourceAccountId,
+        'category_id': suggestion.categoryId,
+        'payment_method_id': ?suggestion.paymentMethodId,
+        'note': suggestion.note,
+        'date': DateFormat('yyyy-MM-dd').format(DateTime.now()),
+        if (suggestion.recurringTemplateId != null &&
+            suggestion.recurringDueDate != null) ...{
+          'recurring_template_id': suggestion.recurringTemplateId,
+          'recurring_due_date': suggestion.recurringDueDate,
+        },
+      });
+      if (!mounted) return;
+      setState(() {
+        _usage = draft.usage;
+        _messages.addAll([
+          _ChatMessage(
+            id: '${draft.id}-user',
+            kind: _MessageKind.user,
+            text: _quickActionSummary(draft),
+          ),
+          _ChatMessage(
+            id: draft.id,
+            kind: _MessageKind.transaction,
+            draft: draft,
+            status: 'pending',
+          ),
+        ]);
+      });
+    } catch (error) {
+      if (mounted) _addAssistantError(error);
+    } finally {
+      if (mounted) {
+        setState(() => _sending = false);
+        _scrollToBottom();
+      }
     }
   }
 
@@ -220,6 +284,7 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
     _quickNoteController.clear();
     setState(() {
       _sending = true;
+      _guidedMenuOpen = false;
       _quickFlow = null;
       _messages.add(
         _ChatMessage(
@@ -231,7 +296,10 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
     });
     _scrollToBottom();
     try {
-      final draft = await parseChatTransactions(text);
+      final draft = await withAiConsent(
+        context,
+        () => parseChatTransactions(text),
+      );
       if (!mounted) return;
       setState(() {
         _usage = draft.usage;
@@ -245,7 +313,12 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
         );
       });
     } catch (error) {
-      if (mounted) _addAssistantError(error);
+      if (!mounted) return;
+      // Nothing was sent, so give the message back for another try.
+      if (error is ApiException && error.code == aiConsentRequiredCode) {
+        _messageController.text = text;
+      }
+      _addAssistantError(error);
     } finally {
       if (mounted) {
         setState(() => _sending = false);
@@ -261,6 +334,8 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
       await confirmChatDraft(draft.id);
       if (!mounted) return;
       _setDraftStatus(draft.id, 'confirmed');
+      AppHaptics.success();
+      _loadSuggestions();
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('Transaction saved')));
     } catch (error) {
@@ -308,6 +383,7 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
       setState(() {
         _quickAmountController.clear();
         _quickNoteController.clear();
+        _guidedMenuOpen = false;
         _quickFlow = _QuickFlow(options: options)
           ..categoryId = debtPayment ? _liabilityPaymentCategoryId : null;
       });
@@ -359,6 +435,7 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
       if (!mounted) return;
       setState(() {
         _usage = draft.usage;
+        _guidedMenuOpen = false;
         _quickFlow = null;
         _quickAmountController.clear();
         _quickNoteController.clear();
@@ -403,7 +480,7 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
       title: 'Chat Agent',
       sub: 'Record transactions in your own words',
       selectedId: 'chat-transactions',
-      backgroundColor: const Color(0xFFF8F7FC),
+      backgroundColor: AppColors.surfaceSubtle,
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 920),
@@ -417,9 +494,9 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
             clipBehavior: Clip.antiAlias,
             child: Column(
               children: [
-                _quickActions(),
+                _entryModeHeader(),
                 Expanded(child: _conversation()),
-                _composer(),
+                if (_quickFlow == null) _composer() else _guidedFooter(),
               ],
             ),
           ),
@@ -428,54 +505,203 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
     );
   }
 
-  Widget _quickActions() {
+  Widget _entryModeHeader() {
+    final guidedActive = _quickFlow != null;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(18, 14, 18, 12),
       decoration: const BoxDecoration(
-        color: Color(0xFFFBFAFF),
+        color: AppColors.surfaceSubtle,
         border: Border(bottom: BorderSide(color: AppColors.line)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'Quick actions',
-            style: GoogleFonts.dmSans(
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              color: AppColors.fieldLabel,
-            ),
-          ),
-          const SizedBox(height: 9),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _quickChip('expense', Icons.north_east_rounded, 'Expense'),
-              _quickChip('income', Icons.south_west_rounded, 'Income'),
-              _quickChip('transfer', Icons.swap_horiz_rounded, 'Transfer'),
-              ActionChip(
-                onPressed: _sending
-                    ? null
-                    : () => _openQuickAction('expense', debtPayment: true),
-                avatar: const Icon(
-                  Icons.receipt_long_rounded,
-                  size: 17,
+              Container(
+                width: 34,
+                height: 34,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: AppColors.primarySoft,
+                  borderRadius: AppRadii.control,
+                ),
+                child: Icon(
+                  guidedActive
+                      ? Icons.checklist_rounded
+                      : Icons.chat_bubble_outline_rounded,
+                  size: 18,
                   color: AppColors.primary,
                 ),
-                label: const Text('Debt payment'),
-                labelStyle: GoogleFonts.dmSans(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      guidedActive
+                          ? 'Guided entry in progress'
+                          : 'How would you like to add it?',
+                      style: textStyle(
+                        AppTextSizes.body,
+                        weight: FontWeight.w600,
+                        color: AppColors.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      guidedActive
+                          ? 'Answer one question at a time. The chat box is hidden until you finish or exit.'
+                          : 'Type what happened below, or use guided entry for step-by-step help.',
+                      style: GoogleFonts.dmSans(
+                        fontSize: AppTextSizes.small,
+                        height: 1.35,
+                        color: AppColors.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              if (guidedActive)
+                TextButton(
+                  onPressed: _sending
+                      ? null
+                      : () => setState(() => _quickFlow = null),
+                  child: const Text('Exit'),
+                )
+              else
+                OutlinedButton.icon(
+                  onPressed: _sending
+                      ? null
+                      : () =>
+                            setState(() => _guidedMenuOpen = !_guidedMenuOpen),
+                  icon: Icon(
+                    _guidedMenuOpen
+                        ? Icons.expand_less_rounded
+                        : Icons.format_list_bulleted_rounded,
+                    size: 17,
+                  ),
+                  label: Text(
+                    _guidedMenuOpen ? 'Hide guided entry' : 'Guided entry',
+                  ),
+                ),
+            ],
+          ),
+          if (!guidedActive && _suggestions.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            _suggestionRow(),
+          ],
+          if (_guidedMenuOpen && !guidedActive) ...[
+            const SizedBox(height: 12),
+            Text(
+              'What do you want to record?',
+              style: textStyle(
+                AppTextSizes.small,
+                weight: FontWeight.w600,
+                color: AppColors.fieldLabel,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                _quickChip('expense', Icons.north_east_rounded, 'Expense'),
+                _quickChip('income', Icons.south_west_rounded, 'Income'),
+                _quickChip('transfer', Icons.swap_horiz_rounded, 'Transfer'),
+                ActionChip(
+                  onPressed: _sending
+                      ? null
+                      : () => _openQuickAction('expense', debtPayment: true),
+                  avatar: const Icon(
+                    Icons.receipt_long_rounded,
+                    size: 17,
+                    color: AppColors.primary,
+                  ),
+                  label: const Text('Debt payment'),
+                  labelStyle: textStyle(
+                    AppTextSizes.small,
+                    weight: FontWeight.w600,
+                    color: AppColors.ink,
+                  ),
+                  backgroundColor: Colors.white,
+                  side: const BorderSide(color: AppColors.cardBorder),
+                  shape: RoundedRectangleBorder(borderRadius: AppRadii.card),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _guidedFooter() => Container(
+    width: double.infinity,
+    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+    decoration: const BoxDecoration(
+      color: AppColors.surfaceSubtle,
+      border: Border(top: BorderSide(color: AppColors.line)),
+    ),
+    child: Row(
+      children: [
+        const Icon(Icons.checklist_rounded, size: 17, color: AppColors.primary),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            'Guided entry is active. Continue with the question above.',
+            style: textStyle(AppTextSizes.small, color: AppColors.bodyText),
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _suggestionRow() {
+    final today = DateFormat('yyyy-MM-dd').format(DateTime.now());
+    String dueLabel(String? dueDate) {
+      if (dueDate == null || dueDate == today) return 'due today';
+      return dueDate.compareTo(today) < 0 ? 'overdue' : 'due tomorrow';
+    }
+
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          for (final suggestion in _suggestions)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: ActionChip(
+                onPressed: _sending ? null : () => _addSuggestion(suggestion),
+                avatar: Icon(
+                  suggestion.isDue
+                      ? Icons.schedule_rounded
+                      : Icons.replay_rounded,
+                  size: 16,
+                  color: suggestion.isDue
+                      ? AppColors.warning
+                      : AppColors.primary,
+                ),
+                label: Text(
+                  '${suggestion.label} · ${_money.format(suggestion.amount)} · '
+                  '${suggestion.isDue ? dueLabel(suggestion.recurringDueDate) : suggestion.sourceAccountName}',
+                ),
+                labelStyle: textStyle(
+                  AppTextSizes.small,
+                  weight: FontWeight.w600,
                   color: AppColors.ink,
                 ),
-                backgroundColor: Colors.white,
+                backgroundColor: suggestion.isDue
+                    ? AppColors.warningSoft
+                    : Colors.white,
                 side: const BorderSide(color: AppColors.cardBorder),
                 shape: RoundedRectangleBorder(borderRadius: AppRadii.card),
               ),
-            ],
-          ),
+            ),
         ],
       ),
     );
@@ -486,9 +712,9 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
       onPressed: _sending ? null : () => _openQuickAction(intent),
       avatar: Icon(icon, size: 17, color: AppColors.primary),
       label: Text(label),
-      labelStyle: GoogleFonts.dmSans(
-        fontSize: 12,
-        fontWeight: FontWeight.w600,
+      labelStyle: textStyle(
+        AppTextSizes.small,
+        weight: FontWeight.w600,
         color: AppColors.ink,
       ),
       backgroundColor: Colors.white,
@@ -541,48 +767,17 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
         borderRadius: AppRadii.card,
       ),
       child: Text(
-        'Welcome! Try “Paid ₹450 for groceries from HDFC via UPI today.” You can add multiple entries in one message. Nothing saves until you confirm.',
+        'Type what happened in your own words, for example: “Paid ₹450 for groceries from HDFC via UPI today.” Prefer a form? Choose Guided entry above. Nothing saves until you confirm.',
         style: GoogleFonts.dmSans(height: 1.45, color: AppColors.bodyText),
       ),
     ),
   );
 
   List<ChatLiabilityOption> _liabilityPaymentOptions(_QuickFlow flow) =>
-      flow.options.liabilities.where((liability) {
-        if (liability.isLinkedCardEmi) return false;
-        if (liability.liabilityType != 'CREDIT_CARD') return true;
-        return liability.currentBalance > 0 ||
-            flow.options.liabilities.any(
-              (candidate) =>
-                  candidate.isLinkedCardEmi &&
-                  candidate.linkedAccountId == liability.linkedAccountId,
-            );
-      }).toList();
-
-  List<ChatLiabilityOption> _linkedCardEmis(
-    _QuickFlow flow,
-    ChatLiabilityOption card,
-  ) => flow.options.liabilities
-      .where(
-        (liability) =>
-            liability.isLinkedCardEmi &&
-            liability.linkedAccountId == card.linkedAccountId,
-      )
-      .toList();
+      flow.options.liabilities;
 
   double _liabilityDue(_QuickFlow flow, ChatLiabilityOption liability) {
-    if (liability.liabilityType != 'CREDIT_CARD') {
-      return liability.regularPaymentAmount > 0
-          ? liability.regularPaymentAmount
-          : liability.currentBalance;
-    }
-    final emiDue = _linkedCardEmis(flow, liability).fold<double>(
-      0,
-      (sum, emi) =>
-          sum +
-          emi.currentInstallmentDue.clamp(0, emi.currentBalance).toDouble(),
-    );
-    return liability.currentBalance + emiDue;
+    return liability.regularPaymentAmount;
   }
 
   Widget _quickConversation(_QuickFlow flow) {
@@ -591,29 +786,30 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
       _scrollToBottom();
     }
 
-    final children = <Widget>[
-      Align(
-        alignment: Alignment.centerLeft,
-        child: Padding(
-          padding: const EdgeInsets.only(bottom: 8),
-          child: TextButton.icon(
-            onPressed: () => setState(() => _quickFlow = null),
-            icon: const Icon(Icons.close_rounded, size: 16),
-            label: const Text('Cancel quick action'),
-            style: TextButton.styleFrom(foregroundColor: AppColors.muted),
-          ),
+    final children = <Widget>[];
+
+    if (!flow.isLiabilityPayment) {
+      if (!flow.amountConfirmed) {
+        children.add(_quickAmountPrompt(flow, update));
+        return Column(children: children);
+      }
+      children.add(
+        _quickEditableAnswer(
+          _money.format(double.parse(_quickAmountController.text.trim())),
+          'Change amount',
+          () => update(() => flow.amountConfirmed = false),
         ),
-      ),
-    ];
+      );
+    }
 
     if (flow.isTransfer) {
       children.add(
         _quickPrompt(
-          'Where should the money go?',
-          'Choose the kind of destination.',
+          'What would you like to record?',
+          'Choose money movement or planning progress.',
           [
             _quickChoice(
-              'Another account',
+              'Move money to another account',
               Icons.account_balance_outlined,
               () => update(() {
                 flow.destinationType = 'ACCOUNT';
@@ -624,7 +820,7 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
               selected: flow.destinationType == 'ACCOUNT',
             ),
             _quickChoice(
-              'A savings goal',
+              'Savings-goal progress',
               Icons.flag_outlined,
               () => update(() {
                 flow.destinationType = 'GOAL';
@@ -640,36 +836,14 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
       if (flow.destinationType == null) return Column(children: children);
       children.add(
         _quickAnswer(
-          flow.destinationType == 'GOAL' ? 'A savings goal' : 'Another account',
+          flow.destinationType == 'GOAL'
+              ? 'Savings-goal progress'
+              : 'Move money to another account',
         ),
       );
     } else {
       if (!flow.isLiabilityPayment) {
-        children.add(
-          _quickPrompt(
-            flow.intent == 'income'
-                ? 'What kind of income was it?'
-                : 'What was the expense for?',
-            'Pick the closest category.',
-            flow.options.categories
-                .map(
-                  (category) => _quickChoice(
-                    category.name,
-                    Icons.local_offer_outlined,
-                    () => update(() {
-                      flow.categoryId = category.id;
-                      flow.liabilityId = null;
-                      flow.sourceAccountId = null;
-                      flow.paymentMethodId = null;
-                      flow.paymentMethodChosen = false;
-                      flow.date = null;
-                    }),
-                    selected: flow.categoryId == category.id,
-                  ),
-                )
-                .toList(),
-          ),
-        );
+        children.add(_quickCategoryPrompt(flow, update));
       }
       if (flow.categoryId == null) return Column(children: children);
       children.add(
@@ -725,8 +899,12 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
             ? 'Which account did you pay from?'
             : flow.intent == 'income'
             ? 'Which account received it?'
+            : flow.isTransfer && flow.destinationType == 'GOAL'
+            ? 'Which account is this progress associated with?'
             : 'Which account was it from?',
-        'Choose one of your accounts.',
+        flow.isTransfer && flow.destinationType == 'GOAL'
+            ? 'For context only. Its balance will not change.'
+            : 'Choose one of your accounts.',
         flow.options.accounts
             .where((account) {
               if (!flow.isLiabilityPayment || flow.liabilityId == null) {
@@ -771,10 +949,10 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
       children.add(
         _quickPrompt(
           flow.destinationType == 'GOAL'
-              ? 'Which goal are you contributing to?'
+              ? 'Which goal do you want to update?'
               : 'Which account should receive it?',
           flow.destinationType == 'GOAL'
-              ? 'Choose an active savings goal.'
+              ? 'Choose an active savings goal. No money will move.'
               : 'Choose a different account.',
           destinations
               .map(
@@ -890,6 +1068,89 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
     return Column(children: children);
   }
 
+  Widget _quickAmountPrompt(
+    _QuickFlow flow,
+    void Function(VoidCallback) update,
+  ) {
+    void continueFlow() {
+      final amount = double.tryParse(_quickAmountController.text.trim());
+      update(() {
+        if (amount == null || amount <= 0) {
+          flow.error = 'Enter an amount greater than zero.';
+          return;
+        }
+        flow.error = null;
+        flow.amountConfirmed = true;
+      });
+    }
+
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Container(
+        width: double.infinity,
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.all(15),
+        decoration: BoxDecoration(
+          color: AppColors.surfaceSubtle,
+          borderRadius: AppRadii.card,
+          border: Border.all(color: AppColors.primary.withValues(alpha: .13)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'How much was it?',
+              style: textStyle(
+                AppTextSizes.body,
+                weight: FontWeight.w600,
+                color: AppColors.ink,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Start with the amount. We’ll collect the remaining details next.',
+              style: textStyle(AppTextSizes.small, color: AppColors.muted),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _quickAmountController,
+              autofocus: true,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              textInputAction: TextInputAction.next,
+              onSubmitted: (_) => continueFlow(),
+              decoration: const InputDecoration(
+                labelText: 'Amount',
+                prefixText: '₹ ',
+                filled: true,
+                fillColor: Colors.white,
+              ),
+            ),
+            if (flow.error != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                flow.error!,
+                style: textStyle(
+                  AppTextSizes.small,
+                  color: AppColors.errorText,
+                ),
+              ),
+            ],
+            const SizedBox(height: 10),
+            Align(
+              alignment: Alignment.centerRight,
+              child: FilledButton(
+                onPressed: continueFlow,
+                child: const Text('Continue'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Future<void> _pickQuickDate(_QuickFlow flow) async {
     final date = await showDatePicker(
       context: context,
@@ -929,7 +1190,7 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
         margin: const EdgeInsets.only(bottom: 12),
         padding: const EdgeInsets.all(15),
         decoration: BoxDecoration(
-          color: const Color(0xFFFAF9FF),
+          color: AppColors.surfaceSubtle,
           borderRadius: AppRadii.card,
           border: Border.all(color: AppColors.primary.withValues(alpha: .13)),
         ),
@@ -960,17 +1221,17 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
                     children: [
                       Text(
                         question,
-                        style: GoogleFonts.dmSans(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
+                        style: textStyle(
+                          AppTextSizes.body,
+                          weight: FontWeight.w600,
                           color: AppColors.ink,
                         ),
                       ),
                       const SizedBox(height: 3),
                       Text(
                         hint,
-                        style: GoogleFonts.dmSans(
-                          fontSize: 12,
+                        style: textStyle(
+                          AppTextSizes.small,
                           color: AppColors.muted,
                         ),
                       ),
@@ -981,6 +1242,114 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
             ),
             const SizedBox(height: 12),
             Wrap(spacing: 8, runSpacing: 8, children: choices),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _quickCategoryPrompt(
+    _QuickFlow flow,
+    void Function(VoidCallback) update,
+  ) {
+    final query = flow.categoryQuery.trim().toLowerCase();
+    final matching = query.isEmpty
+        ? flow.options.categories
+        : flow.options.categories
+              .where((category) => category.name.toLowerCase().contains(query))
+              .toList();
+    final visible = query.isNotEmpty || flow.showAllCategories
+        ? matching
+        : matching.take(6).toList();
+    final hiddenCount = flow.options.categories.length - visible.length;
+
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Container(
+        width: double.infinity,
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.all(15),
+        decoration: BoxDecoration(
+          color: AppColors.surfaceSubtle,
+          borderRadius: AppRadii.card,
+          border: Border.all(color: AppColors.primary.withValues(alpha: .13)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              flow.intent == 'income'
+                  ? 'What kind of income was it?'
+                  : 'What was the expense for?',
+              style: textStyle(
+                AppTextSizes.body,
+                weight: FontWeight.w600,
+                color: AppColors.ink,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Search by what it was for, or choose one of the suggested categories.',
+              style: textStyle(AppTextSizes.small, color: AppColors.muted),
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              initialValue: flow.categoryQuery,
+              onChanged: (value) => update(() {
+                flow.categoryQuery = value;
+                flow.showAllCategories = false;
+              }),
+              textInputAction: TextInputAction.search,
+              decoration: const InputDecoration(
+                hintText: 'Search categories, e.g. groceries',
+                prefixIcon: Icon(Icons.search_rounded),
+                filled: true,
+                fillColor: Colors.white,
+              ),
+            ),
+            const SizedBox(height: 12),
+            if (visible.isNotEmpty)
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: visible
+                    .map(
+                      (category) => _quickChoice(
+                        category.name,
+                        Icons.local_offer_outlined,
+                        () => update(() {
+                          flow.categoryId = category.id;
+                          flow.liabilityId = null;
+                          flow.sourceAccountId = null;
+                          flow.paymentMethodId = null;
+                          flow.paymentMethodChosen = false;
+                          flow.date = null;
+                        }),
+                        selected: flow.categoryId == category.id,
+                      ),
+                    )
+                    .toList(),
+              )
+            else
+              Text(
+                'No categories match “${flow.categoryQuery.trim()}”. Try a shorter search.',
+                style: textStyle(AppTextSizes.small, color: AppColors.muted),
+              ),
+            if (query.isEmpty && hiddenCount > 0) ...[
+              const SizedBox(height: 6),
+              TextButton.icon(
+                onPressed: () => update(() => flow.showAllCategories = true),
+                icon: const Icon(Icons.expand_more_rounded, size: 18),
+                label: Text('See all categories ($hiddenCount more)'),
+              ),
+            ] else if (query.isEmpty && flow.showAllCategories) ...[
+              const SizedBox(height: 6),
+              TextButton.icon(
+                onPressed: () => update(() => flow.showAllCategories = false),
+                icon: const Icon(Icons.expand_less_rounded, size: 18),
+                label: const Text('Show fewer categories'),
+              ),
+            ],
           ],
         ),
       ),
@@ -1007,10 +1376,7 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
         ),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         shape: RoundedRectangleBorder(borderRadius: AppRadii.card),
-        textStyle: GoogleFonts.dmSans(
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
-        ),
+        textStyle: textStyle(AppTextSizes.small, weight: FontWeight.w600),
       ),
     );
   }
@@ -1031,11 +1397,55 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
       ),
       child: Text(
         text,
-        style: GoogleFonts.dmSans(
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
+        style: textStyle(
+          AppTextSizes.small,
+          weight: FontWeight.w600,
           color: Colors.white,
         ),
+      ),
+    ),
+  );
+
+  Widget _quickEditableAnswer(
+    String text,
+    String actionLabel,
+    VoidCallback onEdit,
+  ) => Align(
+    alignment: Alignment.centerRight,
+    child: Container(
+      margin: const EdgeInsets.only(left: 44, bottom: 10),
+      padding: const EdgeInsets.fromLTRB(14, 7, 7, 7),
+      decoration: const BoxDecoration(
+        color: AppColors.primary,
+        borderRadius: BorderRadius.only(
+          topLeft: AppRadii.cardRadius,
+          topRight: AppRadii.cardRadius,
+          bottomLeft: AppRadii.cardRadius,
+          bottomRight: AppRadii.messageTailRadius,
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            text,
+            style: textStyle(
+              AppTextSizes.small,
+              weight: FontWeight.w600,
+              color: Colors.white,
+            ),
+          ),
+          const SizedBox(width: 4),
+          TextButton(
+            onPressed: onEdit,
+            style: TextButton.styleFrom(
+              foregroundColor: Colors.white,
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+            ),
+            child: Text(actionLabel),
+          ),
+        ],
       ),
     ),
   );
@@ -1046,40 +1456,6 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
               .where((item) => item.id == flow.liabilityId)
               .firstOrNull
         : null;
-    final paymentAmount =
-        double.tryParse(_quickAmountController.text.trim()) ?? 0;
-    final double cardEmiDue = liability?.liabilityType == 'CREDIT_CARD'
-        ? _linkedCardEmis(flow, liability!).fold<double>(
-            0,
-            (sum, emi) =>
-                sum +
-                emi.currentInstallmentDue
-                    .clamp(0, emi.currentBalance)
-                    .toDouble(),
-          )
-        : 0;
-    final double cardPurchases = liability?.liabilityType == 'CREDIT_CARD'
-        ? paymentAmount.clamp(0, liability!.currentBalance).toDouble()
-        : 0;
-    final double cardEmi = liability?.liabilityType == 'CREDIT_CARD'
-        ? (paymentAmount - cardPurchases).clamp(0, cardEmiDue).toDouble()
-        : 0;
-    final double cardCredit = liability?.liabilityType == 'CREDIT_CARD'
-        ? (paymentAmount - cardPurchases - cardEmi)
-              .clamp(0, double.infinity)
-              .toDouble()
-        : 0;
-    final double estimatedInterest =
-        liability == null || liability.liabilityType == 'CREDIT_CARD'
-        ? 0
-        : (liability.currentBalance * liability.interestRate / 1200)
-              .clamp(0, paymentAmount)
-              .toDouble();
-    final double estimatedPrincipal = liability == null
-        ? 0
-        : (paymentAmount - estimatedInterest)
-              .clamp(0, liability.currentBalance)
-              .toDouble();
     return Align(
       alignment: Alignment.centerLeft,
       child: Container(
@@ -1087,7 +1463,7 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
         margin: const EdgeInsets.only(bottom: 12),
         padding: const EdgeInsets.all(15),
         decoration: BoxDecoration(
-          color: const Color(0xFFFAF9FF),
+          color: AppColors.surfaceSubtle,
           borderRadius: AppRadii.card,
           border: Border.all(color: AppColors.primary.withValues(alpha: .16)),
         ),
@@ -1095,10 +1471,12 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              flow.isLiabilityPayment ? 'Record payment' : 'How much was it?',
-              style: GoogleFonts.dmSans(
-                fontSize: 14,
-                fontWeight: FontWeight.w700,
+              flow.isLiabilityPayment
+                  ? 'Record payment'
+                  : 'Add a note and review',
+              style: textStyle(
+                AppTextSizes.body,
+                weight: FontWeight.w600,
                 color: AppColors.ink,
               ),
             ),
@@ -1106,66 +1484,30 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
             Text(
               flow.isLiabilityPayment
                   ? 'The expected amount is prefilled. Full and partial payments are supported and won’t count as new spending.'
-                  : 'Add an optional note, then I’ll prepare it for review.',
-              style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.muted),
+                  : 'Add an optional note, then prepare the transaction for review.',
+              style: textStyle(AppTextSizes.small, color: AppColors.muted),
             ),
             const SizedBox(height: 12),
-            TextField(
-              controller: _quickAmountController,
-              onChanged: (_) {
-                if (flow.isLiabilityPayment) setState(() {});
-              },
-              autofocus: true,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
+            if (flow.isLiabilityPayment)
+              TextField(
+                controller: _quickAmountController,
+                onChanged: (_) => setState(() {}),
+                autofocus: true,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: const InputDecoration(
+                  labelText: 'Amount paid',
+                  prefixText: '₹ ',
+                  filled: true,
+                  fillColor: Colors.white,
+                ),
               ),
-              decoration: InputDecoration(
-                labelText: flow.isLiabilityPayment ? 'Amount paid' : 'Amount',
-                prefixText: '₹ ',
-                filled: true,
-                fillColor: Colors.white,
-              ),
-            ),
             if (liability != null) ...[
               const SizedBox(height: 8),
-              Theme(
-                data: Theme.of(context)
-                    .copyWith(dividerColor: Colors.transparent),
-                child: ExpansionTile(
-                  tilePadding: EdgeInsets.zero,
-                  childrenPadding: const EdgeInsets.only(bottom: 8),
-                  title: Text(
-                    'Payment breakdown',
-                    style: GoogleFonts.dmSans(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  subtitle: Text(
-                    'Optional details',
-                    style: GoogleFonts.dmSans(
-                      fontSize: 12,
-                      color: AppColors.muted,
-                    ),
-                  ),
-                  children: liability.liabilityType == 'CREDIT_CARD'
-                      ? [
-                          _chatAllocationRow('Card purchases', cardPurchases),
-                          _chatAllocationRow('Current EMI dues', cardEmi),
-                          if (cardCredit > 0)
-                            _chatAllocationRow('Card credit', cardCredit),
-                        ]
-                      : [
-                          _chatAllocationRow(
-                            'Estimated borrowed amount repaid',
-                            estimatedPrincipal,
-                          ),
-                          _chatAllocationRow(
-                            'Estimated interest',
-                            estimatedInterest,
-                          ),
-                        ],
-                ),
+              Text(
+                'This will be recorded as one expense in ${liability.name}\'s payment history.',
+                style: textStyle(AppTextSizes.small, color: AppColors.muted),
               ),
             ],
             const SizedBox(height: 10),
@@ -1184,8 +1526,8 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
               const SizedBox(height: 8),
               Text(
                 flow.error!,
-                style: GoogleFonts.dmSans(
-                  fontSize: 12,
+                style: textStyle(
+                  AppTextSizes.small,
                   color: AppColors.errorText,
                 ),
               ),
@@ -1211,23 +1553,6 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
       ),
     );
   }
-
-  Widget _chatAllocationRow(String label, double amount) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 4),
-    child: Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Text(
-          label,
-          style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.bodyText),
-        ),
-        Text(
-          _money.format(amount),
-          style: GoogleFonts.dmSans(fontSize: 12, fontWeight: FontWeight.w700),
-        ),
-      ],
-    ),
-  );
 
   Widget _message(_ChatMessage message) {
     if (message.kind == _MessageKind.transaction && message.draft != null) {
@@ -1294,7 +1619,7 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
         ),
         boxShadow: const [
           BoxShadow(
-            color: Color(0x0C211D35),
+            color: AppColors.shadowSubtle,
             blurRadius: 14,
             offset: Offset(0, 5),
           ),
@@ -1326,7 +1651,7 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
                     ? 'Discarded'
                     : 'Review before saving',
                 style: GoogleFonts.dmSans(
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w600,
                   color: AppColors.ink,
                 ),
               ),
@@ -1372,10 +1697,10 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
     final income = item.type == 'income';
     final transfer = item.type == 'transfer';
     final color = income
-        ? AppColors.success
+        ? AppColors.successInk
         : transfer
         ? AppColors.info
-        : AppColors.danger;
+        : AppColors.dangerInk;
     final details = [
       item.sourceAccountName,
       if (item.destinationName != null) '→ ${item.destinationName}',
@@ -1414,7 +1739,7 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
                 Text(
                   item.note,
                   style: GoogleFonts.dmSans(
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w600,
                     color: AppColors.ink,
                   ),
                 ),
@@ -1422,7 +1747,7 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
                 Text(
                   details,
                   style: GoogleFonts.dmSans(
-                    fontSize: 12,
+                    fontSize: AppTextSizes.small,
                     height: 1.35,
                     color: AppColors.muted,
                   ),
@@ -1438,7 +1763,7 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
                 ? '−'
                 : ''}${_money.format(item.amount)}',
             style: GoogleFonts.dmSans(
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w700,
               color: color,
             ),
           ),
@@ -1452,7 +1777,7 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
       decoration: const BoxDecoration(
-        color: Color(0xFFFBFAFF),
+        color: AppColors.surfaceSubtle,
         border: Border(top: BorderSide(color: AppColors.line)),
       ),
       child: Column(
@@ -1520,10 +1845,7 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
               Expanded(
                 child: Text(
                   'Never share OTPs, PINs, passwords, CVVs, or full account numbers.',
-                  style: GoogleFonts.dmSans(
-                    fontSize: 12,
-                    color: AppColors.muted,
-                  ),
+                  style: textStyle(AppTextSizes.small, color: AppColors.muted),
                 ),
               ),
             ],

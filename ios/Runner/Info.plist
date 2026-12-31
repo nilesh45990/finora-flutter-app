@@ -7,7 +7,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Finora App</string>
+	<string>Hisabniti</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -15,7 +15,7 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>finora_app</string>
+	<string>Hisabniti</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -27,11 +27,11 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>Finora uses the camera to scan receipts into transaction drafts.</string>
-	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Finora uses your location while the app is open to recommend nearby shops and hotels.</string>
+	<string>Hisabniti uses the camera to scan receipts into transaction drafts.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Hisabniti uses Face ID only when you enable biometric app locking.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Finora uses selected receipt images to create transaction drafts.</string>
+	<string>Hisabniti uses selected receipt images to create transaction drafts.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

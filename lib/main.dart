@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'constants/branding.dart';
+import 'constants/features.dart';
 import 'pages/about_legal_page.dart';
 import 'pages/accounts_page.dart';
 import 'pages/budget_add_page.dart';
@@ -12,6 +13,7 @@ import 'pages/category_edit_page.dart';
 import 'pages/chat_transactions_page.dart';
 import 'pages/change_password_page.dart';
 import 'pages/dashboard_page.dart';
+import 'pages/delete_account_page.dart';
 import 'pages/edit_profile_page.dart';
 import 'pages/forgot_password_page.dart';
 import 'pages/goal_add_page.dart';
@@ -27,9 +29,12 @@ import 'pages/liability_add_page.dart';
 import 'pages/liability_edit_page.dart';
 import 'pages/notification_settings_page.dart';
 import 'pages/notifications_page.dart';
+import 'pages/onboarding_page.dart';
 import 'pages/premium_page.dart';
 import 'pages/recurring_payments_page.dart';
 import 'pages/reports_page.dart';
+import 'services/onboarding_progress.dart';
+import 'pages/security_settings_page.dart';
 import 'pages/settings_page.dart';
 import 'pages/sms_import_settings_page.dart';
 import 'pages/signup_page.dart';
@@ -42,18 +47,26 @@ import 'services/categories_api.dart';
 import 'services/dashboard_api.dart';
 import 'services/goals_api.dart';
 import 'services/liabilities_api.dart';
+import 'services/store_purchases.dart';
 import 'state/period.dart';
 import 'theme/app_colors.dart';
 import 'theme/app_theme.dart';
 import 'utils/navigation.dart';
+import 'widgets/app_lock_gate.dart';
 
 final navigatorKey = GlobalKey<NavigatorState>();
-const _messageSyncChannel = MethodChannel('com.finora.finora_app/message_sync');
+const _messageSyncChannel = MethodChannel('com.hisabniti.app/message_sync');
 String? _pendingNativeRoute;
 bool _startupResolved = false;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (smsImportFeatureEnabled) await _listenForMessageSyncNavigation();
+  storePurchases.followSession();
+  runApp(const FinoraApp());
+}
+
+Future<void> _listenForMessageSyncNavigation() async {
   _messageSyncChannel.setMethodCallHandler((call) async {
     if (call.method != 'openNavigationRoute') return;
     final route = call.arguments?.toString();
@@ -69,7 +82,6 @@ Future<void> main() async {
   } on MissingPluginException {
     // Message-sync navigation is Android-only.
   }
-  runApp(const FinoraApp());
 }
 
 void _openNativeRoute(String route) {
@@ -93,6 +105,16 @@ class FinoraApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       navigatorKey: navigatorKey,
       theme: AppTheme.light(),
+      builder: (context, child) => MediaQuery.withClampedTextScaling(
+        maxScaleFactor: AppTextSizes.maxTextScale,
+        child: AppLockGate(
+          child: child ?? const SizedBox.shrink(),
+          onSignedOut: () => navigatorKey.currentState?.pushNamedAndRemoveUntil(
+            '/login',
+            (_) => false,
+          ),
+        ),
+      ),
       home: const _StartupGate(),
       routes: {
         '/login': (_) => const LoginPage(),
@@ -105,6 +127,7 @@ class FinoraApp extends StatelessWidget {
           return VerifyEmailPage(email: email, token: token);
         },
         '/dashboard': (_) => const DashboardPage(),
+        '/onboarding': (_) => const OnboardingPage(),
         '/accounts': (_) => const AccountsPage(),
         '/categories': (_) => const CategoriesPage(),
         '/chat-transactions': (_) => const ChatTransactionsPage(),
@@ -138,13 +161,17 @@ class FinoraApp extends StatelessWidget {
         '/premium': (_) => const PremiumPage(),
         '/recurring-payments': (_) => const RecurringPaymentsPage(),
         '/settings': (_) => const SettingsPage(),
+        '/settings/security': (_) => const SecuritySettingsPage(),
         '/about': (_) => const AboutLegalPage(),
         '/privacy': (_) => LegalDocumentPage.privacy(),
         '/terms': (_) => LegalDocumentPage.terms(),
-        '/sms-import-settings': (_) => const SmsImportSettingsPage(),
-        '/message-imports': (_) => const ImportedTransactionsPage(),
+        if (smsImportFeatureEnabled) ...{
+          '/sms-import-settings': (_) => const SmsImportSettingsPage(),
+          '/message-imports': (_) => const ImportedTransactionsPage(),
+        },
         '/edit-profile': (_) => const EditProfilePage(),
         '/change-password': (_) => const ChangePasswordPage(),
+        '/delete-account': (_) => const DeleteAccountPage(),
         '/transaction-add': (_) => const TransactionAddPage(),
         '/budget': (_) => const BudgetPage(),
         '/budget-add': (_) => const BudgetAddPage(),
@@ -229,6 +256,8 @@ class _StartupGateState extends State<_StartupGate> {
   Future<void> _resolve() async {
     await periodStore.load();
     final authed = await isAuthenticated();
+    signedIn.value = authed;
+    final pendingOnboarding = authed && await hasPendingOnboarding();
     if (!mounted) return;
     final pendingRoute = _pendingNativeRoute;
     _pendingNativeRoute = null;
@@ -236,6 +265,8 @@ class _StartupGateState extends State<_StartupGate> {
     Navigator.of(context).pushReplacementNamed(
       authed && pendingRoute == '/message-imports'
           ? pendingRoute!
+          : pendingOnboarding
+          ? '/onboarding'
           : authed
           ? '/dashboard'
           : '/login',

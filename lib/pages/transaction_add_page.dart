@@ -12,7 +12,7 @@ class TransactionAddPage extends StatelessWidget {
         ? arguments['type']?.toString()
         : arguments?.toString();
     return TransactionEditor(
-      initialType: type ?? 'expense',
+      initialType: type,
       initialDestinationType: arguments is Map
           ? arguments['destinationType']?.toString()
           : null,

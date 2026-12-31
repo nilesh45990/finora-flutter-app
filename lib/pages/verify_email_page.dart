@@ -215,7 +215,7 @@ class _VerifyEmailPageState extends State<VerifyEmailPage> {
                       border: Border.all(color: AppColors.cardBorder),
                       boxShadow: const [
                         BoxShadow(
-                          color: Color(0x1A292053),
+                          color: AppColors.shadowMedium,
                           blurRadius: 70,
                           offset: Offset(0, 24),
                         ),
@@ -247,19 +247,24 @@ class _VerifyEmailPageState extends State<VerifyEmailPage> {
         Text(
           'SECURE ACCOUNT VERIFICATION',
           style: GoogleFonts.dmSans(
-            fontSize: 12,
-            fontWeight: FontWeight.w800,
+            fontSize: AppTextSizes.small,
+            fontWeight: FontWeight.w700,
             letterSpacing: 1.8,
-            color: AppColors.loginPurpleDark,
+            color: AppColors.loginPrimaryDark,
           ),
         ),
         const SizedBox(height: 17),
-        Text(heading, style: AppTheme.serifHeading(isWide ? 52 : 43)),
+        Text(
+          heading,
+          style: AppTheme.authHeading(
+            isWide ? AppTextSizes.hero : AppTextSizes.displayLarge,
+          ),
+        ),
         const SizedBox(height: 16),
         Text(
           _message,
           style: GoogleFonts.dmSans(
-            fontSize: 15,
+            fontSize: AppTextSizes.bodyLarge,
             height: 1.7,
             color: _status == VerificationStatus.failed
                 ? AppColors.errorText
@@ -286,8 +291,8 @@ class _VerifyEmailPageState extends State<VerifyEmailPage> {
               children: [
                 Text(
                   'Already verified? ',
-                  style: GoogleFonts.dmSans(
-                    fontSize: 13,
+                  style: textStyle(
+                    AppTextSizes.label,
                     color: AppColors.loginMuted,
                   ),
                 ),
@@ -299,10 +304,10 @@ class _VerifyEmailPageState extends State<VerifyEmailPage> {
                   ),
                   child: Text(
                     'Return to login',
-                    style: GoogleFonts.dmSans(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.loginPurpleDark,
+                    style: textStyle(
+                      AppTextSizes.label,
+                      weight: FontWeight.w700,
+                      color: AppColors.loginPrimaryDark,
                     ),
                   ),
                 ),
@@ -331,18 +336,18 @@ class _VerifyEmailPageState extends State<VerifyEmailPage> {
       width: double.infinity,
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: AppColors.loginPurpleSoft,
+        color: AppColors.loginPrimarySoft,
         borderRadius: AppRadii.card,
-        border: Border.all(color: AppColors.loginPurpleBorder),
+        border: Border.all(color: AppColors.loginPrimaryBorder),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             isInvalid ? 'You may already be verified' : 'Links last for 1 hour',
-            style: GoogleFonts.dmSans(
-              fontSize: 14,
-              fontWeight: FontWeight.w800,
+            style: textStyle(
+              AppTextSizes.body,
+              weight: FontWeight.w700,
               color: AppColors.recoveryTitle,
             ),
           ),
@@ -352,7 +357,7 @@ class _VerifyEmailPageState extends State<VerifyEmailPage> {
                 ? 'Try logging in first. If your account still needs verification, request a new email below.'
                 : 'Enter your email below and we’ll send a new secure, one-time link.',
             style: GoogleFonts.dmSans(
-              fontSize: 13,
+              fontSize: AppTextSizes.label,
               height: 1.5,
               color: AppColors.recoveryBody,
             ),
@@ -377,7 +382,7 @@ class _VerifyEmailPageState extends State<VerifyEmailPage> {
             height: 24,
             child: CircularProgressIndicator(
               strokeWidth: 3,
-              color: AppColors.loginPurple,
+              color: AppColors.loginPrimary,
             ),
           ),
           const SizedBox(width: 20),
@@ -387,18 +392,15 @@ class _VerifyEmailPageState extends State<VerifyEmailPage> {
               children: [
                 Text(
                   'Verifying your secure link',
-                  style: GoogleFonts.dmSans(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
+                  style: textStyle(
+                    AppTextSizes.body,
+                    weight: FontWeight.w600,
                     color: AppColors.ink,
                   ),
                 ),
                 Text(
                   'This usually takes only a moment.',
-                  style: GoogleFonts.dmSans(
-                    fontSize: 12,
-                    color: AppColors.muted,
-                  ),
+                  style: textStyle(AppTextSizes.small, color: AppColors.muted),
                 ),
               ],
             ),
@@ -430,7 +432,7 @@ class _VerifyEmailPageState extends State<VerifyEmailPage> {
         const SizedBox(height: 16),
         Text(
           'Your account is ready whenever you are.',
-          style: GoogleFonts.dmSans(fontSize: 14, color: AppColors.loginMuted),
+          style: textStyle(AppTextSizes.body, color: AppColors.loginMuted),
         ),
       ],
     );
@@ -447,8 +449,8 @@ class _VerifyEmailPageState extends State<VerifyEmailPage> {
         Text(
           'EMAIL ADDRESS',
           style: GoogleFonts.dmSans(
-            fontSize: 12,
-            fontWeight: FontWeight.w800,
+            fontSize: AppTextSizes.small,
+            fontWeight: FontWeight.w700,
             letterSpacing: 0.8,
             color: AppColors.fieldLabel,
           ),
@@ -459,6 +461,7 @@ class _VerifyEmailPageState extends State<VerifyEmailPage> {
           controller: TextEditingController(text: _email)
             ..selection = TextSelection.collapsed(offset: _email.length),
           keyboardType: TextInputType.emailAddress,
+          autofillHints: const [AutofillHints.email],
           decoration: const InputDecoration(hintText: 'you@company.com'),
           enabled: !_isResending,
         ),
@@ -523,7 +526,7 @@ class _StatusIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     Color bgColor = AppColors.overviewBadgeBackground;
-    Color iconColor = AppColors.loginPurple;
+    Color iconColor = AppColors.loginPrimary;
     IconData icon = Icons.email_rounded;
 
     if (status == VerificationStatus.verified) {
@@ -545,7 +548,7 @@ class _StatusIcon extends StatelessWidget {
           height: 24,
           child: CircularProgressIndicator(
             strokeWidth: 2.5,
-            color: AppColors.loginPurple,
+            color: AppColors.loginPrimary,
           ),
         ),
       );

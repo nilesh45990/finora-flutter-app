@@ -9,6 +9,7 @@ import '../services/message_sync_api.dart';
 import '../theme/app_colors.dart';
 import '../utils/navigation.dart';
 import '../widgets/dashboard_widgets.dart';
+import '../constants/branding.dart';
 
 class SmsImportSettingsPage extends StatefulWidget {
   const SmsImportSettingsPage({super.key});
@@ -82,7 +83,7 @@ class _SmsImportSettingsPageState extends State<SmsImportSettingsPage> {
         builder: (dialogContext) => AlertDialog(
           title: const Text('Enable automatic SMS import?'),
           content: const Text(
-            'Finora will read incoming SMS and periodically scan the last 7 days for completed money transactions. Matching messages are securely sent for extraction and remain drafts until you review and confirm them. OTPs, failed payments, reminders, and promotions are filtered out.',
+            '${Branding.productName} will read incoming SMS and periodically scan the last 7 days for completed money transactions. Matching messages are securely sent for extraction and remain drafts until you review and confirm them. OTPs, failed payments, reminders, and promotions are filtered out.',
           ),
           actions: [
             TextButton(
@@ -109,7 +110,7 @@ class _SmsImportSettingsPageState extends State<SmsImportSettingsPage> {
             await requestMessageSyncNotificationPermission();
         if (!notificationsAllowed) {
           _setMessage(
-            'Allow Finora notifications so you can be alerted when transaction drafts are ready.',
+            'Allow ${Branding.productName} notifications so you can be alerted when transaction drafts are ready.',
             error: true,
           );
           return;
@@ -143,7 +144,7 @@ class _SmsImportSettingsPageState extends State<SmsImportSettingsPage> {
       builder: (dialogContext) => AlertDialog(
         title: const Text('Scan recent financial SMS?'),
         content: const Text(
-          'Finora will scan the last 7 days. Only messages that look like completed financial transactions are sent for extraction, and every result remains a draft until you confirm it.',
+          '${Branding.productName} will scan the last 7 days. Only messages that look like completed financial transactions are sent for extraction, and every result remains a draft until you confirm it.',
         ),
         actions: [
           TextButton(
@@ -289,9 +290,9 @@ class _SmsImportSettingsPageState extends State<SmsImportSettingsPage> {
         ),
         title: Text(
           'SMS Transaction Import',
-          style: GoogleFonts.dmSans(
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
+          style: textStyle(
+            AppTextSizes.title,
+            weight: FontWeight.w600,
             color: AppColors.ink,
           ),
         ),
@@ -358,7 +359,7 @@ class _SmsImportSettingsPageState extends State<SmsImportSettingsPage> {
         borderRadius: AppRadii.card,
         boxShadow: const [
           BoxShadow(
-            color: Color(0x24102A43),
+            color: AppColors.shadowStrong,
             blurRadius: 20,
             offset: Offset(0, 8),
           ),
@@ -392,9 +393,9 @@ class _SmsImportSettingsPageState extends State<SmsImportSettingsPage> {
                       : enabled
                       ? 'Automatic import is on'
                       : 'Automatic import is off',
-                  style: GoogleFonts.dmSans(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
+                  style: textStyle(
+                    AppTextSizes.bodyLarge,
+                    weight: FontWeight.w600,
                     color: Colors.white,
                   ),
                 ),
@@ -406,7 +407,7 @@ class _SmsImportSettingsPageState extends State<SmsImportSettingsPage> {
                       ? 'Financial SMS will be prepared as drafts for your review.'
                       : 'You can still run a manual scan whenever you choose.',
                   style: GoogleFonts.dmSans(
-                    fontSize: 12,
+                    fontSize: AppTextSizes.small,
                     height: 1.4,
                     color: Colors.white.withValues(alpha: .8),
                   ),
@@ -432,7 +433,7 @@ class _SmsImportSettingsPageState extends State<SmsImportSettingsPage> {
             ),
             title: Text(
               'Automatically import financial SMS',
-              style: ink(13, weight: FontWeight.w700),
+              style: ink(AppTextSizes.label, weight: FontWeight.w600),
             ),
             subtitle: Padding(
               padding: const EdgeInsets.only(top: 3),
@@ -440,7 +441,7 @@ class _SmsImportSettingsPageState extends State<SmsImportSettingsPage> {
                 _supported
                     ? 'Monitor new messages and run a periodic catch-up for anything missed.'
                     : 'This setting is available on Android only.',
-                style: muted(11),
+                style: muted(AppTextSizes.caption),
               ),
             ),
             value: _supported && _syncStatus.enabled,
@@ -474,13 +475,16 @@ class _SmsImportSettingsPageState extends State<SmsImportSettingsPage> {
       dense: true,
       contentPadding: const EdgeInsets.symmetric(horizontal: 16),
       leading: Icon(icon, color: AppColors.muted, size: 20),
-      title: Text(label, style: ink(12, weight: FontWeight.w600)),
+      title: Text(
+        label,
+        style: ink(AppTextSizes.small, weight: FontWeight.w600),
+      ),
       trailing: Text(
         granted ? 'Allowed' : 'Not allowed',
-        style: GoogleFonts.dmSans(
-          fontSize: 11,
-          fontWeight: FontWeight.w700,
-          color: granted ? AppColors.success : AppColors.muted,
+        style: textStyle(
+          AppTextSizes.caption,
+          weight: FontWeight.w600,
+          color: granted ? AppColors.successInk : AppColors.muted,
         ),
       ),
     );
@@ -500,19 +504,22 @@ class _SmsImportSettingsPageState extends State<SmsImportSettingsPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Last successful scan', style: muted(11)),
+                    Text(
+                      'Last successful scan',
+                      style: muted(AppTextSizes.caption),
+                    ),
                     const SizedBox(height: 2),
                     Text(
                       lastSync == null
                           ? 'No scans yet'
                           : DateFormat('d MMM yyyy, h:mm a')
                                 .format(lastSync.toLocal()),
-                      style: ink(13, weight: FontWeight.w700),
+                      style: ink(AppTextSizes.label, weight: FontWeight.w600),
                     ),
                     if (lastSync != null)
                       Text(
                         '${_syncStatus.lastScanned} checked · ${_syncStatus.lastReviewCount} new for review',
-                        style: muted(11),
+                        style: muted(AppTextSizes.caption),
                       ),
                   ],
                 ),
@@ -563,12 +570,12 @@ class _SmsImportSettingsPageState extends State<SmsImportSettingsPage> {
               children: [
                 Text(
                   'You stay in control',
-                  style: ink(13, weight: FontWeight.w700),
+                  style: ink(AppTextSizes.label, weight: FontWeight.w600),
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Finora filters OTPs, failed payments, reminders, and promotions. Detected transactions remain drafts and never enter your records until you confirm them.',
-                  style: muted(11),
+                  '${Branding.productName} filters OTPs, failed payments, reminders, and promotions. Detected transactions remain drafts and never enter your records until you confirm them.',
+                  style: muted(AppTextSizes.caption),
                 ),
               ],
             ),
@@ -597,12 +604,12 @@ class _SmsImportSettingsPageState extends State<SmsImportSettingsPage> {
                   children: [
                     Text(
                       'Test SMS pipeline',
-                      style: ink(13, weight: FontWeight.w700),
+                      style: ink(AppTextSizes.label, weight: FontWeight.w600),
                     ),
                     const SizedBox(height: 3),
                     Text(
                       'Inject a message into the real backend parser without Android SMS permissions. The result remains a review draft.',
-                      style: muted(11),
+                      style: muted(AppTextSizes.caption),
                     ),
                   ],
                 ),
@@ -688,7 +695,7 @@ class _SmsImportSettingsPageState extends State<SmsImportSettingsPage> {
           Expanded(
             child: Text(
               _developerMessage!,
-              style: GoogleFonts.dmSans(fontSize: 12, color: color),
+              style: textStyle(AppTextSizes.small, color: color),
             ),
           ),
         ],
@@ -699,15 +706,15 @@ class _SmsImportSettingsPageState extends State<SmsImportSettingsPage> {
   Widget _sectionLabel(String label) => Text(
     label,
     style: GoogleFonts.dmSans(
-      fontSize: 11,
-      fontWeight: FontWeight.w700,
+      fontSize: AppTextSizes.caption,
+      fontWeight: FontWeight.w600,
       letterSpacing: 1.1,
       color: AppColors.muted,
     ),
   );
 
   Widget _messageCard() {
-    final color = _messageIsError ? AppColors.danger : AppColors.primary;
+    final color = _messageIsError ? AppColors.dangerInk : AppColors.primary;
     final background = _messageIsError
         ? AppColors.dangerSoft
         : AppColors.primarySoft;
@@ -731,7 +738,7 @@ class _SmsImportSettingsPageState extends State<SmsImportSettingsPage> {
           Expanded(
             child: Text(
               _message!,
-              style: GoogleFonts.dmSans(fontSize: 12, color: color),
+              style: textStyle(AppTextSizes.small, color: color),
             ),
           ),
         ],

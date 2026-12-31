@@ -180,8 +180,8 @@ class _HeroCopy extends StatelessWidget {
                 feature.eyebrow.toUpperCase(),
                 style: GoogleFonts.dmSans(
                   color: AppColors.primaryStrong,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
+                  fontSize: AppTextSizes.small,
+                  fontWeight: FontWeight.w700,
                   letterSpacing: 1.1,
                 ),
               ),
@@ -194,10 +194,10 @@ class _HeroCopy extends StatelessWidget {
           textAlign: centered ? TextAlign.center : TextAlign.left,
           style: GoogleFonts.dmSans(
             color: AppColors.ink,
-            fontSize: centered ? 31 : 39,
+            fontSize: centered ? AppTextSizes.displayLarge : AppTextSizes.hero,
             height: 1.08,
             letterSpacing: -1.4,
-            fontWeight: FontWeight.w800,
+            fontWeight: FontWeight.w700,
           ),
         ),
         const SizedBox(height: 14),
@@ -208,7 +208,7 @@ class _HeroCopy extends StatelessWidget {
             textAlign: centered ? TextAlign.center : TextAlign.left,
             style: GoogleFonts.dmSans(
               color: AppColors.bodyText,
-              fontSize: 14,
+              fontSize: AppTextSizes.body,
               height: 1.65,
             ),
           ),
@@ -221,10 +221,10 @@ class _HeroCopy extends StatelessWidget {
             const SizedBox(width: 8),
             Text(
               'Thoughtfully designed. Arriving soon.',
-              style: GoogleFonts.dmSans(
+              style: textStyle(
+                AppTextSizes.small,
+                weight: FontWeight.w600,
                 color: AppColors.bodyText,
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
               ),
             ),
           ],
@@ -251,7 +251,7 @@ class _PreviewFrame extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.all(18),
         decoration: BoxDecoration(
-          color: const Color(0xFFFDFCFB),
+          color: AppColors.surfaceSubtle,
           borderRadius: AppRadii.card,
         ),
         child: feature.preview,
@@ -339,10 +339,10 @@ class _CapabilityCard extends StatelessWidget {
           const SizedBox(height: 14),
           Text(
             item.title,
-            style: GoogleFonts.dmSans(
+            style: textStyle(
+              AppTextSizes.body,
+              weight: FontWeight.w700,
               color: AppColors.ink,
-              fontSize: 14,
-              fontWeight: FontWeight.w800,
             ),
           ),
           const SizedBox(height: 6),
@@ -350,7 +350,7 @@ class _CapabilityCard extends StatelessWidget {
             item.description,
             style: GoogleFonts.dmSans(
               color: AppColors.muted,
-              fontSize: 12,
+              fontSize: AppTextSizes.small,
               height: 1.5,
             ),
           ),
@@ -389,10 +389,10 @@ class _MeanwhileCard extends StatelessWidget {
                 children: [
                   Text(
                     'Keep building your financial picture',
-                    style: GoogleFonts.dmSans(
+                    style: textStyle(
+                      AppTextSizes.body,
+                      weight: FontWeight.w700,
                       color: AppColors.ink,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w800,
                     ),
                   ),
                   const SizedBox(height: 4),
@@ -400,7 +400,7 @@ class _MeanwhileCard extends StatelessWidget {
                     'The data you add today will make this feature more useful when it arrives.',
                     style: GoogleFonts.dmSans(
                       color: AppColors.bodyText,
-                      fontSize: 12,
+                      fontSize: AppTextSizes.small,
                       height: 1.45,
                     ),
                   ),
@@ -446,6 +446,9 @@ class _MeanwhileCard extends StatelessWidget {
   }
 }
 
+/// Marks preview figures as illustrative so they are not read as user data.
+const _kPreviewExampleLabel = 'EXAMPLE';
+
 class ReportsPreview extends StatelessWidget {
   const ReportsPreview({super.key});
 
@@ -461,14 +464,14 @@ class ReportsPreview extends StatelessWidget {
             const SizedBox(width: 9),
             Text(
               'Monthly overview',
-              style: GoogleFonts.dmSans(
-                fontSize: 13,
-                fontWeight: FontWeight.w800,
+              style: textStyle(
+                AppTextSizes.label,
+                weight: FontWeight.w700,
                 color: AppColors.ink,
               ),
             ),
             const Spacer(),
-            const _PreviewChip(label: 'SEP'),
+            const _PreviewChip(label: _kPreviewExampleLabel),
           ],
         ),
         const SizedBox(height: 24),
@@ -523,18 +526,18 @@ class InvestmentsPreview extends StatelessWidget {
       children: [
         Row(
           children: [
-            const Icon(Icons.show_chart_rounded, color: Color(0xFF10B981)),
+            const Icon(Icons.show_chart_rounded, color: AppColors.success),
             const SizedBox(width: 9),
             Text(
               'Portfolio value',
-              style: GoogleFonts.dmSans(
-                fontSize: 13,
-                fontWeight: FontWeight.w800,
+              style: textStyle(
+                AppTextSizes.label,
+                weight: FontWeight.w700,
                 color: AppColors.ink,
               ),
             ),
             const Spacer(),
-            const _PreviewChip(label: '+8.6%'),
+            const _PreviewChip(label: _kPreviewExampleLabel),
           ],
         ),
         const SizedBox(height: 20),
@@ -542,9 +545,9 @@ class InvestmentsPreview extends StatelessWidget {
           '₹4,82,640',
           style: GoogleFonts.dmSans(
             color: AppColors.ink,
-            fontSize: 25,
+            fontSize: AppTextSizes.headlineLarge,
             letterSpacing: -0.8,
-            fontWeight: FontWeight.w800,
+            fontWeight: FontWeight.w700,
           ),
         ),
         const SizedBox(height: 18),
@@ -564,7 +567,7 @@ class InvestmentsPreview extends StatelessWidget {
               child: _Allocation(
                 label: 'Funds',
                 value: 38,
-                color: Color(0xFF10B981),
+                color: AppColors.success,
               ),
             ),
           ],
@@ -588,10 +591,10 @@ class _PreviewChip extends StatelessWidget {
     ),
     child: Text(
       label,
-      style: GoogleFonts.dmSans(
+      style: textStyle(
+        AppTextSizes.small,
+        weight: FontWeight.w700,
         color: AppColors.successInk,
-        fontSize: 12,
-        fontWeight: FontWeight.w800,
       ),
     ),
   );
@@ -615,19 +618,19 @@ class _PreviewMetric extends StatelessWidget {
       children: [
         Text(
           label,
-          style: GoogleFonts.dmSans(
-            fontSize: 12,
+          style: textStyle(
+            AppTextSizes.small,
+            weight: FontWeight.w600,
             color: AppColors.muted,
-            fontWeight: FontWeight.w700,
           ),
         ),
         const SizedBox(height: 4),
         Text(
           value,
-          style: GoogleFonts.dmSans(
-            fontSize: 13,
+          style: textStyle(
+            AppTextSizes.label,
+            weight: FontWeight.w700,
             color: AppColors.ink,
-            fontWeight: FontWeight.w800,
           ),
         ),
       ],
@@ -655,18 +658,15 @@ class _Allocation extends StatelessWidget {
           Expanded(
             child: Text(
               label,
-              style: GoogleFonts.dmSans(
-                fontSize: 12,
-                color: AppColors.bodyText,
-              ),
+              style: textStyle(AppTextSizes.small, color: AppColors.bodyText),
             ),
           ),
           Text(
             '$value%',
-            style: GoogleFonts.dmSans(
-              fontSize: 12,
+            style: textStyle(
+              AppTextSizes.small,
+              weight: FontWeight.w700,
               color: AppColors.ink,
-              fontWeight: FontWeight.w800,
             ),
           ),
         ],
@@ -697,10 +697,10 @@ class _TrendPainter extends CustomPainter {
       ..shader = const LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
-        colors: [Color(0x3310B981), Color(0x0010B981)],
+        colors: [AppColors.successBorder, Color(0x0010B981)],
       ).createShader(Offset.zero & size);
     final stroke = Paint()
-      ..color = const Color(0xFF10B981)
+      ..color = AppColors.success
       ..strokeWidth = 3
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round

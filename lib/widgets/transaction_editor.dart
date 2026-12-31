@@ -1,15 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 
+import '../utils/haptics.dart';
 import '../constants/liabilities.dart';
 import '../services/dashboard_api.dart';
 import '../services/document_scans_api.dart';
+import 'ai_consent_sheet.dart';
 import '../services/payments_api.dart';
+import '../services/transaction_capture_preferences.dart';
 import '../theme/app_colors.dart';
+import '../utils/amount_input.dart';
 import '../utils/navigation.dart';
+import 'category_picker.dart';
 import 'dashboard_widgets.dart';
 import 'selection_controls.dart';
 
@@ -30,6 +34,21 @@ const _recurringFrequencies = [
   (id: 3, name: 'Monthly'),
   (id: 4, name: 'Yearly'),
 ];
+const _paymentMethods = [
+  (id: 1, name: 'UPI'),
+  (id: 2, name: 'Credit Card'),
+  (id: 3, name: 'Debit Card'),
+  (id: 4, name: 'Net Banking'),
+  (id: 5, name: 'Cash'),
+  (id: 6, name: 'Bank Transfer'),
+  (id: 7, name: 'EMI / Installment'),
+  (id: 8, name: 'Wallet Balance'),
+  (id: 9, name: 'IMPS'),
+  (id: 10, name: 'NEFT'),
+  (id: 11, name: 'RTGS'),
+  (id: 12, name: 'Cheque'),
+  (id: 13, name: 'Auto Debit'),
+];
 const _types = [
   (value: _expense, label: 'Expense', icon: Icons.north_east_rounded),
   (value: _income, label: 'Income', icon: Icons.south_west_rounded),
@@ -40,7 +59,7 @@ const _types = [
 /// true after a successful save so their callers can refresh activity.
 class TransactionEditor extends StatefulWidget {
   final TransactionDetail? transaction;
-  final String initialType;
+  final String? initialType;
   final String? initialDestinationType;
   final int? initialDestinationId;
   final double? initialAmount;
@@ -57,7 +76,7 @@ class TransactionEditor extends StatefulWidget {
   const TransactionEditor({
     super.key,
     this.transaction,
-    this.initialType = _expense,
+    this.initialType,
     this.initialDestinationType,
     this.initialDestinationId,
     this.initialAmount,
@@ -81,13 +100,8 @@ class _TransactionEditorState extends State<TransactionEditor> {
   final _scrollController = ScrollController();
   final _imagePicker = ImagePicker();
   late final TextEditingController _amount;
-  late final TextEditingController _interestAmount;
-  late final TextEditingController _feeAmount;
   late final TextEditingController _note;
   late final TextEditingController _description;
-  late final TextEditingController _emiTenure;
-  late final TextEditingController _emiInstallmentAmount;
-  late final TextEditingController _emiInterestRate;
   late final TextEditingController _recurringInterval;
   late String _type;
   late DateTime _date;
@@ -100,8 +114,8 @@ class _TransactionEditorState extends State<TransactionEditor> {
   List<GoalOption> _goals = [];
   List<LiabilityOption> _liabilities = [];
   int? _liabilityId;
-  bool _emiEnabled = false;
   late bool _recurring;
+  bool _excludeFromBudget = false;
   int? _recurringFrequencyId;
   DateTime _recurringStartDate = DateTime.now();
   DateTime? _recurringEndDate;
@@ -123,9 +137,13 @@ class _TransactionEditorState extends State<TransactionEditor> {
   String? _scanError;
   String? _scanMessage;
   int? _scannedPaymentMethodId;
+  TransactionCaptureDefaults _captureDefaults =
+      const TransactionCaptureDefaults();
 
   bool get _editing => widget.transaction != null;
   bool get _isTransfer => _type == _transfer;
+  bool get _isGoalProgress =>
+      _isTransfer && _destinationType == _goalDestination;
   bool get _isDebtPayment =>
       _type == _expense && _categoryId == _liabilityPaymentCategoryId;
   Color get _accent =>
@@ -135,76 +153,49 @@ class _TransactionEditorState extends State<TransactionEditor> {
   LiabilityOption? get _selectedLiability =>
       _liabilities.where((item) => item.id == _liabilityId).firstOrNull;
   List<LiabilityOption> get _liabilityPaymentOptions =>
-      _liabilities.where((item) {
-        if (isLinkedCreditCardEmi(item.liabilityType, item.linkedAccountId)) {
-          return false;
-        }
-        if (item.liabilityType != 'CREDIT_CARD') return item.status == 'ACTIVE';
-        final hasActiveEmi = _liabilities.any(
-          (candidate) =>
-              candidate.status == 'ACTIVE' &&
-              isLinkedCreditCardEmi(
-                candidate.liabilityType,
-                candidate.linkedAccountId,
-              ) &&
-              candidate.linkedAccountId == item.linkedAccountId,
-        );
-        return item.currentBalance > 0 || hasActiveEmi;
-      }).toList();
-  bool get _isConsolidatedCardPayment =>
-      _selectedLiability?.liabilityType == 'CREDIT_CARD' &&
-      _selectedLiability?.linkedAccountId != null;
-  List<LiabilityOption> _activeCardEmis(LiabilityOption card) => _liabilities
-      .where(
-        (item) =>
-            item.status == 'ACTIVE' &&
-            isLinkedCreditCardEmi(item.liabilityType, item.linkedAccountId) &&
-            item.linkedAccountId == card.linkedAccountId,
-      )
-      .toList();
-  double _cardMonthlyEmi(LiabilityOption card) => _activeCardEmis(card).fold(
-    0,
-    (sum, item) =>
-        sum +
-        item.currentInstallmentDue.clamp(0, item.currentBalance).toDouble(),
-  );
-  double _cardStatementDue(LiabilityOption card) => creditCardStatementTotalDue(
-    revolvingBalance: card.currentBalance,
-    monthlyInstallments: [_cardMonthlyEmi(card)],
-  );
-  List<LiabilityOption> get _selectedCardEmis => !_isConsolidatedCardPayment
-      ? const []
-      : _activeCardEmis(_selectedLiability!);
-  double get _selectedCardMonthlyEmi =>
-      !_isConsolidatedCardPayment ? 0 : _cardMonthlyEmi(_selectedLiability!);
-  double get _selectedCardStatementDue =>
-      !_isConsolidatedCardPayment ? 0 : _cardStatementDue(_selectedLiability!);
-  bool get _needsLiabilitySplit =>
-      !_isConsolidatedCardPayment &&
-      _selectedLiability?.repaymentModel == 'REVOLVING';
+      _liabilities.where((item) => item.status == 'ACTIVE').toList();
   AccountOption? get _selectedAccount =>
       _accounts.where((account) => account.id == _accountId).firstOrNull;
-  bool get _isCreditCardPurchase =>
-      _type == _expense && _selectedAccount?.type == 'credit_card';
+  List<({int id, String name})> get _allowedPaymentMethods {
+    final account = _selectedAccount;
+    if (account == null) return const [];
+    final allowedIds = switch (account.type) {
+      'cash' => const {5},
+      'credit_card' => const {2},
+      'wallet' => const {8},
+      'investment' => const {4},
+      _ => const {1, 3, 4, 6, 9, 10, 11, 12, 13},
+    };
+    return _paymentMethods
+        .where(
+          (method) =>
+              allowedIds.contains(method.id) &&
+              !(_type == _income && (method.id == 3 || method.id == 13)),
+        )
+        .toList();
+  }
+
+  int? _preferredPaymentMethodId(AccountOption? account) {
+    if (account == null) return null;
+    final automatic = defaultPaymentMethodIdForAccount(account);
+    final allowedIds = _allowedPaymentMethods.map((method) => method.id);
+    if (automatic != null && allowedIds.contains(automatic)) return automatic;
+    if (account.type == 'bank' && _type == _income) return 6;
+    return null;
+  }
+
+  void _reconcilePaymentMethod({bool preserveCurrent = true}) {
+    final allowedIds = _allowedPaymentMethods.map((method) => method.id);
+    if (preserveCurrent && allowedIds.contains(_scannedPaymentMethodId)) return;
+    _scannedPaymentMethodId = _preferredPaymentMethodId(_selectedAccount);
+  }
+
   AccountOption? get _selectedDestinationAccount =>
       _destinationType == _accountDestination
       ? _accounts.where((account) => account.id == _destinationId).firstOrNull
       : null;
   bool get _isCreditCardPayment =>
       _isTransfer && _selectedDestinationAccount?.type == 'credit_card';
-
-  void _updateEmiInstallment(String tenureValue) {
-    final purchaseAmount = double.tryParse(_amount.text.trim());
-    final tenure = int.tryParse(tenureValue.trim());
-    if (purchaseAmount == null ||
-        !purchaseAmount.isFinite ||
-        purchaseAmount <= 0 ||
-        tenure == null ||
-        tenure <= 0) {
-      return;
-    }
-    _emiInstallmentAmount.text = (purchaseAmount / tenure).toStringAsFixed(2);
-  }
 
   String _accountBalanceLabel(AccountOption account) {
     if (account.type != 'credit_card') {
@@ -226,7 +217,7 @@ class _TransactionEditorState extends State<TransactionEditor> {
   void initState() {
     super.initState();
     final transaction = widget.transaction;
-    final initialType = transaction?.type ?? widget.initialType;
+    final initialType = transaction?.type ?? widget.initialType ?? _expense;
     _type = _types.any((t) => t.value == initialType) ? initialType : _expense;
     _amount = TextEditingController(
       text:
@@ -234,23 +225,31 @@ class _TransactionEditorState extends State<TransactionEditor> {
           widget.initialAmount?.toStringAsFixed(2) ??
           '',
     );
-    _interestAmount = TextEditingController(text: '0');
-    _feeAmount = TextEditingController(text: '0');
     _note = TextEditingController(
       text: transaction?.note ?? widget.initialNote ?? '',
     );
     _description = TextEditingController(
       text: transaction?.description ?? widget.initialDescription ?? '',
     );
-    _emiTenure = TextEditingController(text: '3');
-    _emiInstallmentAmount = TextEditingController();
-    _emiInterestRate = TextEditingController(text: '0');
-    _recurringInterval = TextEditingController(text: '1');
-    _recurring = !_editing && widget.initialRecurring && _type != _transfer;
+    final recurringTemplate = transaction?.recurringTemplate;
+    _recurringInterval = TextEditingController(
+      text: '${recurringTemplate?.intervalCount ?? 1}',
+    );
+    _recurring = _editing
+        ? recurringTemplate != null
+        : widget.initialRecurring && _type != _transfer;
+    _excludeFromBudget = transaction?.excludeFromBudget ?? false;
+    _recurringFrequencyId = recurringTemplate?.recurringFrequencyId;
+    _recurringStartDate =
+        DateTime.tryParse(recurringTemplate?.startDate ?? '') ?? DateTime.now();
+    _recurringEndDate = DateTime.tryParse(recurringTemplate?.endDate ?? '');
+    _recurringCreateMode = recurringTemplate?.createMode ?? _autoCreate;
     _date = transaction != null && transaction.date > 0
         ? DateTime.fromMillisecondsSinceEpoch(transaction.date)
         : widget.initialDate ?? DateTime.now();
-    _scannedPaymentMethodId = widget.initialPaymentMethodId;
+    _scannedPaymentMethodId = transaction == null
+        ? widget.initialPaymentMethodId
+        : int.tryParse(transaction.paymentMethodId ?? '');
     _destinationType =
         (transaction?.destinationType ?? widget.initialDestinationType) ==
             _goalDestination
@@ -262,13 +261,8 @@ class _TransactionEditorState extends State<TransactionEditor> {
   @override
   void dispose() {
     _amount.dispose();
-    _interestAmount.dispose();
-    _feeAmount.dispose();
     _note.dispose();
     _description.dispose();
-    _emiTenure.dispose();
-    _emiInstallmentAmount.dispose();
-    _emiInterestRate.dispose();
     _recurringInterval.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -293,6 +287,7 @@ class _TransactionEditorState extends State<TransactionEditor> {
         fetchGoalOptions(),
         fetchLiabilities(),
         accessFuture,
+        loadTransactionCaptureDefaults(),
       ]);
       if (!mounted) return;
       setState(() {
@@ -301,7 +296,14 @@ class _TransactionEditorState extends State<TransactionEditor> {
         _goals = results[2] as List<GoalOption>;
         _liabilities = results[3] as List<LiabilityOption>;
         _documentScanAccess = (results[4] as AccessSnapshot?)?.documentScans;
+        _captureDefaults = results[5] as TransactionCaptureDefaults;
         final transaction = widget.transaction;
+        if (transaction == null && widget.initialType == null) {
+          final rememberedType = _captureDefaults.type;
+          if (_types.any((type) => type.value == rememberedType)) {
+            _type = rememberedType!;
+          }
+        }
         final requestedDestinationType =
             transaction?.destinationType ?? widget.initialDestinationType;
         final requestedDestinationId =
@@ -313,12 +315,13 @@ class _TransactionEditorState extends State<TransactionEditor> {
               widget.initialCategoryId?.toString() ??
               (requestedDestinationType == _liabilityDestination
                   ? '$_liabilityPaymentCategoryId'
-                  : null),
+                  : _captureDefaults.categoryIdFor(_type)?.toString()),
         );
         _accountId = transaction == null
             ? _knownId(
                     _accounts.map((a) => a.id),
-                    widget.initialAccountId?.toString(),
+                    widget.initialAccountId?.toString() ??
+                        _captureDefaults.accountIdFor(_type)?.toString(),
                   ) ??
                   _accounts.where((a) => a.isDefault).firstOrNull?.id ??
                   _accounts.firstOrNull?.id
@@ -348,46 +351,18 @@ class _TransactionEditorState extends State<TransactionEditor> {
                 requestedDestinationId,
               )
             : null;
-        final requestedLiability = _liabilities
-            .where((item) => item.id == _liabilityId)
-            .firstOrNull;
-        if (requestedLiability != null &&
-            isLinkedCreditCardEmi(
-              requestedLiability.liabilityType,
-              requestedLiability.linkedAccountId,
-            )) {
-          _liabilityId = _liabilities
-              .where(
-                (item) =>
-                    item.liabilityType == 'CREDIT_CARD' &&
-                    item.linkedAccountId == requestedLiability.linkedAccountId,
-              )
-              .firstOrNull
-              ?.id;
-        }
         final selectedLiability = _liabilities
             .where((item) => item.id == _liabilityId)
             .firstOrNull;
-        if (selectedLiability != null &&
-            (isLinkedCreditCardEmi(
-                  selectedLiability.liabilityType,
-                  selectedLiability.linkedAccountId,
-                ) ||
-                selectedLiability.liabilityType == 'CREDIT_CARD') &&
-            selectedLiability.linkedAccountId == _accountId) {
-          final fundingAccounts = _accounts.where(
-            (account) => account.type != 'credit_card',
-          );
-          _accountId =
-              fundingAccounts
-                  .where((account) => account.isDefault)
-                  .firstOrNull
-                  ?.id ??
-              fundingAccounts.firstOrNull?.id;
+        if (selectedLiability?.regularPaymentAmount != null &&
+            widget.initialAmount == null) {
+          _amount.text = selectedLiability!.regularPaymentAmount!
+              .toStringAsFixed(2);
         }
-        if (selectedLiability?.liabilityType == 'CREDIT_CARD') {
-          _amount.text = _selectedCardStatementDue.toStringAsFixed(2);
+        if (transaction == null && widget.initialPaymentMethodId == null) {
+          _scannedPaymentMethodId = _captureDefaults.paymentMethodIdFor(_type);
         }
+        _reconcilePaymentMethod();
         _loading = false;
       });
     } catch (error) {
@@ -449,7 +424,7 @@ class _TransactionEditorState extends State<TransactionEditor> {
               Text(
                 'Add a receipt',
                 textAlign: TextAlign.center,
-                style: _style(17, weight: FontWeight.w700),
+                style: ink(AppTextSizes.title, weight: FontWeight.w600),
               ),
               const SizedBox(height: 12),
               ListTile(
@@ -545,10 +520,13 @@ class _TransactionEditorState extends State<TransactionEditor> {
       _scanMessage = null;
     });
     try {
-      final result = await scanTransactionDocument(
-        filename: filename,
-        mimeType: mimeType,
-        bytes: bytes,
+      final result = await withAiConsent(
+        context,
+        () => scanTransactionDocument(
+          filename: filename,
+          mimeType: mimeType,
+          bytes: bytes,
+        ),
       );
       if (!mounted) return;
       final transaction = result.transaction;
@@ -571,10 +549,10 @@ class _TransactionEditorState extends State<TransactionEditor> {
         _note.text = transaction.note;
         _date = transaction.date;
         _recurring = false;
-        _emiEnabled = false;
         _liabilityId = null;
         _destinationId = null;
         _scannedPaymentMethodId = transaction.paymentMethodId;
+        _reconcilePaymentMethod();
         _scanUsage = result.usage;
         _scanConfidence = transaction.confidence;
         _scanReview = true;
@@ -598,11 +576,20 @@ class _TransactionEditorState extends State<TransactionEditor> {
     FocusScope.of(context).unfocus();
     setState(() {
       _type = type;
-      _categoryId = null;
+      _categoryId = _knownId(
+        _typeCategories.map((category) => category.id),
+        _captureDefaults.categoryIdFor(type)?.toString(),
+      );
+      _accountId =
+          _knownId(
+            _accounts.map((account) => account.id),
+            _captureDefaults.accountIdFor(type)?.toString(),
+          ) ??
+          _accountId;
       _destinationId = null;
       _liabilityId = null;
-      _emiEnabled = false;
-      _scannedPaymentMethodId = null;
+      _scannedPaymentMethodId = _captureDefaults.paymentMethodIdFor(type);
+      _reconcilePaymentMethod(preserveCurrent: false);
       if (type == _transfer) _recurring = false;
       _submitted = false;
       _saveError = null;
@@ -617,7 +604,6 @@ class _TransactionEditorState extends State<TransactionEditor> {
       _destinationType = _liabilityDestination;
       _destinationId = null;
       _liabilityId = null;
-      _emiEnabled = false;
       _scannedPaymentMethodId = null;
       _recurring = false;
       _submitted = false;
@@ -693,20 +679,9 @@ class _TransactionEditorState extends State<TransactionEditor> {
   }
 
   List<_Option> _accountOptions({bool destination = false}) {
-    final linkedEmiCardId =
-        !destination &&
-            _selectedLiability != null &&
-            (isLinkedCreditCardEmi(
-                  _selectedLiability!.liabilityType,
-                  _selectedLiability!.linkedAccountId,
-                ) ||
-                _isConsolidatedCardPayment)
-        ? _selectedLiability?.linkedAccountId
-        : null;
     return [
       for (final account in _accounts)
-        if ((!destination || account.id != _accountId) &&
-            account.id != linkedEmiCardId)
+        if (!destination || account.id != _accountId)
           _Option(
             account.id,
             account.name,
@@ -733,77 +708,66 @@ class _TransactionEditorState extends State<TransactionEditor> {
       );
       return;
     }
-    final amount = double.parse(_amount.text.trim());
-    final interestAmount = _needsLiabilitySplit
-        ? double.parse(_interestAmount.text.trim())
-        : null;
-    final feeAmount = _needsLiabilitySplit
-        ? double.parse(_feeAmount.text.trim())
-        : null;
+    final amount = parseAmountInput(_amount.text)!;
     setState(() => _saving = true);
     try {
       final hasLiability = _liabilityId != null && _isDebtPayment;
-      final recordsCardStatement = hasLiability && _isConsolidatedCardPayment;
       if (_editing) {
+        final editingRecurring = widget.transaction!.recurringTemplate != null;
         await updateTransaction(
           widget.transaction!.id,
           amount: amount,
-          type: hasLiability ? _transfer : _type,
+          type: _type,
           note: _note.text.trim(),
           description: _description.text.trim(),
           date: _date.millisecondsSinceEpoch,
-          categoryId: hasLiability || _isTransfer ? null : _categoryId,
+          categoryId: _isTransfer ? null : _categoryId,
           sourceAccountId: _accountId,
-          destinationId: recordsCardStatement
-              ? _selectedLiability!.linkedAccountId
-              : hasLiability
+          destinationId: hasLiability
               ? _liabilityId
               : (_isTransfer ? _destinationId : null),
-          destinationType: recordsCardStatement
-              ? _accountDestination
-              : hasLiability
+          destinationType: hasLiability
               ? 'LIABILITY'
               : (_isTransfer ? _destinationType : null),
+          editScope: editingRecurring ? 'future_all' : null,
+          isRecurring: editingRecurring ? true : null,
+          recurringFrequencyId: editingRecurring ? _recurringFrequencyId : null,
+          intervalCount: editingRecurring
+              ? int.parse(_recurringInterval.text)
+              : null,
+          startDate: editingRecurring
+              ? DateFormat('yyyy-MM-dd').format(_recurringStartDate)
+              : null,
+          endDate: editingRecurring && _recurringEndDate != null
+              ? DateFormat('yyyy-MM-dd').format(_recurringEndDate!)
+              : null,
+          createMode: editingRecurring ? _recurringCreateMode : null,
+          reminderEnabled: editingRecurring
+              ? _recurringCreateMode == _reminder
+              : null,
+          excludeFromBudget: _type == _expense && _excludeFromBudget,
+          paymentMethodId: _scannedPaymentMethodId,
         );
       } else {
         await createTransactionApi(
           amount: amount,
-          type: hasLiability ? _transfer : _type,
-          note: _note.text.trim(),
+          type: _type,
+          note: _note.text.trim().isEmpty ? null : _note.text.trim(),
           description: _description.text.trim().isEmpty
-              ? recordsCardStatement
-                    ? 'Credit card statement payment to ${_selectedLiability!.name}'
+              ? hasLiability
+                    ? 'Payment for ${_selectedLiability!.name}'
                     : null
               : _description.text.trim(),
           date: _date.millisecondsSinceEpoch,
-          categoryId: hasLiability || _isTransfer ? null : _categoryId,
+          categoryId: _isTransfer ? null : _categoryId,
           sourceAccountId: _accountId,
-          destinationId: recordsCardStatement
-              ? _selectedLiability!.linkedAccountId
-              : hasLiability
+          destinationId: hasLiability
               ? _liabilityId
               : (_isTransfer ? _destinationId : null),
-          destinationType: recordsCardStatement
-              ? _accountDestination
-              : hasLiability
+          destinationType: hasLiability
               ? 'LIABILITY'
               : (_isTransfer ? _destinationType : null),
-          interestAmount: interestAmount,
-          feeAmount: feeAmount,
-          splitSource: _needsLiabilitySplit ? 'USER_ENTERED' : null,
-          emiPlan: _emiEnabled
-              ? {
-                  'name': _description.text.trim().isNotEmpty
-                      ? _description.text.trim()
-                      : _note.text.trim(),
-                  'tenure_months': int.parse(_emiTenure.text.trim()),
-                  'installment_amount': double.parse(
-                    _emiInstallmentAmount.text.trim(),
-                  ),
-                  'interest_rate':
-                      double.tryParse(_emiInterestRate.text.trim()) ?? 0,
-                }
-              : null,
+          splitSource: hasLiability ? 'UNALLOCATED' : null,
           isRecurring: _recurring,
           recurringFrequencyId: _recurring ? _recurringFrequencyId : null,
           intervalCount: _recurring
@@ -822,6 +786,13 @@ class _TransactionEditorState extends State<TransactionEditor> {
           paymentMethodId: _scannedPaymentMethodId,
           recurringTemplateId: widget.recurringTemplateId,
           recurringDueDate: widget.recurringDueDate,
+          excludeFromBudget: _type == _expense && _excludeFromBudget,
+        );
+        await saveTransactionCaptureDefaults(
+          type: _type,
+          accountId: _accountId!,
+          categoryId: _isTransfer || _isDebtPayment ? null : _categoryId,
+          paymentMethodId: _scannedPaymentMethodId,
         );
       }
       if (!mounted) return;
@@ -839,6 +810,7 @@ class _TransactionEditorState extends State<TransactionEditor> {
           ),
         ),
       );
+      AppHaptics.success();
       Navigator.of(context).pop(true);
     } catch (error) {
       if (!mounted) return;
@@ -881,7 +853,7 @@ class _TransactionEditorState extends State<TransactionEditor> {
                 : _isDebtPayment
                 ? 'Record debt payment'
                 : 'New transaction',
-            style: _style(18, weight: FontWeight.w700),
+            style: ink(AppTextSizes.title, weight: FontWeight.w600),
           ),
         ),
         body: SafeArea(
@@ -948,7 +920,9 @@ class _TransactionEditorState extends State<TransactionEditor> {
                             _isDebtPayment
                                 ? 'PAYMENT DETAILS'
                                 : _isTransfer
-                                ? 'TRANSFER DETAILS'
+                                ? _isGoalProgress
+                                      ? 'GOAL PROGRESS'
+                                      : 'TRANSFER DETAILS'
                                 : 'TRANSACTION DETAILS',
                           ),
                           const SizedBox(height: 10),
@@ -956,6 +930,15 @@ class _TransactionEditorState extends State<TransactionEditor> {
                             Column(
                               children: [
                                 _accountField(),
+                                if (_allowedPaymentMethods.length > 1 &&
+                                    !_isGoalProgress) ...[
+                                  const Divider(
+                                    height: 1,
+                                    indent: 62,
+                                    color: AppColors.line,
+                                  ),
+                                  _paymentMethodField(),
+                                ],
                                 const Divider(
                                   height: 1,
                                   indent: 62,
@@ -966,20 +949,20 @@ class _TransactionEditorState extends State<TransactionEditor> {
                                 else if (!_isDebtPayment)
                                   _categoryField(),
                                 if (_isDebtPayment) _buildLiabilityField(),
-                                if (!_editing &&
-                                    _isDebtPayment &&
-                                    _selectedLiability != null)
-                                  _liabilitySplitFields(),
                               ],
                             ),
                           ),
                           const SizedBox(height: 20),
                           _amountCard(),
-                          if (!_editing && _isCreditCardPurchase) ...[
+                          if (_type == _expense && !_isDebtPayment) ...[
                             const SizedBox(height: 16),
-                            _emiCard(),
+                            _budgetExclusionCard(),
                           ],
-                          if (!_editing && !_isTransfer && !_isDebtPayment) ...[
+                          if ((!_editing ||
+                                  widget.transaction!.recurringTemplate !=
+                                      null) &&
+                              !_isTransfer &&
+                              !_isDebtPayment) ...[
                             const SizedBox(height: 16),
                             _recurringCard(),
                           ],
@@ -997,15 +980,9 @@ class _TransactionEditorState extends State<TransactionEditor> {
                                     textCapitalization:
                                         TextCapitalization.sentences,
                                     textInputAction: TextInputAction.next,
-                                    style: _style(14),
-                                    validator: (value) =>
-                                        !_isDebtPayment &&
-                                            (value == null ||
-                                                value.trim().isEmpty)
-                                        ? 'Add a short note for this transaction.'
-                                        : null,
+                                    style: ink(AppTextSizes.body),
                                     decoration: _decoration(
-                                      'Note',
+                                      'Note (optional)',
                                       _isTransfer
                                           ? 'e.g. Monthly savings'
                                           : _type == _income
@@ -1020,7 +997,7 @@ class _TransactionEditorState extends State<TransactionEditor> {
                                         TextCapitalization.sentences,
                                     minLines: 2,
                                     maxLines: 4,
-                                    style: _style(14),
+                                    style: ink(AppTextSizes.body),
                                     decoration: _decoration(
                                       'Description (optional)',
                                       'Anything else you’d like to remember',
@@ -1043,6 +1020,26 @@ class _TransactionEditorState extends State<TransactionEditor> {
       ],
     );
   }
+
+  Widget _budgetExclusionCard() => _whiteCard(
+    SwitchListTile.adaptive(
+      value: _excludeFromBudget,
+      onChanged: (value) => setState(() => _excludeFromBudget = value),
+      secondary: const Icon(
+        Icons.pie_chart_outline_rounded,
+        color: AppColors.primary,
+      ),
+      title: Text(
+        'Exclude from budget spending',
+        style: ink(AppTextSizes.body, weight: FontWeight.w600),
+      ),
+      subtitle: Text(
+        'The expense still changes your account balance and reports.',
+        style: ink(AppTextSizes.small, color: AppColors.muted),
+      ),
+      activeTrackColor: AppColors.primary,
+    ),
+  );
 
   Widget _entryModeSelector() => _whiteCard(
     Padding(
@@ -1105,13 +1102,13 @@ class _TransactionEditorState extends State<TransactionEditor> {
                     title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: _style(12, weight: FontWeight.w700),
+                    style: ink(AppTextSizes.small, weight: FontWeight.w600),
                   ),
                   Text(
                     subtitle,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: _style(12, color: AppColors.muted),
+                    style: ink(AppTextSizes.small, color: AppColors.muted),
                   ),
                 ],
               ),
@@ -1137,21 +1134,24 @@ class _TransactionEditorState extends State<TransactionEditor> {
                   children: [
                     Text(
                       'PREMIUM · AI SCAN',
-                      style: _style(
-                        10,
-                        weight: FontWeight.w800,
+                      style: ink(
+                        AppTextSizes.caption,
+                        weight: FontWeight.w700,
                         color: AppColors.primary,
                       ),
                     ),
                     const SizedBox(height: 5),
                     Text(
                       'Scan a receipt',
-                      style: _style(19, weight: FontWeight.w700),
+                      style: ink(
+                        AppTextSizes.titleLarge,
+                        weight: FontWeight.w600,
+                      ),
                     ),
                     const SizedBox(height: 4),
                     Text(
                       'We’ll extract an editable amount, category, account, and date.',
-                      style: _style(12, color: AppColors.bodyText),
+                      style: ink(AppTextSizes.small, color: AppColors.bodyText),
                     ),
                   ],
                 ),
@@ -1165,9 +1165,9 @@ class _TransactionEditorState extends State<TransactionEditor> {
                 ),
                 child: Text(
                   '${_remainingScanCredits.toStringAsFixed(1)} credits',
-                  style: _style(
-                    10,
-                    weight: FontWeight.w700,
+                  style: ink(
+                    AppTextSizes.caption,
+                    weight: FontWeight.w600,
                     color: AppColors.primary,
                   ),
                 ),
@@ -1198,13 +1198,19 @@ class _TransactionEditorState extends State<TransactionEditor> {
                           Text(
                             'Take or choose a receipt photo',
                             textAlign: TextAlign.center,
-                            style: _style(13, weight: FontWeight.w700),
+                            style: ink(
+                              AppTextSizes.label,
+                              weight: FontWeight.w600,
+                            ),
                           ),
                           const SizedBox(height: 4),
                           Text(
                             'JPEG, PNG, or WebP · maximum 5 MB',
                             textAlign: TextAlign.center,
-                            style: _style(12, color: AppColors.muted),
+                            style: ink(
+                              AppTextSizes.small,
+                              color: AppColors.muted,
+                            ),
                           ),
                         ],
                       ),
@@ -1225,7 +1231,10 @@ class _TransactionEditorState extends State<TransactionEditor> {
                             _receiptFilename!,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: _style(12, weight: FontWeight.w700),
+                            style: ink(
+                              AppTextSizes.small,
+                              weight: FontWeight.w600,
+                            ),
                           ),
                         ),
                       ],
@@ -1234,13 +1243,16 @@ class _TransactionEditorState extends State<TransactionEditor> {
           ),
           if (_scanError != null) ...[
             const SizedBox(height: 12),
-            Text(_scanError!, style: _style(12, color: AppColors.dangerInk)),
+            Text(
+              _scanError!,
+              style: ink(AppTextSizes.small, color: AppColors.dangerInk),
+            ),
           ],
           if (_remainingScanCredits <= 0) ...[
             const SizedBox(height: 12),
             Text(
               'Your included AI credits renew with your next billing cycle.',
-              style: _style(12, color: AppColors.muted),
+              style: ink(AppTextSizes.small, color: AppColors.muted),
             ),
           ],
           const SizedBox(height: 16),
@@ -1306,12 +1318,12 @@ class _TransactionEditorState extends State<TransactionEditor> {
                   children: [
                     Text(
                       'AI-generated draft — please review',
-                      style: _style(13, weight: FontWeight.w700),
+                      style: ink(AppTextSizes.label, weight: FontWeight.w600),
                     ),
                     const SizedBox(height: 3),
                     Text(
                       'Check the amount, category, account, date, and note before saving.',
-                      style: _style(12, color: AppColors.bodyText),
+                      style: ink(AppTextSizes.small, color: AppColors.bodyText),
                     ),
                   ],
                 ),
@@ -1319,9 +1331,9 @@ class _TransactionEditorState extends State<TransactionEditor> {
               if (confidenceLabel != null)
                 Text(
                   confidenceLabel,
-                  style: _style(
-                    10,
-                    weight: FontWeight.w700,
+                  style: ink(
+                    AppTextSizes.caption,
+                    weight: FontWeight.w600,
                     color: AppColors.primary,
                   ),
                 ),
@@ -1329,7 +1341,10 @@ class _TransactionEditorState extends State<TransactionEditor> {
           ),
           if (_scanMessage != null) ...[
             const SizedBox(height: 8),
-            Text(_scanMessage!, style: _style(12, color: AppColors.muted)),
+            Text(
+              _scanMessage!,
+              style: ink(AppTextSizes.small, color: AppColors.muted),
+            ),
           ],
           const SizedBox(height: 8),
           Align(
@@ -1402,8 +1417,8 @@ class _TransactionEditorState extends State<TransactionEditor> {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   textAlign: TextAlign.center,
-                                  style: _style(
-                                    11,
+                                  style: ink(
+                                    AppTextSizes.caption,
                                     weight: FontWeight.w600,
                                     color: selected
                                         ? Colors.white
@@ -1443,7 +1458,11 @@ class _TransactionEditorState extends State<TransactionEditor> {
               : _type == _income
               ? 'Amount received'
               : 'How much did you spend?',
-          style: _style(13, weight: FontWeight.w500, color: AppColors.bodyText),
+          style: ink(
+            AppTextSizes.label,
+            weight: FontWeight.w500,
+            color: AppColors.bodyText,
+          ),
         ),
         const SizedBox(height: 8),
         TextFormField(
@@ -1452,17 +1471,17 @@ class _TransactionEditorState extends State<TransactionEditor> {
             if (_isDebtPayment) setState(() {});
           },
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          inputFormatters: const [AmountInputFormatter()],
           textInputAction: TextInputAction.done,
           textAlign: TextAlign.center,
-          style: _style(
-            40,
-            weight: FontWeight.w700,
+          style: ink(
+            AppTextSizes.hero,
+            weight: FontWeight.w600,
             color: _accent,
           ).copyWith(letterSpacing: -1),
           cursorColor: _accent,
           validator: (value) {
-            final parsed = double.tryParse(value?.trim() ?? '');
-            return parsed == null || !parsed.isFinite || parsed <= 0
+            return parseAmountInput(value ?? '') == null
                 ? 'Enter an amount greater than zero.'
                 : null;
           },
@@ -1471,13 +1490,17 @@ class _TransactionEditorState extends State<TransactionEditor> {
               padding: const EdgeInsets.only(right: 8),
               child: Text(
                 '₹',
-                style: _style(32, weight: FontWeight.w500, color: _accent),
+                style: ink(
+                  AppTextSizes.displayLarge,
+                  weight: FontWeight.w500,
+                  color: _accent,
+                ),
               ),
             ),
             prefixIconConstraints: const BoxConstraints(minWidth: 32),
             hintText: '0.00',
-            hintStyle: _style(
-              40,
+            hintStyle: ink(
+              AppTextSizes.hero,
               weight: FontWeight.w600,
               color: _accent.withValues(alpha: .35),
             ),
@@ -1494,101 +1517,9 @@ class _TransactionEditorState extends State<TransactionEditor> {
         const SizedBox(height: 2),
         Text(
           'INR · Indian rupee',
-          style: _style(12, color: AppColors.bodyText),
+          style: ink(AppTextSizes.small, color: AppColors.bodyText),
         ),
       ],
-    ),
-  );
-
-  Widget _emiCard() => _whiteCard(
-    Padding(
-      padding: const EdgeInsets.all(18),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SwitchListTile.adaptive(
-            contentPadding: EdgeInsets.zero,
-            title: Text(
-              'Purchase converted to EMI',
-              style: _style(14, weight: FontWeight.w700),
-            ),
-            subtitle: Text(
-              'The purchase is counted once; instalments are card payments.',
-              style: _style(12, color: AppColors.muted),
-            ),
-            value: _emiEnabled,
-            onChanged: (value) {
-              setState(() {
-                _emiEnabled = value;
-                if (value) _recurring = false;
-                if (value && _emiInstallmentAmount.text.trim().isEmpty) {
-                  _updateEmiInstallment(_emiTenure.text);
-                }
-              });
-            },
-          ),
-          if (_emiEnabled) ...[
-            const SizedBox(height: 12),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: TextFormField(
-                    controller: _emiTenure,
-                    onChanged: _updateEmiInstallment,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'Tenure (months)',
-                    ),
-                    validator: (value) {
-                      if (!_emiEnabled) return null;
-                      final tenure = int.tryParse(value?.trim() ?? '');
-                      return tenure == null || tenure <= 0
-                          ? 'Enter the tenure'
-                          : null;
-                    },
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: TextFormField(
-                    controller: _emiInstallmentAmount,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    decoration: const InputDecoration(
-                      labelText: 'Monthly instalment',
-                      prefixText: '₹ ',
-                    ),
-                    validator: (value) {
-                      if (!_emiEnabled) return null;
-                      final amount = double.tryParse(value?.trim() ?? '');
-                      return amount == null || amount <= 0
-                          ? 'Enter the instalment'
-                          : null;
-                    },
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _emiInterestRate,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
-              decoration: const InputDecoration(
-                labelText: 'Interest % (Optional)',
-              ),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              'The first due date will remain unset until it appears on the card statement.',
-              style: _style(12, color: AppColors.muted),
-            ),
-          ],
-        ],
-      ),
     ),
   );
 
@@ -1598,24 +1529,33 @@ class _TransactionEditorState extends State<TransactionEditor> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SwitchListTile.adaptive(
-            contentPadding: EdgeInsets.zero,
-            title: Text(
-              'Recurring payment',
-              style: _style(14, weight: FontWeight.w700),
+          if (_editing)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.update_rounded),
+              title: Text(
+                'Recurring schedule',
+                style: ink(AppTextSizes.body, weight: FontWeight.w600),
+              ),
+              subtitle: Text(
+                'Changes here apply to this payment and all future payments.',
+                style: ink(AppTextSizes.small, color: AppColors.muted),
+              ),
+            )
+          else
+            SwitchListTile.adaptive(
+              contentPadding: EdgeInsets.zero,
+              title: Text(
+                'Recurring payment',
+                style: ink(AppTextSizes.body, weight: FontWeight.w600),
+              ),
+              subtitle: Text(
+                'Repeat this payment automatically or receive a reminder.',
+                style: ink(AppTextSizes.small, color: AppColors.muted),
+              ),
+              value: _recurring,
+              onChanged: (value) => setState(() => _recurring = value),
             ),
-            subtitle: Text(
-              'Repeat this payment automatically or receive a reminder.',
-              style: _style(12, color: AppColors.muted),
-            ),
-            value: _recurring,
-            onChanged: (value) {
-              setState(() {
-                _recurring = value;
-                if (value) _emiEnabled = false;
-              });
-            },
-          ),
           if (_recurring) ...[
             const SizedBox(height: 14),
             DropdownButtonFormField<int>(
@@ -1635,20 +1575,23 @@ class _TransactionEditorState extends State<TransactionEditor> {
                   : null,
             ),
             const SizedBox(height: 14),
-            TextFormField(
-              controller: _recurringInterval,
-              keyboardType: TextInputType.number,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-              decoration: const InputDecoration(
-                labelText: 'Repeat every',
-                helperText: 'Number of frequency periods',
+            DropdownButtonFormField<int>(
+              key: ValueKey(
+                'recurring-interval-$_recurringFrequencyId-${_recurringInterval.text}',
               ),
-              validator: (value) {
-                if (!_recurring) return null;
-                final interval = int.tryParse(value?.trim() ?? '');
-                return interval == null || interval <= 0
-                    ? 'Enter a number greater than zero.'
-                    : null;
+              initialValue: int.tryParse(_recurringInterval.text) ?? 1,
+              decoration: const InputDecoration(labelText: 'Repeat schedule'),
+              items: [
+                for (final interval in _recurringIntervalOptions)
+                  DropdownMenuItem(
+                    value: interval,
+                    child: Text(_recurringIntervalLabel(interval)),
+                  ),
+              ],
+              onChanged: (value) {
+                if (value != null) {
+                  setState(() => _recurringInterval.text = '$value');
+                }
               },
             ),
             const SizedBox(height: 14),
@@ -1689,6 +1632,25 @@ class _TransactionEditorState extends State<TransactionEditor> {
     ),
   );
 
+  String _recurringIntervalLabel(int interval) {
+    final frequency = _recurringFrequencies
+        .where((item) => item.id == _recurringFrequencyId)
+        .firstOrNull;
+    final unit = (frequency?.name ?? 'period').toLowerCase();
+    if (interval == 1) return 'Every $unit';
+    return 'Every $interval ${unit}s';
+  }
+
+  List<int> get _recurringIntervalOptions {
+    final options = List<int>.generate(12, (index) => index + 1);
+    final savedValue = int.tryParse(_recurringInterval.text);
+    if (savedValue != null && savedValue > 0 && !options.contains(savedValue)) {
+      options.add(savedValue);
+      options.sort();
+    }
+    return options;
+  }
+
   Widget _recurringDateField({
     required String label,
     required DateTime? value,
@@ -1710,8 +1672,8 @@ class _TransactionEditorState extends State<TransactionEditor> {
       ),
       child: Text(
         value == null ? 'No end date' : DateFormat('dd MMM yyyy').format(value),
-        style: _style(
-          14,
+        style: ink(
+          AppTextSizes.body,
           color: value == null ? AppColors.muted : AppColors.ink,
         ),
       ),
@@ -1750,6 +1712,8 @@ class _TransactionEditorState extends State<TransactionEditor> {
     final account = _accounts.where((a) => a.id == _accountId).firstOrNull;
     final title = _isDebtPayment
         ? 'Paid from'
+        : _isGoalProgress
+        ? 'Reference account'
         : _type == _income
         ? 'To account'
         : 'From account';
@@ -1757,7 +1721,9 @@ class _TransactionEditorState extends State<TransactionEditor> {
       fieldKey: '$_type-source-$_accountId',
       title: title,
       value: account?.name,
-      subtitle: account == null
+      subtitle: _isGoalProgress
+          ? 'For context only · balance will not change'
+          : account == null
           ? 'Choose an account'
           : _accountBalanceLabel(account),
       icon: Icons.account_balance_wallet_outlined,
@@ -1771,11 +1737,7 @@ class _TransactionEditorState extends State<TransactionEditor> {
         emptyMessage: 'No accounts available. Add an account before recording a transaction.',
         onSelected: (id) {
           _accountId = id;
-          _scannedPaymentMethodId = null;
-          if (_accounts.where((item) => item.id == id).firstOrNull?.type !=
-              'credit_card') {
-            _emiEnabled = false;
-          }
+          _reconcilePaymentMethod(preserveCurrent: false);
           if (_destinationType == _accountDestination && _destinationId == id) {
             _destinationId = null;
           }
@@ -1798,28 +1760,62 @@ class _TransactionEditorState extends State<TransactionEditor> {
       icon: categoryIcon(category?.icon),
       id: _categoryId,
       missingMessage: 'Choose a category to continue.',
-      onTap: () => _pick(
-        title: 'Choose category',
-        options: [
-          for (final c in _typeCategories)
-            _Option(
-              c.id,
-              c.name,
-              group: c.parentName ?? 'Custom categories',
-              subtitle:
-                  c.name.startsWith('Other ') ||
-                      c.name.startsWith('Miscellaneous')
-                  ? 'Use when no category fits'
-                  : null,
-              icon: categoryIcon(c.icon),
-            ),
-        ],
-        selected: _categoryId,
-        emptyMessage: 'No categories available for this transaction type.',
-        onSelected: (id) {
+      onTap: () async {
+        FocusScope.of(context).unfocus();
+        final value = await showAppCategoryPicker(
+          context: context,
+          selected: _categoryId?.toString(),
+          categories: [
+            for (final c in _typeCategories)
+              AppCategoryOption(
+                id: '${c.id}',
+                name: c.name,
+                type: c.type,
+                group: c.parentName,
+                subtitle:
+                    c.name.startsWith('Other ') ||
+                        c.name.startsWith('Miscellaneous')
+                    ? 'Use when no category fits'
+                    : null,
+                icon: categoryIcon(c.icon),
+              ),
+          ],
+        );
+        final id = int.tryParse(value ?? '');
+        if (id == null || !mounted) return;
+        setState(() {
           _categoryId = id;
           if (id != _liabilityPaymentCategoryId) _liabilityId = null;
-        },
+        });
+      },
+    );
+  }
+
+  Widget _paymentMethodField() {
+    final selectedMethod = _allowedPaymentMethods
+        .where((method) => method.id == _scannedPaymentMethodId)
+        .firstOrNull;
+    final title = _type == _income ? 'Received via' : 'Payment method';
+    return _selectionField(
+      fieldKey: '$_type-payment-method-$_accountId-$_scannedPaymentMethodId',
+      title: title,
+      value: selectedMethod?.name,
+      subtitle: _type == _income
+          ? 'Choose how the money was received'
+          : 'Choose a payment method',
+      icon: Icons.payments_outlined,
+      id: _scannedPaymentMethodId,
+      missingMessage: 'Choose a payment method to continue.',
+      requiredValue: _type == _expense,
+      onTap: () => _pick(
+        title: title,
+        options: [
+          for (final method in _allowedPaymentMethods)
+            _Option(method.id, method.name, icon: Icons.payments_outlined),
+        ],
+        selected: _scannedPaymentMethodId,
+        emptyMessage: 'No payment methods are available for this account.',
+        onSelected: (id) => _scannedPaymentMethodId = id,
       ),
     );
   }
@@ -1844,218 +1840,56 @@ class _TransactionEditorState extends State<TransactionEditor> {
       builder: (field) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _sectionLabel('LOAN OR DEBT'),
+          _sectionLabel('PAYMENT COMMITMENT'),
           const SizedBox(height: 10),
           _SelectionRow(
-            title: 'Loan or debt',
-            value: liability?.name ?? 'Select a loan or debt',
+            title: 'Commitment',
+            value: liability?.name ?? 'Select a commitment',
             subtitle: liability != null
-                ? liability.liabilityType == 'CREDIT_CARD'
-                      ? '${formatCurrency(_cardStatementDue(liability))} statement due'
-                      : '${formatCurrency(liability.currentBalance)} outstanding'
+                ? '${formatCurrency(liability.regularPaymentAmount ?? 0)} expected payment'
                 : null,
             icon: Icons.credit_card_rounded,
             glyph: liabilityIcon,
             selected: _liabilityId != null,
             onTap: () => _pick(
-              title: 'Which loan or debt are you paying?',
+              title: 'Which commitment are you paying?',
               options: [
                 for (final l in _liabilityPaymentOptions)
                   _Option(
                     l.id,
                     l.name,
-                    subtitle: l.liabilityType == 'CREDIT_CARD'
-                        ? '${formatCurrency(_cardStatementDue(l))} statement due · ${formatCurrency(l.currentBalance)} purchases + ${formatCurrency(_cardMonthlyEmi(l))} EMI'
-                        : '${formatCurrency(l.currentBalance)} outstanding',
+                    subtitle:
+                        '${formatCurrency(l.regularPaymentAmount ?? 0)} expected payment',
                     icon: Icons.credit_card_rounded,
                     glyph: liabilityTypeFor(l.liabilityType).icon,
                   ),
               ],
               selected: _liabilityId,
-              emptyMessage: 'No loans or debt found. Add one first.',
+              emptyMessage: 'No active commitments found. Add one first.',
               onSelected: (id) {
                 _liabilityId = id;
                 final selected = _liabilityPaymentOptions
                     .where((item) => item.id == id)
                     .firstOrNull;
-                if (selected != null &&
-                    selected.liabilityType == 'CREDIT_CARD') {
-                  _amount.text = _cardStatementDue(selected).toStringAsFixed(2);
-                }
-                if (selected != null &&
-                    (isLinkedCreditCardEmi(
-                          selected.liabilityType,
-                          selected.linkedAccountId,
-                        ) ||
-                        selected.liabilityType == 'CREDIT_CARD') &&
-                    selected.linkedAccountId == _accountId) {
-                  final fundingAccounts = _accounts.where(
-                    (account) => account.type != 'credit_card',
-                  );
-                  _accountId =
-                      fundingAccounts
-                          .where((account) => account.isDefault)
-                          .firstOrNull
-                          ?.id ??
-                      fundingAccounts.firstOrNull?.id;
+                if (selected?.regularPaymentAmount != null) {
+                  _amount.text = selected!.regularPaymentAmount!
+                      .toStringAsFixed(2);
                 }
                 field.didChange(id);
               },
             ),
           ),
-          if (_isConsolidatedCardPayment)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 0, 18, 14),
-              child: Text(
-                'Currently due: ${formatCurrency(_selectedLiability!.currentBalance)} in purchases and ${formatCurrency(_selectedCardMonthlyEmi)} across ${_selectedCardEmis.length} EMI${_selectedCardEmis.length == 1 ? '' : 's'}. Full or partial payment is supported.',
-                style: _style(12, color: AppColors.muted),
-              ),
-            ),
           if (field.hasError)
             Padding(
               padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
               child: Text(
                 field.errorText!,
-                style: _style(12, color: AppColors.dangerInk),
+                style: ink(AppTextSizes.small, color: AppColors.dangerInk),
               ),
             ),
         ],
       ),
     );
-  }
-
-  Widget _liabilitySplitFields() => Theme(
-    data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-    child: ExpansionTile(
-      tilePadding: const EdgeInsets.symmetric(horizontal: 18),
-      childrenPadding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
-      title: Text(
-        'Payment breakdown',
-        style: _style(13, weight: FontWeight.w700),
-      ),
-      subtitle: Text(
-        'Optional accounting details',
-        style: _style(12, color: AppColors.muted),
-      ),
-      children: [
-        if (_isConsolidatedCardPayment) ...[
-          _allocationRow('Card purchases', _cardPurchaseAllocation()),
-          _allocationRow('Current EMI dues', _cardEmiAllocation()),
-          if (_cardCreditAllocation() > 0)
-            _allocationRow('Card credit', _cardCreditAllocation()),
-          const SizedBox(height: 8),
-          Text(
-            'Applied automatically to purchases first, then linked EMIs from oldest to newest.',
-            style: _style(12, color: AppColors.muted),
-          ),
-        ] else if (_needsLiabilitySplit) ...[
-          Text(
-            'Enter any interest or fees from the statement. The rest reduces the borrowed amount.',
-            style: _style(12, color: AppColors.muted),
-          ),
-          const SizedBox(height: 14),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: TextFormField(
-                  controller: _interestAmount,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  decoration: const InputDecoration(
-                    labelText: 'Interest portion',
-                    prefixText: '₹ ',
-                  ),
-                  validator: (value) => _validateAllocationAmount(
-                    value,
-                    label: 'interest amount',
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: TextFormField(
-                  controller: _feeAmount,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  decoration: const InputDecoration(
-                    labelText: 'Fee portion',
-                    prefixText: '₹ ',
-                  ),
-                  validator: (value) {
-                    final error = _validateAllocationAmount(
-                      value,
-                      label: 'fee amount',
-                    );
-                    if (error != null) return error;
-                    final payment = double.tryParse(_amount.text.trim());
-                    final interest = double.tryParse(
-                      _interestAmount.text.trim(),
-                    );
-                    final fee = double.tryParse(value!.trim());
-                    return payment != null &&
-                            interest != null &&
-                            fee != null &&
-                            interest + fee >= payment
-                        ? 'Interest and fees must be below the payment.'
-                        : null;
-                  },
-                ),
-              ),
-            ],
-          ),
-        ] else
-          Text(
-            'Finora works out how much went toward the borrowed amount and interest. You can review the breakdown after saving.',
-            style: _style(12, color: AppColors.muted),
-          ),
-      ],
-    ),
-  );
-
-  double _enteredPaymentAmount() => double.tryParse(_amount.text.trim()) ?? 0;
-
-  double _cardPurchaseAllocation() => !_isConsolidatedCardPayment
-      ? 0
-      : _enteredPaymentAmount()
-            .clamp(0, _selectedLiability!.currentBalance)
-            .toDouble();
-
-  double _cardEmiAllocation() => !_isConsolidatedCardPayment
-      ? 0
-      : (_enteredPaymentAmount() - _cardPurchaseAllocation())
-            .clamp(0, _selectedCardMonthlyEmi)
-            .toDouble();
-
-  double _cardCreditAllocation() => !_isConsolidatedCardPayment
-      ? 0
-      : (_enteredPaymentAmount() -
-                _cardPurchaseAllocation() -
-                _cardEmiAllocation())
-            .clamp(0, double.infinity)
-            .toDouble();
-
-  Widget _allocationRow(String label, double amount) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 4),
-    child: Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Text(label, style: _style(12, color: AppColors.bodyText)),
-        Text(
-          formatCurrency(amount),
-          style: _style(12, weight: FontWeight.w700),
-        ),
-      ],
-    ),
-  );
-
-  String? _validateAllocationAmount(String? value, {required String label}) {
-    final amount = double.tryParse(value?.trim() ?? '');
-    return amount == null || !amount.isFinite || amount < 0
-        ? 'Enter a valid $label.'
-        : null;
   }
 
   Widget _destinationFields() {
@@ -2077,13 +1911,15 @@ class _TransactionEditorState extends State<TransactionEditor> {
               for (final type in [_accountDestination, _goalDestination])
                 ChoiceChip(
                   label: Text(
-                    type == _accountDestination ? 'To an account' : 'To a goal',
+                    type == _accountDestination
+                        ? 'To an account'
+                        : 'Goal progress',
                   ),
                   selected: _destinationType == type,
                   selectedColor: AppColors.primarySoft,
                   backgroundColor: AppColors.card,
-                  labelStyle: _style(
-                    12,
+                  labelStyle: ink(
+                    AppTextSizes.small,
                     weight: FontWeight.w600,
                     color: _destinationType == type
                         ? AppColors.primaryStrong
@@ -2107,10 +1943,10 @@ class _TransactionEditorState extends State<TransactionEditor> {
         ),
         _selectionField(
           fieldKey: '$_destinationType-destination-$_destinationId',
-          title: goal ? 'Destination goal' : 'To account',
+          title: goal ? 'Goal' : 'To account',
           value: name,
           subtitle: goal
-              ? 'Choose a savings goal'
+              ? 'Planning progress only · no money moves'
               : selectedAccount?.type == 'credit_card'
               ? 'Card payment · not counted as another expense'
               : 'Choose the receiving account',
@@ -2153,13 +1989,15 @@ class _TransactionEditorState extends State<TransactionEditor> {
     required int? id,
     required String missingMessage,
     required VoidCallback onTap,
+    bool requiredValue = true,
   }) => FormField<int>(
     key: ValueKey(fieldKey),
     initialValue: id,
     autovalidateMode: _submitted
         ? AutovalidateMode.always
         : AutovalidateMode.disabled,
-    validator: (value) => value == null ? missingMessage : null,
+    validator: (value) =>
+        requiredValue && value == null ? missingMessage : null,
     builder: (field) => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -2179,7 +2017,7 @@ class _TransactionEditorState extends State<TransactionEditor> {
             padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
             child: Text(
               field.errorText!,
-              style: _style(12, color: AppColors.dangerInk),
+              style: ink(AppTextSizes.small, color: AppColors.dangerInk),
             ),
           ),
       ],
@@ -2227,7 +2065,10 @@ class _TransactionEditorState extends State<TransactionEditor> {
                     padding: const EdgeInsets.only(bottom: 10),
                     child: Text(
                       _saveError!,
-                      style: _style(12, color: AppColors.dangerInk),
+                      style: ink(
+                        AppTextSizes.small,
+                        color: AppColors.dangerInk,
+                      ),
                       maxLines: 3,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -2267,13 +2108,15 @@ class _TransactionEditorState extends State<TransactionEditor> {
                         : _isDebtPayment
                         ? 'Record payment'
                         : _isTransfer
-                        ? _isCreditCardPayment
+                        ? _isGoalProgress
+                              ? 'Record goal progress'
+                              : _isCreditCardPayment
                               ? 'Pay credit card'
                               : 'Save transfer'
                         : 'Add ${_type == _income ? 'income' : 'expense'}',
-                    style: GoogleFonts.dmSans(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
+                    style: textStyle(
+                      AppTextSizes.bodyLarge,
+                      weight: FontWeight.w600,
                     ),
                   ),
                 ),
@@ -2300,13 +2143,13 @@ class _TransactionEditorState extends State<TransactionEditor> {
           Text(
             'Couldn’t load transaction details',
             textAlign: TextAlign.center,
-            style: _style(18, weight: FontWeight.w700),
+            style: ink(AppTextSizes.title, weight: FontWeight.w600),
           ),
           const SizedBox(height: 8),
           Text(
             _loadError!,
             textAlign: TextAlign.center,
-            style: _style(13, color: AppColors.bodyText),
+            style: ink(AppTextSizes.label, color: AppColors.bodyText),
           ),
           const SizedBox(height: 18),
           FilledButton.tonalIcon(
@@ -2320,12 +2163,6 @@ class _TransactionEditorState extends State<TransactionEditor> {
   );
 }
 
-TextStyle _style(
-  double size, {
-  FontWeight weight = FontWeight.w400,
-  Color color = AppColors.ink,
-}) => GoogleFonts.dmSans(fontSize: size, fontWeight: weight, color: color);
-
 Widget _whiteCard(Widget child) => Material(
   color: AppColors.card,
   borderRadius: AppRadii.card,
@@ -2337,9 +2174,9 @@ Widget _sectionLabel(String label) => Padding(
   padding: const EdgeInsets.symmetric(horizontal: 4),
   child: Text(
     label,
-    style: _style(
-      10,
-      weight: FontWeight.w700,
+    style: ink(
+      AppTextSizes.caption,
+      weight: FontWeight.w600,
       color: AppColors.bodyText,
     ).copyWith(letterSpacing: 1.2),
   ),
@@ -2349,8 +2186,12 @@ InputDecoration _decoration(String label, String hint) => InputDecoration(
   labelText: label,
   hintText: hint,
   floatingLabelBehavior: FloatingLabelBehavior.always,
-  labelStyle: _style(14, weight: FontWeight.w600, color: AppColors.bodyText),
-  hintStyle: _style(13, color: AppColors.muted),
+  labelStyle: ink(
+    AppTextSizes.body,
+    weight: FontWeight.w600,
+    color: AppColors.bodyText,
+  ),
+  hintStyle: ink(AppTextSizes.label, color: AppColors.muted),
   fillColor: AppColors.fieldBackground,
   contentPadding: const EdgeInsets.all(16),
   errorMaxLines: 2,
@@ -2392,19 +2233,25 @@ class _SelectionRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: _style(12, color: AppColors.bodyText)),
+                Text(
+                  title,
+                  style: ink(AppTextSizes.small, color: AppColors.bodyText),
+                ),
                 const SizedBox(height: 4),
                 Text(
                   value,
-                  style: _style(
-                    14,
+                  style: ink(
+                    AppTextSizes.body,
                     weight: selected ? FontWeight.w600 : FontWeight.w400,
                     color: selected ? AppColors.ink : AppColors.bodyText,
                   ),
                 ),
                 if (subtitle != null) ...[
                   const SizedBox(height: 3),
-                  Text(subtitle!, style: _style(12, color: AppColors.bodyText)),
+                  Text(
+                    subtitle!,
+                    style: ink(AppTextSizes.small, color: AppColors.bodyText),
+                  ),
                 ],
               ],
             ),
@@ -2427,12 +2274,10 @@ class _Option {
   final String? subtitle;
   final IconData icon;
   final String? glyph;
-  final String? group;
   const _Option(
     this.id,
     this.name, {
     this.subtitle,
-    this.group,
     required this.icon,
     this.glyph,
   });
@@ -2466,21 +2311,8 @@ class _SelectionSheetState extends State<_SelectionSheet> {
   Widget build(BuildContext context) {
     final query = _search.text.trim().toLowerCase();
     final options = widget.options
-        .where(
-          (o) =>
-              o.name.toLowerCase().contains(query) ||
-              (o.group?.toLowerCase().contains(query) ?? false),
-        )
+        .where((o) => o.name.toLowerCase().contains(query))
         .toList();
-    final rows = <Object>[];
-    String? previousGroup;
-    for (final option in options) {
-      if (option.group != null && option.group != previousGroup) {
-        rows.add(_OptionGroup(option.group!));
-      }
-      rows.add(option);
-      previousGroup = option.group;
-    }
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: SizedBox(
@@ -2495,7 +2327,10 @@ class _SelectionSheetState extends State<_SelectionSheet> {
                   Expanded(
                     child: Text(
                       widget.title,
-                      style: _style(20, weight: FontWeight.w700),
+                      style: ink(
+                        AppTextSizes.titleLarge,
+                        weight: FontWeight.w600,
+                      ),
                     ),
                   ),
                   IconButton(
@@ -2511,7 +2346,7 @@ class _SelectionSheetState extends State<_SelectionSheet> {
               child: TextField(
                 controller: _search,
                 onChanged: (_) => setState(() {}),
-                style: _style(14),
+                style: ink(AppTextSizes.body),
                 decoration: InputDecoration(
                   hintText: 'Search',
                   prefixIcon: const Icon(Icons.search_rounded),
@@ -2536,7 +2371,10 @@ class _SelectionSheetState extends State<_SelectionSheet> {
                               ? widget.emptyMessage
                               : 'No matches. Try another search.',
                           textAlign: TextAlign.center,
-                          style: _style(14, color: AppColors.bodyText),
+                          style: ink(
+                            AppTextSizes.body,
+                            color: AppColors.bodyText,
+                          ),
                         ),
                       ),
                     )
@@ -2549,23 +2387,9 @@ class _SelectionSheetState extends State<_SelectionSheet> {
                         12,
                         MediaQuery.paddingOf(context).bottom + 20,
                       ),
-                      itemCount: rows.length,
+                      itemCount: options.length,
                       itemBuilder: (context, index) {
-                        final row = rows[index];
-                        if (row is _OptionGroup) {
-                          return Padding(
-                            padding: const EdgeInsets.fromLTRB(8, 12, 8, 6),
-                            child: Text(
-                              row.name.toUpperCase(),
-                              style: _style(
-                                10,
-                                weight: FontWeight.w800,
-                                color: AppColors.muted,
-                              ).copyWith(letterSpacing: 1.1),
-                            ),
-                          );
-                        }
-                        final option = row as _Option;
+                        final option = options[index];
                         final selected = option.id == widget.selected;
                         return Padding(
                           padding: const EdgeInsets.only(bottom: 4),
@@ -2586,10 +2410,4 @@ class _SelectionSheetState extends State<_SelectionSheet> {
       ),
     );
   }
-}
-
-class _OptionGroup {
-  final String name;
-
-  const _OptionGroup(this.name);
 }

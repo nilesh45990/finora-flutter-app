@@ -1,20 +1,28 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:in_app_purchase/in_app_purchase.dart';
+import 'package:in_app_purchase_android/billing_client_wrappers.dart';
+import 'package:in_app_purchase_android/in_app_purchase_android.dart';
 import 'package:intl/intl.dart';
-import 'package:razorpay_flutter/razorpay_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 
+import '../constants/api.dart';
 import '../constants/branding.dart';
 import '../services/auth_api.dart';
 import '../services/payments_api.dart';
-import '../services/razorpay_web_checkout.dart';
+import '../services/store_purchases.dart';
 import '../theme/app_colors.dart';
 import '../widgets/app_shell.dart';
 import '../widgets/dashboard_widgets.dart';
 
 const int _aiCreditDisplayScale = 1000000;
-const int _weeksPerMonth = 4;
-const String _checkoutThemeColor = '#0868B2';
+const int _monthsPerYear = 12;
+const String _googleMonthlyBillingPeriod = 'P1M';
+const String _googleYearlyBillingPeriod = 'P1Y';
+const String _signInRequiredMessage = 'Sign in to purchase or restore Premium.';
 
 class PremiumPage extends StatefulWidget {
   const PremiumPage({super.key});
@@ -24,38 +32,125 @@ class PremiumPage extends StatefulWidget {
 }
 
 class _PremiumPageState extends State<PremiumPage> {
-  Razorpay? _razorpay;
-  SubscriptionPlan? _plan;
+  final InAppPurchase _store = InAppPurchase.instance;
+  List<ProductDetails> _storeProducts = const [];
+  List<SubscriptionPlan> _plans = const [];
+  String _billingInterval = yearlyBillingInterval;
   AccessSnapshot? _access;
-  UserProfile? _user;
   List<PremiumPayment> _payments = const [];
   String _effectiveFrom = '';
-  String? _checkoutSubscriptionId;
   String? _error;
   String? _message;
   String? _paymentsError;
   bool _loading = true;
-  bool _paying = false;
   bool _paymentsLoading = false;
   bool _cancelling = false;
+  bool _offerSupport = false;
+  String _checkoutMode = checkoutModeInApp;
+  String? _storeName;
+
+  bool get _paying => storePurchases.paying;
+
+  bool get _restoring => storePurchases.restoring;
+
+  bool get _usesNativeStore => _checkoutMode == checkoutModeInApp;
+
+  SubscriptionPlan? get _plan => _planFor(_billingInterval);
+
+  SubscriptionPlan? _planFor(String interval) {
+    for (final plan in _plans) {
+      if (plan.billingInterval == interval) return plan;
+    }
+    return null;
+  }
+
+  ProductDetails? _storeProductFor(SubscriptionPlan? plan) {
+    if (plan == null) return null;
+    final productId = plan.storeProductId ?? plan.storeProductIds[_storeName];
+    if (productId == null || productId.isEmpty) return null;
+    final matches = _storeProducts
+        .where((product) => _matchesStorePlan(product, plan, productId))
+        .toList();
+    if (matches.isEmpty) return null;
+    for (final product in matches) {
+      if (_isGoogleBasePlan(product)) return product;
+    }
+    return matches.first;
+  }
+
+  ProductDetails? _storeProductForAccess(AccessSnapshot access) {
+    final productId = access.productId;
+    if (productId == null || productId.isEmpty) return null;
+    final interval = access.billingInterval;
+    for (final plan in _plans) {
+      if (interval != null && plan.billingInterval != interval) continue;
+      final product = _storeProductFor(plan);
+      if (product != null && product.id == productId) return product;
+    }
+    for (final product in _storeProducts) {
+      if (product.id == productId) return product;
+    }
+    return null;
+  }
+
+  bool _matchesStorePlan(
+    ProductDetails product,
+    SubscriptionPlan plan,
+    String productId,
+  ) {
+    if (product.id != productId) return false;
+    if (defaultTargetPlatform != TargetPlatform.android) return true;
+    final billingPeriod = _googleBillingPeriod(product);
+    if (billingPeriod == null) return true;
+    return billingPeriod == _googlePeriodForInterval(plan.billingInterval);
+  }
+
+  bool _isGoogleBasePlan(ProductDetails product) {
+    if (product is! GooglePlayProductDetails) return true;
+    final offer = _googleOffer(product);
+    return offer == null || offer.offerId == null;
+  }
+
+  String? _googleBillingPeriod(ProductDetails product) {
+    final phases = _googleOffer(product)?.pricingPhases;
+    if (phases == null || phases.isEmpty) return null;
+    return phases.last.billingPeriod;
+  }
+
+  SubscriptionOfferDetailsWrapper? _googleOffer(ProductDetails product) {
+    if (product is! GooglePlayProductDetails) return null;
+    final index = product.subscriptionIndex;
+    final offers = product.productDetails.subscriptionOfferDetails;
+    if (index == null || offers == null || index >= offers.length) return null;
+    return offers[index];
+  }
+
+  String _googlePeriodForInterval(String interval) =>
+      interval == yearlyBillingInterval
+      ? _googleYearlyBillingPeriod
+      : _googleMonthlyBillingPeriod;
+
+  // Yearly is offered first when it exists because it costs less per month.
+  void _setPlans(List<SubscriptionPlan> plans) {
+    _plans = plans;
+    if (_plan != null || plans.isEmpty) return;
+    _billingInterval = plans.first.billingInterval;
+  }
 
   @override
   void initState() {
     super.initState();
-    if (!kIsWeb &&
-        (defaultTargetPlatform == TargetPlatform.android ||
-            defaultTargetPlatform == TargetPlatform.iOS)) {
-      _razorpay = Razorpay()
-        ..on(Razorpay.EVENT_PAYMENT_SUCCESS, _handlePaymentSuccess)
-        ..on(Razorpay.EVENT_PAYMENT_ERROR, _handlePaymentError)
-        ..on(Razorpay.EVENT_EXTERNAL_WALLET, _handleExternalWallet);
-    }
+    storePurchases.addListener(_syncStorePurchases);
     _load();
+    // Show a result that arrived while this page was closed, and retry any
+    // purchase that could not be confirmed earlier.
+    _syncStorePurchases();
+    unawaited(storePurchases.recoverUnfinished());
   }
 
   @override
   void dispose() {
-    _razorpay?.clear();
+    storePurchases.removeListener(_syncStorePurchases);
     super.dispose();
   }
 
@@ -67,23 +162,30 @@ class _PremiumPageState extends State<PremiumPage> {
       });
     }
     try {
+      final token = await getToken();
+      if (token == null || token.isEmpty) {
+        throw StateError(_signInRequiredMessage);
+      }
       final results = await Future.wait<dynamic>([
         getSubscriptionPlans(),
         getAccessSnapshot(),
-        getCurrentUserProfile(),
       ]);
       final matrix = results[0] as SubscriptionPlanMatrix;
-      final plan = matrix.plans.where((item) => item.code == premiumPlanCode);
-      if (plan.isEmpty) {
+      final plans = matrix.plans
+          .where((item) => item.code == premiumPlanCode)
+          .toList();
+      if (plans.isEmpty) {
         throw StateError('No Premium plan is currently available');
       }
       if (!mounted) return;
       setState(() {
-        _plan = plan.first;
+        _setPlans(plans);
         _effectiveFrom = matrix.effectiveFrom;
+        _checkoutMode = matrix.checkoutMode;
+        _storeName = matrix.store ?? deviceStoreName();
         _access = results[1] as AccessSnapshot;
-        _user = results[2] as UserProfile;
       });
+      if (matrix.checkoutMode == checkoutModeInApp) await _loadStoreProducts();
       if (_access?.active == true) await _loadPayments();
     } catch (err) {
       if (!mounted) return;
@@ -91,6 +193,38 @@ class _PremiumPageState extends State<PremiumPage> {
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  Future<void> _loadStoreProducts() async {
+    final storeName = _storeName;
+    final productIds = _plans
+        .map((plan) => plan.storeProductId ?? plan.storeProductIds[storeName])
+        .whereType<String>()
+        .where((id) => id.isNotEmpty)
+        .toSet();
+    if (productIds.isEmpty) {
+      throw StateError('Premium is not configured for this app store');
+    }
+    if (!await _store.isAvailable()) {
+      throw StateError('The app store is not available on this device');
+    }
+    final response = await _store.queryProductDetails(productIds);
+    if (response.error != null) {
+      throw StateError(response.error!.message);
+    }
+    if (response.productDetails.isEmpty) {
+      throw StateError(
+        'Premium is not available from the app store. Check the store product configuration.',
+      );
+    }
+    if (!mounted) return;
+    setState(() {
+      _storeProducts = response.productDetails;
+      // Only offer billing periods the store can actually sell.
+      _setPlans(
+        _plans.where((plan) => _storeProductFor(plan) != null).toList(),
+      );
+    });
   }
 
   Future<void> _loadPayments() async {
@@ -118,154 +252,85 @@ class _PremiumPageState extends State<PremiumPage> {
   Future<void> _startCheckout() async {
     final plan = _plan;
     if (_paying || plan == null) return;
-    if (!plan.availableForPurchase) {
+    final product = _storeProductFor(plan);
+    if (!plan.availableForPurchase || !_usesNativeStore || product == null) {
       setState(
         () => _error =
             'The Premium plan is not currently available for purchase.',
       );
       return;
     }
+    _clearNotices();
+    await storePurchases.buy(product, plan.billingInterval);
+  }
+
+  Future<void> _restoreStorePurchases() async {
+    if (!_usesNativeStore || _restoring) return;
+    _clearNotices();
+    await storePurchases.restore();
+  }
+
+  void _clearNotices() => setState(() {
+    _error = null;
+    _message = null;
+    _offerSupport = false;
+  });
+
+  /// Shows the state of the app-wide purchase service.
+  void _syncStorePurchases() {
+    if (!mounted) return;
+    final notice = storePurchases.takeNotice();
     setState(() {
-      _paying = true;
-      _error = null;
-      _message = null;
+      _access = premiumAccess.value ?? _access;
+      if (notice == null) return;
+      _message = notice.success ? notice.message : null;
+      _error = notice.success ? null : notice.message;
+      _offerSupport = notice.offerSupport;
     });
-    try {
-      final subscription = await createPremiumSubscription();
-      if (subscription.amount != plan.amount ||
-          subscription.currency != plan.currency ||
-          subscription.period != plan.billingInterval) {
-        throw StateError(
-          'The checkout price does not match the current Premium offer. Please try again later.',
+    if (notice == null) return;
+    // The inline notice can be below the visible part of the page.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _showSnackBar(notice.message);
+    });
+  }
+
+  Future<void> _openSubscriptionManagement() async {
+    final value = _access?.managementUrl;
+    final uri = value == null ? null : Uri.tryParse(value);
+    if (uri == null ||
+        !await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+      if (mounted) {
+        _showCheckoutError(
+          'Could not open your app store subscription settings.',
         );
       }
-      _checkoutSubscriptionId = subscription.subscriptionId;
-      final options = <String, dynamic>{
-        'key': subscription.keyId,
-        'subscription_id': subscription.subscriptionId,
-        'name': subscription.name,
-        'description': subscription.description,
-        'prefill': {'name': _user?.name ?? '', 'email': _user?.email ?? ''},
-        'theme': {'color': _checkoutThemeColor},
-      };
-      if (kIsWeb) {
-        await openRazorpayWebCheckout(
-          options: options,
-          onSuccess: (response) => _completeCheckout(
-            subscriptionId: response['razorpay_subscription_id']?.toString(),
-            paymentId: response['razorpay_payment_id']?.toString(),
-            signature: response['razorpay_signature']?.toString(),
-          ),
-          onFailure: _showCheckoutError,
-          onDismiss: _checkoutDismissed,
-        );
-      } else if (defaultTargetPlatform == TargetPlatform.android ||
-          defaultTargetPlatform == TargetPlatform.iOS) {
-        _razorpay!.open(options);
-      } else {
-        throw StateError(
-          'Razorpay Checkout is available on Android, iOS, and the browser preview.',
-        );
-      }
-    } catch (err) {
-      if (!mounted) return;
-      _showCheckoutError(
-        _errorText(err, 'Could not start subscription checkout'),
-      );
     }
   }
 
-  void _handlePaymentSuccess(PaymentSuccessResponse response) {
-    final data = response.data;
-    _completeCheckout(
-      subscriptionId: data?['razorpay_subscription_id']?.toString(),
-      paymentId: response.paymentId,
-      signature: response.signature,
+  String get _supportEmail => ApiConfig.supportEmail.trim();
+
+  Future<void> _contactSupport() async {
+    final subject = Uri.encodeComponent(
+      '${Branding.productName} Premium purchase',
     );
-  }
-
-  Future<void> _completeCheckout({
-    String? subscriptionId,
-    String? paymentId,
-    String? signature,
-  }) async {
-    subscriptionId ??= _checkoutSubscriptionId;
-    if (subscriptionId == null ||
-        paymentId == null ||
-        signature == null ||
-        subscriptionId.isEmpty ||
-        paymentId.isEmpty ||
-        signature.isEmpty) {
-      _showCheckoutError(
-        'Checkout completed without the verification details. Please refresh and try again.',
-      );
-      return;
+    if (!await launchUrl(Uri.parse('mailto:$_supportEmail?subject=$subject'))) {
+      _showCheckoutError('Email us at $_supportEmail for help.');
     }
-    try {
-      final access = await verifyPremiumSubscription(
-        subscriptionId: subscriptionId,
-        paymentId: paymentId,
-        signature: signature,
-      );
-      if (!mounted) return;
-      setState(() {
-        _access = access;
-        _message = 'Subscription verified. Premium is now active and will renew automatically.';
-        _error = null;
-      });
-      await _loadPayments();
-    } catch (err) {
-      if (!mounted) return;
-      _showCheckoutError(_errorText(err, 'Could not verify subscription'));
-      try {
-        final access = await getAccessSnapshot();
-        if (mounted) setState(() => _access = access);
-      } catch (_) {}
-    } finally {
-      if (mounted) _checkoutDismissed();
-    }
-  }
-
-  void _handlePaymentError(PaymentFailureResponse response) {
-    if (!mounted) return;
-    final description = response.error?['description']?.toString();
-    _showCheckoutError(
-      description?.isNotEmpty == true
-          ? description!
-          : response.message ??
-                'Subscription authorisation failed. Please try again.',
-    );
-  }
-
-  void _checkoutDismissed() {
-    if (!mounted) return;
-    setState(() {
-      _paying = false;
-      _checkoutSubscriptionId = null;
-    });
   }
 
   void _showCheckoutError(String message) {
     if (!mounted) return;
     setState(() {
-      _paying = false;
-      _checkoutSubscriptionId = null;
       _error = message;
+      _offerSupport = false;
     });
+    _showSnackBar(message);
+  }
+
+  void _showSnackBar(String message) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(message)));
-  }
-
-  void _handleExternalWallet(ExternalWalletResponse response) {
-    if (!mounted) return;
-    setState(() {
-      _paying = false;
-      _checkoutSubscriptionId = null;
-      _message = response.walletName == null
-          ? 'Continue in your selected wallet to complete the payment.'
-          : 'Continue in ${response.walletName} to complete the payment.';
-    });
   }
 
   Future<void> _confirmCancellation() async {
@@ -285,7 +350,7 @@ class _PremiumPageState extends State<PremiumPage> {
           ),
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
-            style: TextButton.styleFrom(foregroundColor: AppColors.danger),
+            style: TextButton.styleFrom(foregroundColor: AppColors.dangerInk),
             child: const Text('Cancel renewal'),
           ),
         ],
@@ -335,13 +400,10 @@ class _PremiumPageState extends State<PremiumPage> {
                 child: Center(child: CircularProgressIndicator()),
               )
             else ...[
-              if (_access != null) ...[
-                _paymentEnvironmentBanner(),
-                const SizedBox(height: 16),
-              ],
               if (_access?.active == true) _memberSummary() else _upgradeHero(),
               if (_plan != null) ...[const SizedBox(height: 16), _benefits()],
-              if (_access?.active == true) ...[
+              if (_access?.active == true &&
+                  !{'apple', 'google'}.contains(_access?.provider)) ...[
                 const SizedBox(height: 16),
                 _paymentHistory(),
               ],
@@ -352,6 +414,15 @@ class _PremiumPageState extends State<PremiumPage> {
               if (_error != null) ...[
                 const SizedBox(height: 14),
                 _notice(_error!),
+                if (_offerSupport && _supportEmail.isNotEmpty)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: _contactSupport,
+                      icon: const Icon(Icons.support_agent_outlined),
+                      label: const Text('Contact support'),
+                    ),
+                  ),
               ],
             ],
           ],
@@ -360,78 +431,64 @@ class _PremiumPageState extends State<PremiumPage> {
     );
   }
 
-  Widget _paymentEnvironmentBanner() {
-    final testMode = _access!.paymentEnvironment == 'test';
-    final foreground = testMode
-        ? const Color(0xFF854D0E)
-        : const Color(0xFF166534);
-    final background = testMode
-        ? const Color(0xFFFEFCE8)
-        : const Color(0xFFF0FDF4);
-    final border = testMode ? const Color(0xFFFACC15) : const Color(0xFF86EFAC);
+  // Store prices take precedence because they are what the customer is charged.
+  String _planPrice(SubscriptionPlan? plan) =>
+      _storeProductFor(plan)?.price ??
+      (_usesNativeStore ? '—' : _formatPrice(plan));
 
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 13),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: AppRadii.card,
-        border: Border.all(color: border),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-            decoration: BoxDecoration(
-              color: foreground,
-              borderRadius: AppRadii.pill,
-            ),
-            child: Text(
-              testMode ? 'TEST' : 'LIVE',
-              style: GoogleFonts.dmSans(
-                color: Colors.white,
-                fontSize: 12,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 0.8,
+  double _planAmount(SubscriptionPlan plan) =>
+      _storeProductFor(plan)?.rawPrice ?? plan.amount / 100;
+
+  int? get _yearlySavingsPercent {
+    final monthly = _planFor(monthlyBillingInterval);
+    final yearly = _planFor(yearlyBillingInterval);
+    if (monthly == null || yearly == null) return null;
+    final monthlyTotal = _planAmount(monthly) * _monthsPerYear;
+    final yearlyTotal = _planAmount(yearly);
+    if (monthlyTotal <= yearlyTotal) return null;
+    return ((1 - yearlyTotal / monthlyTotal) * 100).floor();
+  }
+
+  String _memberPrice(AccessSnapshot access) {
+    final amount = access.subscriptionAmount;
+    final price =
+        _storeProductForAccess(access)?.price ??
+        (amount == null
+            ? null
+            : _formatAmount(amount, access.subscriptionCurrency ?? 'INR'));
+    final interval = access.billingInterval;
+    if (price == null) return 'Not available';
+    return interval == null ? price : '$price ${_billingCadence(interval)}';
+  }
+
+  Widget _billingIntervalPicker() {
+    return SizedBox(
+      width: double.infinity,
+      child: SegmentedButton<String>(
+        showSelectedIcon: false,
+        segments: [
+          for (final plan in _plans)
+            ButtonSegment<String>(
+              value: plan.billingInterval,
+              label: Text(
+                plan.billingInterval == yearlyBillingInterval
+                    ? 'Yearly'
+                    : 'Monthly',
               ),
             ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  testMode
-                      ? 'Test payment environment'
-                      : 'Live payment environment',
-                  style: GoogleFonts.dmSans(
-                    color: foreground,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  testMode
-                      ? 'Transactions are simulated and no real money will be charged.'
-                      : 'Subscription payments use real payment methods and may create actual charges.',
-                  style: GoogleFonts.dmSans(
-                    color: foreground,
-                    fontSize: 12,
-                    height: 1.4,
-                  ),
-                ),
-              ],
-            ),
-          ),
         ],
+        selected: {_billingInterval},
+        onSelectionChanged: _paying
+            ? null
+            : (selection) => setState(() => _billingInterval = selection.first),
       ),
     );
   }
 
   Widget _upgradeHero() {
     final plan = _plan;
+    final yearly = plan?.billingInterval == yearlyBillingInterval;
+    final savings = _yearlySavingsPercent;
     return Container(
       padding: const EdgeInsets.all(22),
       decoration: BoxDecoration(
@@ -444,7 +501,7 @@ class _PremiumPageState extends State<PremiumPage> {
         ),
         boxShadow: const [
           BoxShadow(
-            color: Color(0x0D211D35),
+            color: AppColors.shadowSubtle,
             blurRadius: 20,
             offset: Offset(0, 7),
           ),
@@ -456,9 +513,9 @@ class _PremiumPageState extends State<PremiumPage> {
           Text(
             '${Branding.productName.toUpperCase()} PREMIUM',
             style: GoogleFonts.dmSans(
-              fontSize: 12,
+              fontSize: AppTextSizes.small,
               letterSpacing: 1.4,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w700,
               color: AppColors.primary,
             ),
           ),
@@ -466,9 +523,9 @@ class _PremiumPageState extends State<PremiumPage> {
           Text(
             'Make your money make more sense.',
             style: GoogleFonts.dmSans(
-              fontSize: 28,
+              fontSize: AppTextSizes.display,
               height: 1.15,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w700,
               color: AppColors.ink,
             ),
           ),
@@ -476,7 +533,7 @@ class _PremiumPageState extends State<PremiumPage> {
           Text(
             plan?.description ?? 'Bring deeper insights and thoughtful planning into one clear financial picture.',
             style: GoogleFonts.dmSans(
-              fontSize: 13,
+              fontSize: AppTextSizes.label,
               height: 1.55,
               color: AppColors.bodyText,
             ),
@@ -495,25 +552,40 @@ class _PremiumPageState extends State<PremiumPage> {
               children: [
                 Text(
                   plan?.name ?? 'Premium subscription',
-                  style: ink(15, weight: FontWeight.w700),
+                  style: ink(AppTextSizes.bodyLarge, weight: FontWeight.w600),
                 ),
+                if (_plans.length > 1) ...[
+                  const SizedBox(height: 12),
+                  _billingIntervalPicker(),
+                ],
                 const SizedBox(height: 12),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
                     Text(
-                      _formatPrice(plan),
-                      style: ink(30, weight: FontWeight.w800),
+                      _planPrice(plan),
+                      style: ink(
+                        AppTextSizes.displayLarge,
+                        weight: FontWeight.w700,
+                      ),
                     ),
                     const SizedBox(width: 6),
                     Padding(
                       padding: const EdgeInsets.only(bottom: 5),
-                      child: Text('/ month', style: muted(12)),
+                      child: Text(
+                        _billingCadence(_billingInterval),
+                        style: muted(AppTextSizes.small),
+                      ),
                     ),
                   ],
                 ),
                 const SizedBox(height: 5),
-                Text('One recurring plan. No hidden tiers.', style: muted(12)),
+                Text(
+                  yearly
+                      ? '${savings == null ? '' : 'Save $savings% compared with monthly. '}Billed once a year. Renews automatically until you cancel.'
+                      : 'Renews automatically until you cancel.',
+                  style: muted(AppTextSizes.small),
+                ),
                 const SizedBox(height: 16),
                 SizedBox(
                   width: double.infinity,
@@ -536,7 +608,7 @@ class _PremiumPageState extends State<PremiumPage> {
                         : const Icon(Icons.arrow_forward_rounded, size: 18),
                     label: Text(
                       _paying
-                          ? 'Opening secure checkout…'
+                          ? 'Waiting for the app store…'
                           : 'Upgrade to Premium',
                     ),
                   ),
@@ -553,13 +625,24 @@ class _PremiumPageState extends State<PremiumPage> {
                     const SizedBox(width: 5),
                     Flexible(
                       child: Text(
-                        'Secure recurring payments powered by Razorpay',
+                        _usesNativeStore
+                            ? 'Secure recurring payment through ${_storeName == storeApple ? 'the App Store' : 'Google Play'}'
+                            : 'Premium checkout in this app uses the App Store or Google Play.',
                         textAlign: TextAlign.center,
-                        style: muted(12),
+                        style: muted(AppTextSizes.small),
                       ),
                     ),
                   ],
                 ),
+                if (_usesNativeStore) ...[
+                  const SizedBox(height: 4),
+                  TextButton(
+                    onPressed: _restoring ? null : _restoreStorePurchases,
+                    child: Text(
+                      _restoring ? 'Restoring purchases…' : 'Restore purchases',
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -583,16 +666,16 @@ class _PremiumPageState extends State<PremiumPage> {
           Text(
             '${Branding.productName.toUpperCase()} PREMIUM',
             style: GoogleFonts.dmSans(
-              fontSize: 12,
+              fontSize: AppTextSizes.small,
               letterSpacing: 1.2,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w700,
               color: AppColors.primary,
             ),
           ),
           const SizedBox(height: 8),
           Text(
             _plan?.name ?? 'Smarter planning, deeper financial insights.',
-            style: ink(22, weight: FontWeight.w800),
+            style: ink(AppTextSizes.headline, weight: FontWeight.w700),
           ),
           const SizedBox(height: 18),
           Wrap(
@@ -610,16 +693,29 @@ class _PremiumPageState extends State<PremiumPage> {
                     ? 'Not available'
                     : _formatDate(access.expiresAt!),
               ),
-              _metric('Your subscription', _formatPrice(_plan)),
+              _metric('Your subscription', _memberPrice(access)),
             ],
           ),
           const Divider(height: 32),
           if (cancelled)
-            Text(
-              access.expiresAt == null
-                  ? 'Automatic renewal is cancelled.'
-                  : 'Automatic renewal is cancelled. Premium access continues until ${_formatDate(access.expiresAt!)}.',
-              style: muted(12),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    access.expiresAt == null
+                        ? 'Automatic renewal is cancelled.'
+                        : 'Automatic renewal is cancelled. Premium access continues until ${_formatDate(access.expiresAt!)}.',
+                    style: muted(AppTextSizes.small),
+                  ),
+                ),
+                if (access.managementUrl != null) ...[
+                  const SizedBox(width: 12),
+                  OutlinedButton(
+                    onPressed: _openSubscriptionManagement,
+                    child: const Text('Manage in store'),
+                  ),
+                ],
+              ],
             )
           else
             Row(
@@ -630,21 +726,26 @@ class _PremiumPageState extends State<PremiumPage> {
                     children: [
                       Text(
                         'Manage your subscription',
-                        style: ink(13, weight: FontWeight.w600),
+                        style: ink(AppTextSizes.label, weight: FontWeight.w600),
                       ),
                       const SizedBox(height: 3),
                       Text(
                         'Review or cancel automatic renewal here.',
-                        style: muted(12),
+                        style: muted(AppTextSizes.small),
                       ),
                     ],
                   ),
                 ),
-                if (access.canCancel)
+                if (access.managementUrl != null)
+                  OutlinedButton(
+                    onPressed: _openSubscriptionManagement,
+                    child: const Text('Manage in store'),
+                  )
+                else if (access.canCancel)
                   OutlinedButton(
                     onPressed: _cancelling ? null : _confirmCancellation,
                     style: OutlinedButton.styleFrom(
-                      foregroundColor: AppColors.danger,
+                      foregroundColor: AppColors.dangerInk,
                     ),
                     child: Text(_cancelling ? 'Cancelling…' : 'Cancel renewal'),
                   ),
@@ -666,9 +767,9 @@ class _PremiumPageState extends State<PremiumPage> {
                 ? 'YOUR PREMIUM BENEFITS'
                 : 'EVERYTHING IN PREMIUM',
             style: GoogleFonts.dmSans(
-              fontSize: 12,
+              fontSize: AppTextSizes.small,
               letterSpacing: 1.1,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w700,
               color: AppColors.primary,
             ),
           ),
@@ -677,13 +778,13 @@ class _PremiumPageState extends State<PremiumPage> {
             _access?.active == true
                 ? 'Your features and monthly allowances'
                 : 'Your complete Premium allowance.',
-            style: ink(18, weight: FontWeight.w700),
+            style: ink(AppTextSizes.title, weight: FontWeight.w600),
           ),
           if (_access?.active != true && _effectiveFrom.isNotEmpty) ...[
             const SizedBox(height: 5),
             Text(
               'Prices and limits from the plan effective ${_formatDate(_effectiveFrom)}.',
-              style: muted(12),
+              style: muted(AppTextSizes.small),
             ),
           ],
           const SizedBox(height: 16),
@@ -706,25 +807,31 @@ class _PremiumPageState extends State<PremiumPage> {
               Expanded(
                 child: Text(
                   'Payment history',
-                  style: ink(16, weight: FontWeight.w700),
+                  style: ink(AppTextSizes.bodyLarge, weight: FontWeight.w600),
                 ),
               ),
               if (!_paymentsLoading && _paymentsError == null)
                 Text(
                   '${_payments.length} ${_payments.length == 1 ? 'payment' : 'payments'}',
-                  style: muted(12, weight: FontWeight.w600),
+                  style: muted(AppTextSizes.small, weight: FontWeight.w600),
                 ),
             ],
           ),
           const SizedBox(height: 4),
-          Text('Your Premium payments, in one place.', style: muted(12)),
+          Text(
+            'Your Premium payments, in one place.',
+            style: muted(AppTextSizes.small),
+          ),
           const SizedBox(height: 16),
           if (_paymentsLoading)
             const Center(child: CircularProgressIndicator())
           else if (_paymentsError != null)
             _notice(_paymentsError!)
           else if (_payments.isEmpty)
-            Text('No payment transactions found.', style: muted(12))
+            Text(
+              'No payment transactions found.',
+              style: muted(AppTextSizes.small),
+            )
           else
             for (var index = 0; index < _payments.length; index++) ...[
               _paymentRow(_payments[index]),
@@ -764,13 +871,13 @@ class _PremiumPageState extends State<PremiumPage> {
             children: [
               Text(
                 _formatDate(payment.paidAt),
-                style: ink(12, weight: FontWeight.w600),
+                style: ink(AppTextSizes.small, weight: FontWeight.w600),
               ),
               const SizedBox(height: 3),
               Text(
                 payment.id,
                 overflow: TextOverflow.ellipsis,
-                style: muted(12),
+                style: muted(AppTextSizes.small),
               ),
             ],
           ),
@@ -781,10 +888,10 @@ class _PremiumPageState extends State<PremiumPage> {
           children: [
             Text(
               _formatAmount(payment.amount, payment.currency),
-              style: ink(12, weight: FontWeight.w700),
+              style: ink(AppTextSizes.small, weight: FontWeight.w600),
             ),
             const SizedBox(height: 3),
-            Text(_titleCase(payment.status), style: muted(12)),
+            Text(_titleCase(payment.status), style: muted(AppTextSizes.small)),
           ],
         ),
       ],
@@ -808,12 +915,15 @@ class _PremiumPageState extends State<PremiumPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(feature.title, style: ink(13, weight: FontWeight.w600)),
+            Text(
+              feature.title,
+              style: ink(AppTextSizes.label, weight: FontWeight.w600),
+            ),
             const SizedBox(height: 3),
             Text(
               feature.copy,
               style: GoogleFonts.dmSans(
-                fontSize: 12,
+                fontSize: AppTextSizes.small,
                 height: 1.45,
                 color: AppColors.muted,
               ),
@@ -829,9 +939,9 @@ class _PremiumPageState extends State<PremiumPage> {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: muted(12)),
+        Text(label, style: muted(AppTextSizes.small)),
         const SizedBox(height: 4),
-        Text(value, style: ink(12, weight: FontWeight.w700)),
+        Text(value, style: ink(AppTextSizes.small, weight: FontWeight.w600)),
       ],
     ),
   );
@@ -844,7 +954,7 @@ class _PremiumPageState extends State<PremiumPage> {
         const SizedBox(width: 8),
         Text(
           text,
-          style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.bodyText),
+          style: textStyle(AppTextSizes.small, color: AppColors.bodyText),
         ),
       ],
     ),
@@ -863,9 +973,9 @@ class _PremiumPageState extends State<PremiumPage> {
     ),
     child: Text(
       text,
-      style: GoogleFonts.dmSans(
-        fontSize: 12,
-        fontWeight: FontWeight.w600,
+      style: textStyle(
+        AppTextSizes.small,
+        weight: FontWeight.w600,
         color: success ? AppColors.successInk : AppColors.dangerInk,
       ),
     ),
@@ -915,12 +1025,12 @@ List<_PlanFeature> _features(SubscriptionPlanRules rules) => [
   ),
   _PlanFeature(
     'AI processing credits',
-    '${rules.monthlyAiCreditMicros / _aiCreditDisplayScale} shared AI credits every month for chat and image scans',
+    '${rules.monthlyAiCreditMicros / _aiCreditDisplayScale} shared AI credits every month for chat, image scans, manual summaries, and explanations',
     Icons.auto_awesome_outlined,
   ),
-  _PlanFeature(
-    'AI insights',
-    '${rules.monthlyAiInsights} AI insights every month — about ${(rules.monthlyAiInsights / _weeksPerMonth).round()} each week',
+  const _PlanFeature(
+    'Advanced insights & AI brief',
+    'Advanced comparisons, projections, patterns, and subscription analysis, plus one automatic weekly AI brief; manual AI actions use shared credits',
     Icons.lightbulb_outline,
   ),
   const _PlanFeature(
@@ -932,6 +1042,9 @@ List<_PlanFeature> _features(SubscriptionPlanRules rules) => [
 
 String _formatLimit(int? value, String label) =>
     value == null ? 'Unlimited $label' : '$value $label';
+
+String _billingCadence(String interval) =>
+    interval == yearlyBillingInterval ? '/ year' : '/ month';
 
 String _formatPrice(SubscriptionPlan? plan) =>
     plan == null ? '—' : _formatAmount(plan.amount, plan.currency);

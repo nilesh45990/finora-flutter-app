@@ -5,21 +5,49 @@ import 'dart:math';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:geolocator/geolocator.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../constants/api.dart';
+import '../constants/features.dart';
 import '../main.dart' show navigatorKey;
+import 'onboarding_progress.dart';
 
 const String _tokenKey = 'finora.token';
 const String _refreshTokenKey = 'finora.refreshToken';
 const String _userKey = 'finora.user';
 const String _pendingVerificationEmailKey = 'finora.pendingVerificationEmail';
 const String _installationIdKey = 'finora.installationId';
+const FlutterSecureStorage _credentialStorage = FlutterSecureStorage();
 const MethodChannel _messageSyncChannel = MethodChannel(
-  'com.finora.finora_app/message_sync',
+  'com.hisabniti.app/message_sync',
 );
+Future<void>? _credentialMigration;
+
+const Duration _requestTimeout = Duration(seconds: 30);
+
+/// For AI generation, receipt scans and file exports. Longer than the server's
+/// own 60-second AI limit so its error message can still reach the user.
+const Duration slowRequestTimeout = Duration(seconds: 90);
+
+/// How long a request waits for a token refresh before reporting an error.
+const Duration _refreshWaitTimeout = Duration(seconds: 20);
+
+/// Keeps the splash screen short; the refresh continues in the background.
+const Duration _startupRefreshWaitTimeout = Duration(seconds: 8);
+const Duration _refreshRequestTimeout = Duration(seconds: 60);
+const int _unauthorizedStatus = 401;
+const int _serverErrorStatus = 500;
+const int _networkErrorStatus = 0;
+const String _networkErrorCode = 'NETWORK_ERROR';
+const String _timeoutErrorCode = 'REQUEST_TIMEOUT';
+const String _connectionMessage =
+    "You're offline or the connection is slow. Please try again.";
+const String _serverUnavailableMessage =
+    'The server is temporarily unavailable. Please try again.';
+const String _uncertainWriteMessage =
+    'The connection was lost before we got a reply. Check whether your change was saved before trying again.';
 
 class _CachedGet {
   final Future<dynamic> response;
@@ -43,6 +71,13 @@ class ApiException implements Exception {
   String toString() => message;
 }
 
+class ApiDownload {
+  final Uint8List bytes;
+  final String? contentType;
+
+  const ApiDownload({required this.bytes, required this.contentType});
+}
+
 /// Centralized 401 handler: clears stored auth and redirects to /login.
 /// Uses [navigatorKey] so it works without a BuildContext.
 Future<void> handleUnauthorized() async {
@@ -53,6 +88,28 @@ Future<void> handleUnauthorized() async {
   }
 }
 
+/// True only when the session has really ended. Network failures, rate limits
+/// and server errors are temporary and must never sign the user out.
+bool _isSessionEnded(Object error) =>
+    error is ApiException && error.status == _unauthorizedStatus;
+
+/// Applies a timeout and turns connection failures into a readable error.
+/// [isWrite] marks requests that may have been saved despite a lost reply.
+Future<http.Response> _withConnectionHandling(
+  Future<http.Response> request, {
+  Duration timeout = _requestTimeout,
+  bool isWrite = false,
+}) async {
+  final message = isWrite ? _uncertainWriteMessage : _connectionMessage;
+  try {
+    return await request.timeout(timeout);
+  } on TimeoutException {
+    throw ApiException(message, _networkErrorStatus, code: _timeoutErrorCode);
+  } on http.ClientException {
+    throw ApiException(message, _networkErrorStatus, code: _networkErrorCode);
+  }
+}
+
 String _loginUrl() => '${ApiConfig.apiBase}/api/v1/auth/login';
 
 String _createInstallationId() {
@@ -60,7 +117,9 @@ String _createInstallationId() {
   final bytes = List<int>.generate(16, (_) => random.nextInt(256));
   bytes[6] = (bytes[6] & 0x0f) | 0x40;
   bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  final hex = bytes.map((byte) => byte.toRadixString(16).padLeft(2, '0')).join();
+  final hex = bytes
+      .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
+      .join();
   return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-'
       '${hex.substring(12, 16)}-${hex.substring(16, 20)}-'
       '${hex.substring(20)}';
@@ -103,19 +162,26 @@ String derivePasswordSha256(String password, String saltBase64) {
   return sha256.convert(data).toString();
 }
 
+/// Whether a user is signed in on this device. Services that must stop at
+/// sign-out, such as the purchase listener, follow this value.
+final ValueNotifier<bool> signedIn = ValueNotifier(false);
+
 Future<void> setToken(
   String token, [
   Map<String, dynamic>? user,
   String? refreshToken,
 ]) async {
+  await _ensureCredentialMigration();
   final prefs = await SharedPreferences.getInstance();
-  await prefs.setString(_tokenKey, token);
+  await _credentialStorage.write(key: _tokenKey, value: token);
   if (refreshToken != null && refreshToken.isNotEmpty) {
-    await prefs.setString(_refreshTokenKey, refreshToken);
+    await _credentialStorage.write(key: _refreshTokenKey, value: refreshToken);
   }
   if (user != null) {
     await prefs.setString(_userKey, jsonEncode(user));
   }
+  signedIn.value = true;
+  if (!smsImportFeatureEnabled) return;
   try {
     final storedUser = await getStoredUser();
     final ownerId = _messageSyncOwnerId(storedUser, token);
@@ -164,13 +230,44 @@ Future<void> clearPendingVerificationEmail() async {
 }
 
 Future<String?> getToken() async {
-  final prefs = await SharedPreferences.getInstance();
-  return prefs.getString(_tokenKey);
+  await _ensureCredentialMigration();
+  return _credentialStorage.read(key: _tokenKey);
 }
 
 Future<String?> _getRefreshToken() async {
+  await _ensureCredentialMigration();
+  return _credentialStorage.read(key: _refreshTokenKey);
+}
+
+Future<void> _ensureCredentialMigration() =>
+    _credentialMigration ??= _migrateLegacyCredentials();
+
+Future<void> _migrateLegacyCredentials() async {
   final prefs = await SharedPreferences.getInstance();
-  return prefs.getString(_refreshTokenKey);
+  final legacyToken = prefs.getString(_tokenKey);
+  final legacyRefreshToken = prefs.getString(_refreshTokenKey);
+  final secureToken = await _credentialStorage.read(key: _tokenKey);
+  final secureRefreshToken = await _credentialStorage.read(
+    key: _refreshTokenKey,
+  );
+
+  if ((secureToken == null || secureToken.isEmpty) &&
+      legacyToken != null &&
+      legacyToken.isNotEmpty) {
+    await _credentialStorage.write(key: _tokenKey, value: legacyToken);
+  }
+  if ((secureRefreshToken == null || secureRefreshToken.isEmpty) &&
+      legacyRefreshToken != null &&
+      legacyRefreshToken.isNotEmpty) {
+    await _credentialStorage.write(
+      key: _refreshTokenKey,
+      value: legacyRefreshToken,
+    );
+  }
+
+  // Delete the plaintext values only after every required secure write succeeded.
+  await prefs.remove(_tokenKey);
+  await prefs.remove(_refreshTokenKey);
 }
 
 Future<Map<String, dynamic>?> getStoredUser() async {
@@ -185,18 +282,26 @@ Future<Map<String, dynamic>?> getStoredUser() async {
 }
 
 Future<void> clearAuth() async {
+  signedIn.value = false;
   _getCache.clear();
   try {
-    await _messageSyncChannel.invokeMethod<void>('pauseAutomaticMessageSync');
+    if (smsImportFeatureEnabled) {
+      await _messageSyncChannel.invokeMethod<void>('pauseAutomaticMessageSync');
+    }
   } on MissingPluginException {
     // Non-Android builds do not register the native message-sync channel.
   } on PlatformException {
     // Signing out must still clear local authentication if native sync fails.
   }
   final prefs = await SharedPreferences.getInstance();
+  await _ensureCredentialMigration();
+  await _credentialStorage.delete(key: _tokenKey);
+  await _credentialStorage.delete(key: _refreshTokenKey);
+  // Clean up legacy values as well in case sign-out follows an interrupted migration.
   await prefs.remove(_tokenKey);
   await prefs.remove(_refreshTokenKey);
   await prefs.remove(_userKey);
+  await completeOnboarding();
 }
 
 String? _messageSyncOwnerId(Map<String, dynamic>? user, String token) {
@@ -248,7 +353,8 @@ Map<String, dynamic>? _parseJwt(String? token) {
 }
 
 /// Mirrors `isAuthenticated()` in web: true when a token exists and, if it
-/// carries an `exp` claim, it has not expired yet.
+/// carries an `exp` claim, it has not expired yet. An expired session is kept
+/// when the refresh fails for a temporary reason, so pages can offer a retry.
 Future<bool> isAuthenticated() async {
   final token = await getToken();
   if (token == null || token.isEmpty) {
@@ -268,9 +374,10 @@ Future<bool> isAuthenticated() async {
 
 Future<bool> _refreshAuthentication() async {
   try {
-    await refreshToken();
+    await refreshToken(waitTimeout: _startupRefreshWaitTimeout);
     return true;
-  } catch (_) {
+  } catch (error) {
+    if (!_isSessionEnded(error)) return true;
     await clearAuth();
     return false;
   }
@@ -333,13 +440,19 @@ String buildInitials(String name, String email) {
 }
 
 /// Authed POST mirroring `apiFetch()` with a method/body in web.
-Future<dynamic> apiPost(String url, Object? jsonBody) async {
+Future<dynamic> apiPost(
+  String url,
+  Object? jsonBody, {
+  Duration timeout = _requestTimeout,
+}) async {
   final response = await _sendWithAutoRefresh(
     (headers) => http.post(
       Uri.parse(url),
       headers: headers,
       body: jsonBody == null ? null : jsonEncode(jsonBody),
     ),
+    timeout: timeout,
+    isWrite: true,
   );
   if (response.statusCode == 401) {
     await handleUnauthorized();
@@ -402,6 +515,37 @@ Future<dynamic> apiGet(String url) async {
   return body;
 }
 
+/// Downloads authenticated binary content while retaining token refresh and
+/// centralized unauthorized handling used by ordinary API requests.
+Future<ApiDownload> apiDownload(String url) async {
+  final response = await _sendWithAutoRefresh(
+    (headers) => http.get(Uri.parse(url), headers: headers),
+    timeout: slowRequestTimeout,
+  );
+  if (response.statusCode == 401) {
+    await handleUnauthorized();
+    throw const ApiException('Unauthorized', 401, code: 'UNAUTHORIZED');
+  }
+  if (response.statusCode < 200 || response.statusCode >= 300) {
+    Map<String, dynamic>? body;
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) body = decoded;
+    } catch (_) {}
+    throw ApiException(
+      body?['message']?.toString() ??
+          body?['error']?.toString() ??
+          'Download failed',
+      response.statusCode,
+      code: body?['error']?.toString(),
+    );
+  }
+  return ApiDownload(
+    bytes: response.bodyBytes,
+    contentType: response.headers['content-type'],
+  );
+}
+
 /// Reuses successful GET responses for reference data that changes rarely.
 /// Concurrent callers also share the same in-flight request.
 Future<dynamic> apiGetCached(
@@ -438,6 +582,7 @@ Future<dynamic> apiPatch(String url, Object? jsonBody) async {
       headers: headers,
       body: jsonBody == null ? null : jsonEncode(jsonBody),
     ),
+    isWrite: true,
   );
   if (response.statusCode == 401) {
     await handleUnauthorized();
@@ -472,13 +617,19 @@ Future<dynamic> apiPatch(String url, Object? jsonBody) async {
 }
 
 /// Authed DELETE mirroring `apiFetch()` with a DELETE method in web.
-Future<dynamic> apiDelete(String url, {Object? jsonBody}) async {
+Future<dynamic> apiDelete(
+  String url, {
+  Object? jsonBody,
+  Duration timeout = _requestTimeout,
+}) async {
   final response = await _sendWithAutoRefresh(
     (headers) => http.delete(
       Uri.parse(url),
       headers: headers,
       body: jsonBody == null ? null : jsonEncode(jsonBody),
     ),
+    timeout: timeout,
+    isWrite: true,
   );
   if (response.statusCode == 401) {
     await handleUnauthorized();
@@ -513,54 +664,27 @@ Future<Map<String, String>> _authorizationHeaders() async {
 }
 
 Future<http.Response> _sendWithAutoRefresh(
-  Future<http.Response> Function(Map<String, String> headers) send,
-) async {
-  var response = await send(await _authorizationHeaders());
-  if (response.statusCode != 401) return response;
+  Future<http.Response> Function(Map<String, String> headers) send, {
+  Duration timeout = _requestTimeout,
+  bool isWrite = false,
+}) async {
+  Future<http.Response> attempt() async => _withConnectionHandling(
+    send(await _authorizationHeaders()),
+    timeout: timeout,
+    isWrite: isWrite,
+  );
+
+  final response = await attempt();
+  if (response.statusCode != _unauthorizedStatus) return response;
 
   try {
     await refreshToken();
-  } catch (_) {
-    await handleUnauthorized();
+  } catch (error) {
+    if (_isSessionEnded(error)) await handleUnauthorized();
     rethrow;
   }
 
-  response = await send(await _authorizationHeaders());
-  return response;
-}
-
-Future<bool> syncCurrentLocationToProfile() async {
-  try {
-    if (!await Geolocator.isLocationServiceEnabled()) return false;
-
-    var permission = await Geolocator.checkPermission();
-    if (permission == LocationPermission.denied) {
-      permission = await Geolocator.requestPermission();
-    }
-    if (permission == LocationPermission.denied ||
-        permission == LocationPermission.deniedForever) {
-      return false;
-    }
-
-    final position = await Geolocator.getCurrentPosition(
-      locationSettings: const LocationSettings(
-        accuracy: LocationAccuracy.medium,
-        timeLimit: Duration(seconds: 10),
-      ),
-    );
-    await apiPatch('${ApiConfig.apiBase}/api/v1/users/me', {
-      'latitude': position.latitude,
-      'longitude': position.longitude,
-    });
-    await updateStoredUserProfile({
-      'latitude': position.latitude,
-      'longitude': position.longitude,
-    });
-    return true;
-  } catch (_) {
-    // Location is optional; denied permission or a failed lookup must not block login.
-    return false;
-  }
+  return attempt();
 }
 
 /// Mirrors `login()` in finora-web/src/api/auth.ts.
@@ -571,17 +695,19 @@ Future<Map<String, dynamic>> login({
   final derived = derivePasswordSha256(password, ApiConfig.authSaltBase64);
   final installationId = await _getInstallationId();
 
-  final response = await http.post(
-    Uri.parse(_loginUrl()),
-    headers: {'Content-Type': 'application/json'},
-    body: jsonEncode({
-      'email': email,
-      'password': derived,
-      'device': {
-        'installation_id': installationId,
-        'platform': _devicePlatform(),
-      },
-    }),
+  final response = await _withConnectionHandling(
+    http.post(
+      Uri.parse(_loginUrl()),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'email': email,
+        'password': derived,
+        'device': {
+          'installation_id': installationId,
+          'platform': _devicePlatform(),
+        },
+      }),
+    ),
   );
 
   Map<String, dynamic>? body;
@@ -613,7 +739,6 @@ Future<Map<String, dynamic>> login({
         ? body!['user'] as Map<String, dynamic>
         : null;
     await setToken(token, user, body?['refreshToken']?.toString());
-    unawaited(syncCurrentLocationToProfile());
   }
 
   return body ?? <String, dynamic>{'ok': true};
@@ -622,7 +747,20 @@ Future<Map<String, dynamic>> login({
 Future<Map<String, dynamic>>? _refreshRequest;
 
 /// Exchanges the stored refresh credential for a new access/refresh pair.
-Future<Map<String, dynamic>> refreshToken() {
+/// Callers stop waiting after [waitTimeout], but the shared request continues
+/// so a late reply is still saved instead of losing the rotated credential.
+Future<Map<String, dynamic>> refreshToken({
+  Duration waitTimeout = _refreshWaitTimeout,
+}) => _sharedRefreshRequest().timeout(
+  waitTimeout,
+  onTimeout: () => throw const ApiException(
+    _connectionMessage,
+    _networkErrorStatus,
+    code: _timeoutErrorCode,
+  ),
+);
+
+Future<Map<String, dynamic>> _sharedRefreshRequest() {
   final activeRequest = _refreshRequest;
   if (activeRequest != null) return activeRequest;
 
@@ -644,10 +782,13 @@ Future<Map<String, dynamic>> _requestTokenRefresh() async {
     );
   }
 
-  final response = await http.post(
-    Uri.parse('${ApiConfig.apiBase}/api/v1/auth/refresh'),
-    headers: {'Content-Type': 'application/json'},
-    body: jsonEncode({'refreshToken': storedRefreshToken}),
+  final response = await _withConnectionHandling(
+    http.post(
+      Uri.parse('${ApiConfig.apiBase}/api/v1/auth/refresh'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'refreshToken': storedRefreshToken}),
+    ),
+    timeout: _refreshRequestTimeout,
   );
 
   Map<String, dynamic>? body;
@@ -660,7 +801,9 @@ Future<Map<String, dynamic>> _requestTokenRefresh() async {
 
   if (response.statusCode < 200 || response.statusCode >= 300) {
     throw ApiException(
-      body?['message']?.toString() ?? 'Token refresh failed',
+      response.statusCode >= _serverErrorStatus
+          ? _serverUnavailableMessage
+          : body?['message']?.toString() ?? 'Token refresh failed',
       response.statusCode,
       code: body?['error']?.toString(),
     );
@@ -681,6 +824,14 @@ Future<Map<String, dynamic>> _requestTokenRefresh() async {
   final user = body?['user'] is Map<String, dynamic>
       ? body!['user'] as Map<String, dynamic>
       : null;
+  // A late reply must not restore a session after sign-out or an account switch.
+  if (await _getRefreshToken() != storedRefreshToken) {
+    throw const ApiException(
+      'Your session changed. Please try again.',
+      _networkErrorStatus,
+      code: 'SESSION_CHANGED',
+    );
+  }
   await setToken(token, user, nextRefreshToken);
   return body!;
 }
@@ -696,16 +847,18 @@ Future<String> signup({
 }) async {
   final derived = derivePasswordSha256(password, ApiConfig.authSaltBase64);
 
-  final response = await http.post(
-    Uri.parse('${ApiConfig.apiBase}/api/v1/auth/signup'),
-    headers: {'Content-Type': 'application/json'},
-    body: jsonEncode({
-      'name': name,
-      'email': email,
-      'password': derived,
-      'terms_accepted': termsAccepted,
-      'privacy_accepted': privacyAccepted,
-    }),
+  final response = await _withConnectionHandling(
+    http.post(
+      Uri.parse('${ApiConfig.apiBase}/api/v1/auth/signup'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'name': name,
+        'email': email,
+        'password': derived,
+        'terms_accepted': termsAccepted,
+        'privacy_accepted': privacyAccepted,
+      }),
+    ),
   );
 
   Map<String, dynamic>? body;
@@ -738,10 +891,12 @@ Future<String> signup({
 
 /// Mirrors `requestPasswordReset()` in finora-web/src/api/auth.ts.
 Future<void> requestPasswordReset(String email) async {
-  final response = await http.post(
-    Uri.parse('${ApiConfig.apiBase}/api/v1/auth/password/forgot'),
-    headers: {'Content-Type': 'application/json'},
-    body: jsonEncode({'email': email}),
+  final response = await _withConnectionHandling(
+    http.post(
+      Uri.parse('${ApiConfig.apiBase}/api/v1/auth/password/forgot'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'email': email}),
+    ),
   );
 
   Map<String, dynamic>? body;
@@ -793,7 +948,7 @@ Future<void> verifyEmailToken(String token) async {
   final url = Uri.parse(
     '${ApiConfig.apiBase}/api/v1/auth/email/verify?token=$token',
   );
-  final response = await http.get(url);
+  final response = await _withConnectionHandling(http.get(url));
 
   Map<String, dynamic>? body;
   try {
@@ -819,10 +974,12 @@ Future<void> verifyEmailToken(String token) async {
 
 /// Mirrors `resendVerificationEmail()` in finora-web/src/api/auth.ts.
 Future<void> resendVerificationEmail(String email) async {
-  final response = await http.post(
-    Uri.parse('${ApiConfig.apiBase}/api/v1/auth/email/resend'),
-    headers: {'Content-Type': 'application/json'},
-    body: jsonEncode({'email': email}),
+  final response = await _withConnectionHandling(
+    http.post(
+      Uri.parse('${ApiConfig.apiBase}/api/v1/auth/email/resend'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'email': email}),
+    ),
   );
 
   Map<String, dynamic>? body;

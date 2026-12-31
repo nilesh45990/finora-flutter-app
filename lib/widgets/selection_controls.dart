@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import '../theme/app_colors.dart';
 
@@ -115,9 +114,9 @@ class AppSelectionOptionTile extends StatelessWidget {
       leading: AppOptionIcon(glyph: glyph, fallbackIcon: fallbackIcon),
       title: Text(
         title,
-        style: GoogleFonts.dmSans(
-          fontSize: 14,
-          fontWeight: FontWeight.w600,
+        style: textStyle(
+          AppTextSizes.body,
+          weight: FontWeight.w600,
           color: AppColors.ink,
         ),
       ),
@@ -125,10 +124,7 @@ class AppSelectionOptionTile extends StatelessWidget {
           ? null
           : Text(
               subtitle!,
-              style: GoogleFonts.dmSans(
-                fontSize: 12,
-                color: AppColors.bodyText,
-              ),
+              style: textStyle(AppTextSizes.small, color: AppColors.bodyText),
             ),
       trailing: selected
           ? const Icon(Icons.check_circle_rounded, color: AppColors.primary)

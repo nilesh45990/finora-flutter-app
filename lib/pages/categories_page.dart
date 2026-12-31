@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 
 import '../services/categories_api.dart';
@@ -80,13 +79,6 @@ class _CategoriesPageState extends State<CategoriesPage> {
   List<BudgetRow> _budgets = const [];
   int _generation = 0;
 
-  TextStyle _style(double size, {FontWeight? weight, Color? color}) =>
-      GoogleFonts.dmSans(
-        fontSize: size,
-        fontWeight: weight,
-        color: color ?? AppColors.ink,
-      );
-
   @override
   void initState() {
     super.initState();
@@ -112,7 +104,7 @@ class _CategoriesPageState extends State<CategoriesPage> {
         type: 'expense',
       );
       items.addAll(page.items);
-      if (page.items.isEmpty || items.length >= page.total) break;
+      if (!page.hasMore) break;
     }
     return items;
   }
@@ -296,14 +288,17 @@ class _CategoriesPageState extends State<CategoriesPage> {
                     children: [
                       Text(
                         row.category.name,
-                        style: _style(21, weight: FontWeight.w800),
+                        style: ink(
+                          AppTextSizes.titleLarge,
+                          weight: FontWeight.w700,
+                        ),
                       ),
                       const SizedBox(height: 3),
                       Text(
                         row.category.isCustom
                             ? 'Custom category'
                             : 'System category',
-                        style: _style(12, color: AppColors.muted),
+                        style: ink(AppTextSizes.small, color: AppColors.muted),
                       ),
                     ],
                   ),
@@ -339,9 +334,9 @@ class _CategoriesPageState extends State<CategoriesPage> {
             const SizedBox(height: 22),
             Text(
               'TRANSACTIONS · ${periodStore.value.label.toUpperCase()}',
-              style: _style(
-                10,
-                weight: FontWeight.w800,
+              style: ink(
+                AppTextSizes.caption,
+                weight: FontWeight.w700,
                 color: AppColors.muted,
               ).copyWith(letterSpacing: 1.1),
             ),
@@ -360,7 +355,7 @@ class _CategoriesPageState extends State<CategoriesPage> {
                     const SizedBox(height: 10),
                     Text(
                       'No transactions this period',
-                      style: _style(14, weight: FontWeight.w700),
+                      style: ink(AppTextSizes.body, weight: FontWeight.w600),
                     ),
                   ],
                 ),
@@ -459,7 +454,7 @@ class _CategoriesPageState extends State<CategoriesPage> {
         border: Border.all(color: AppColors.cardBorder),
         boxShadow: const [
           BoxShadow(
-            color: Color(0x0D0F172A),
+            color: AppColors.shadowSubtle,
             blurRadius: 18,
             offset: Offset(0, 6),
           ),
@@ -476,16 +471,19 @@ class _CategoriesPageState extends State<CategoriesPage> {
                   children: [
                     Text(
                       'SPENDING BREAKDOWN',
-                      style: _style(
-                        9,
-                        weight: FontWeight.w800,
+                      style: ink(
+                        AppTextSizes.caption,
+                        weight: FontWeight.w700,
                         color: AppColors.primary,
                       ).copyWith(letterSpacing: 1.15),
                     ),
                     const SizedBox(height: 4),
                     Text(
                       'Where your money went',
-                      style: _style(15, weight: FontWeight.w800),
+                      style: ink(
+                        AppTextSizes.bodyLarge,
+                        weight: FontWeight.w700,
+                      ),
                     ),
                   ],
                 ),
@@ -501,9 +499,9 @@ class _CategoriesPageState extends State<CategoriesPage> {
                 ),
                 child: Text(
                   periodStore.value.label,
-                  style: _style(
-                    9,
-                    weight: FontWeight.w700,
+                  style: ink(
+                    AppTextSizes.caption,
+                    weight: FontWeight.w600,
                     color: AppColors.primaryStrong,
                   ),
                 ),
@@ -540,7 +538,11 @@ class _CategoriesPageState extends State<CategoriesPage> {
         child: Text(
           'No category spending in this period',
           textAlign: TextAlign.center,
-          style: _style(12, weight: FontWeight.w600, color: AppColors.muted),
+          style: ink(
+            AppTextSizes.small,
+            weight: FontWeight.w600,
+            color: AppColors.muted,
+          ),
         ),
       );
     }
@@ -605,14 +607,17 @@ class _CategoriesPageState extends State<CategoriesPage> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text('Spent', style: _style(12, color: AppColors.muted)),
+                Text(
+                  'Spent',
+                  style: ink(AppTextSizes.small, color: AppColors.muted),
+                ),
                 const SizedBox(height: 2),
                 FittedBox(
                   fit: BoxFit.scaleDown,
                   child: Text(
                     formatCurrency(spent),
                     maxLines: 1,
-                    style: _style(16, weight: FontWeight.w800),
+                    style: ink(AppTextSizes.bodyLarge, weight: FontWeight.w700),
                   ),
                 ),
               ],
@@ -643,13 +648,13 @@ class _CategoriesPageState extends State<CategoriesPage> {
                 slices[index].label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: _style(12, weight: FontWeight.w600),
+                style: ink(AppTextSizes.small, weight: FontWeight.w600),
               ),
             ),
             const SizedBox(width: 8),
             Text(
               '${(slices[index].amount / spent * 100).toStringAsFixed(1)}%',
-              style: _style(12, weight: FontWeight.w800),
+              style: ink(AppTextSizes.small, weight: FontWeight.w700),
             ),
           ],
         ),
@@ -668,23 +673,27 @@ class _CategoriesPageState extends State<CategoriesPage> {
             children: [
               Text(
                 'ALL CATEGORIES',
-                style: _style(
-                  10,
-                  weight: FontWeight.w800,
+                style: ink(
+                  AppTextSizes.caption,
+                  weight: FontWeight.w700,
                   color: AppColors.muted,
                 ).copyWith(letterSpacing: 1.1),
               ),
               const SizedBox(height: 3),
               Text(
                 'Expense comparison',
-                style: _style(18, weight: FontWeight.w800),
+                style: ink(AppTextSizes.title, weight: FontWeight.w700),
               ),
             ],
           ),
         ),
         Text(
           '$count total',
-          style: _style(12, weight: FontWeight.w600, color: AppColors.muted),
+          style: ink(
+            AppTextSizes.small,
+            weight: FontWeight.w600,
+            color: AppColors.muted,
+          ),
         ),
       ],
     ),
@@ -726,7 +735,10 @@ class _CategoriesPageState extends State<CategoriesPage> {
                             row.category.name,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: _style(14, weight: FontWeight.w700),
+                            style: ink(
+                              AppTextSizes.body,
+                              weight: FontWeight.w600,
+                            ),
                           ),
                         ),
                         if (row.category.isCustom) ...[
@@ -742,9 +754,9 @@ class _CategoriesPageState extends State<CategoriesPage> {
                             ),
                             child: Text(
                               'CUSTOM',
-                              style: _style(
-                                8,
-                                weight: FontWeight.w800,
+                              style: ink(
+                                AppTextSizes.caption,
+                                weight: FontWeight.w700,
                                 color: AppColors.primaryStrong,
                               ),
                             ),
@@ -759,7 +771,7 @@ class _CategoriesPageState extends State<CategoriesPage> {
                       '${row.budgets.isEmpty ? '' : ' · ${formatCurrency(row.budgetTotal)} budget'}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: _style(12, color: AppColors.muted),
+                      style: ink(AppTextSizes.small, color: AppColors.muted),
                     ),
                   ],
                 ),
@@ -770,7 +782,7 @@ class _CategoriesPageState extends State<CategoriesPage> {
                 children: [
                   Text(
                     formatCurrency(row.current),
-                    style: _style(13, weight: FontWeight.w800),
+                    style: ink(AppTextSizes.label, weight: FontWeight.w700),
                   ),
                   const SizedBox(height: 4),
                   Row(
@@ -790,9 +802,9 @@ class _CategoriesPageState extends State<CategoriesPage> {
                         change == null
                             ? 'New'
                             : '${change.abs().toStringAsFixed(1)}%',
-                        style: _style(
-                          10,
-                          weight: FontWeight.w700,
+                        style: ink(
+                          AppTextSizes.caption,
+                          weight: FontWeight.w600,
                           color: changeColor,
                         ),
                       ),
@@ -854,9 +866,12 @@ class _CategoriesPageState extends State<CategoriesPage> {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: _style(12, color: AppColors.muted)),
+        Text(label, style: ink(AppTextSizes.small, color: AppColors.muted)),
         const SizedBox(height: 5),
-        Text(value, style: _style(15, weight: FontWeight.w800)),
+        Text(
+          value,
+          style: ink(AppTextSizes.bodyLarge, weight: FontWeight.w700),
+        ),
       ],
     ),
   );
@@ -878,7 +893,7 @@ class _CategoriesPageState extends State<CategoriesPage> {
                   transaction.title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: _style(13, weight: FontWeight.w600),
+                  style: ink(AppTextSizes.label, weight: FontWeight.w600),
                 ),
                 const SizedBox(height: 3),
                 Text(
@@ -887,14 +902,14 @@ class _CategoriesPageState extends State<CategoriesPage> {
                     if (transaction.sourceAccountName.isNotEmpty)
                       transaction.sourceAccountName,
                   ].join(' · '),
-                  style: _style(12, color: AppColors.muted),
+                  style: ink(AppTextSizes.small, color: AppColors.muted),
                 ),
               ],
             ),
           ),
           Text(
             '-${formatCurrency(transaction.amount)}',
-            style: _style(12, weight: FontWeight.w700),
+            style: ink(AppTextSizes.small, weight: FontWeight.w600),
           ),
         ],
       ),
@@ -915,13 +930,13 @@ class _CategoriesPageState extends State<CategoriesPage> {
           const SizedBox(height: 12),
           Text(
             'Could not load categories',
-            style: _style(16, weight: FontWeight.w700),
+            style: ink(AppTextSizes.bodyLarge, weight: FontWeight.w600),
           ),
           const SizedBox(height: 6),
           Text(
             _error ?? '',
             textAlign: TextAlign.center,
-            style: _style(12, color: AppColors.muted),
+            style: ink(AppTextSizes.small, color: AppColors.muted),
           ),
           const SizedBox(height: 14),
           OutlinedButton.icon(
@@ -946,12 +961,12 @@ class _CategoriesPageState extends State<CategoriesPage> {
         const SizedBox(height: 12),
         Text(
           'No expense categories found',
-          style: _style(16, weight: FontWeight.w700),
+          style: ink(AppTextSizes.bodyLarge, weight: FontWeight.w600),
         ),
         const SizedBox(height: 6),
         Text(
           'Create a category to organize your spending.',
-          style: _style(12, color: AppColors.muted),
+          style: ink(AppTextSizes.small, color: AppColors.muted),
         ),
       ],
     ),
@@ -975,7 +990,7 @@ class _DonutChartPainter extends CustomPainter {
       center,
       radius,
       Paint()
-        ..color = const Color(0xFFEDE9FE)
+        ..color = AppColors.primarySoft
         ..style = PaintingStyle.stroke
         ..strokeWidth = strokeWidth,
     );

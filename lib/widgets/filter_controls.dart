@@ -46,9 +46,9 @@ class AppFilterSheet extends StatelessWidget {
                   child: Text(
                     title,
                     textAlign: TextAlign.center,
-                    style: GoogleFonts.dmSans(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w700,
+                    style: textStyle(
+                      AppTextSizes.title,
+                      weight: FontWeight.w600,
                       color: AppColors.ink,
                     ),
                   ),
@@ -104,9 +104,9 @@ class AppFilterSectionLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Text(
     label,
-    style: GoogleFonts.dmSans(
-      fontSize: 12,
-      fontWeight: FontWeight.w700,
+    style: textStyle(
+      AppTextSizes.small,
+      weight: FontWeight.w600,
       color: AppColors.fieldLabel,
     ),
   );
@@ -133,9 +133,9 @@ class AppFilterChoice extends StatelessWidget {
     side: BorderSide(
       color: selected ? AppColors.primary : AppColors.fieldBorder,
     ),
-    labelStyle: GoogleFonts.dmSans(
-      fontSize: 12,
-      fontWeight: FontWeight.w600,
+    labelStyle: textStyle(
+      AppTextSizes.small,
+      weight: FontWeight.w600,
       color: selected ? AppColors.primaryStrong : AppColors.fieldLabel,
     ),
     showCheckmark: false,

@@ -1,21 +1,16 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- Required for all API calls (auth, dashboard, notifications). -->
     <uses-permission android:name="android.permission.INTERNET"/>
-    <!-- Used only for the one-time foreground location saved to the user's profile. -->
-    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
-    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
-    <!-- Restricted permissions: used only after an explicit user opt-in to import
-         bank and payment SMS messages. Require Google Play declaration approval. -->
-    <uses-permission android:name="android.permission.READ_SMS"/>
-    <uses-permission android:name="android.permission.RECEIVE_SMS"/>
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- Used only when the user enables biometric app locking. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
     <!-- Dev API runs over plain http (see API_BASE). Production builds
          should switch API_BASE to https and remove this flag. -->
     <application
-        android:label="finora_app"
+        android:label="Hisabniti"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
-        android:usesCleartextTraffic="true">
+        android:allowBackup="false"
+        android:usesCleartextTraffic="${usesCleartextTraffic}">
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -43,15 +38,6 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
-        <receiver
-            android:name=".FinancialSmsReceiver"
-            android:enabled="true"
-            android:exported="true"
-            android:permission="android.permission.BROADCAST_SMS">
-            <intent-filter>
-                <action android:name="android.provider.Telephony.SMS_RECEIVED" />
-            </intent-filter>
-        </receiver>
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and

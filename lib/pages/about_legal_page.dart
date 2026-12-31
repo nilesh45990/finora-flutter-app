@@ -3,6 +3,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../constants/branding.dart';
 import '../theme/app_colors.dart';
+import '../widgets/app_logo.dart';
 import '../widgets/app_shell.dart';
 import '../widgets/dashboard_widgets.dart';
 
@@ -22,40 +23,19 @@ class AboutLegalPage extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  width: 52,
-                  height: 52,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    borderRadius: AppRadii.card,
-                    gradient: const LinearGradient(
-                      colors: [AppColors.primary, AppColors.logoGradientEnd],
-                    ),
-                  ),
-                  child: Text(
-                    'F',
-                    style: GoogleFonts.dmSans(
-                      color: Colors.white,
-                      fontSize: 22,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                ),
+                const AppLogoMark(size: 56),
                 const SizedBox(height: 18),
-                Text(
-                  Branding.productName,
-                  style: ink(22, weight: FontWeight.w800),
-                ),
+                const AppWordmark(fontSize: AppTextSizes.headline),
                 const SizedBox(height: 8),
                 Text(
                   'Feel at home with your money.',
-                  style: ink(16, weight: FontWeight.w700),
+                  style: ink(AppTextSizes.bodyLarge, weight: FontWeight.w600),
                 ),
                 const SizedBox(height: 10),
                 Text(
                   '${Branding.productName} brings your spending, budgets, bills, debts, and goals into one calm place. It helps you understand what changed and decide what to do next without wrestling with a spreadsheet.',
                   style: GoogleFonts.dmSans(
-                    fontSize: 13,
+                    fontSize: AppTextSizes.label,
                     height: 1.6,
                     color: AppColors.bodyText,
                   ),
@@ -91,8 +71,8 @@ class AboutLegalPage extends StatelessWidget {
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
-                    'Your financial information powers your experience—not advertising. AI and imported transaction results stay as drafts until you review and confirm them.',
-                    style: muted(12),
+                    'Your financial information powers your experience—not advertising. AI transaction results stay as drafts until you review and confirm them.',
+                    style: muted(AppTextSizes.small),
                   ),
                 ),
               ],
@@ -147,9 +127,12 @@ class _LinkCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(title, style: ink(14, weight: FontWeight.w700)),
+                    Text(
+                      title,
+                      style: ink(AppTextSizes.body, weight: FontWeight.w600),
+                    ),
                     const SizedBox(height: 3),
-                    Text(description, style: muted(12)),
+                    Text(description, style: muted(AppTextSizes.small)),
                   ],
                 ),
               ),

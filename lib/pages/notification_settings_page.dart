@@ -31,6 +31,10 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
     'spending_spike': 'A heads-up when spending is unusually high.',
     'cash_flow_warning': 'Warnings when your projected balance looks low.',
     'review_available': 'Updates when a new financial review is ready.',
+    'transaction_auto_created':
+        'Confirm when recurring or imported activity creates a transaction.',
+    'data_quality_warning':
+        'Know when missing categories make financial totals incomplete.',
   };
 
   static const _icons = <String, IconData>{
@@ -42,6 +46,8 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
     'spending_spike': Icons.trending_up_rounded,
     'cash_flow_warning': Icons.waterfall_chart_outlined,
     'review_available': Icons.insights_outlined,
+    'transaction_auto_created': Icons.autorenew_rounded,
+    'data_quality_warning': Icons.rule_folder_outlined,
   };
 
   @override
@@ -120,9 +126,9 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
         ),
         title: Text(
           'Notification Settings',
-          style: GoogleFonts.dmSans(
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
+          style: textStyle(
+            AppTextSizes.title,
+            weight: FontWeight.w600,
             color: AppColors.ink,
           ),
         ),
@@ -150,8 +156,8 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
                       Text(
                         'NOTIFY ME ABOUT',
                         style: GoogleFonts.dmSans(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
+                          fontSize: AppTextSizes.caption,
+                          fontWeight: FontWeight.w600,
                           letterSpacing: 1.1,
                           color: AppColors.muted,
                         ),
@@ -183,7 +189,7 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
         borderRadius: AppRadii.card,
         boxShadow: const [
           BoxShadow(
-            color: Color(0x260868B2),
+            color: AppColors.primaryShadow,
             blurRadius: 20,
             offset: Offset(0, 8),
           ),
@@ -211,9 +217,9 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
               children: [
                 Text(
                   'Stay informed, not overwhelmed',
-                  style: GoogleFonts.dmSans(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
+                  style: textStyle(
+                    AppTextSizes.bodyLarge,
+                    weight: FontWeight.w600,
                     color: Colors.white,
                   ),
                 ),
@@ -223,7 +229,7 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
                       ? 'Loading your preferences…'
                       : '$enabledCount of ${notificationTypes.length} alerts enabled',
                   style: GoogleFonts.dmSans(
-                    fontSize: 12,
+                    fontSize: AppTextSizes.small,
                     height: 1.4,
                     color: Colors.white.withValues(alpha: .78),
                   ),
@@ -294,13 +300,13 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
       ),
       title: Text(
         notificationLabels[type] ?? type,
-        style: ink(13, weight: FontWeight.w700),
+        style: ink(AppTextSizes.label, weight: FontWeight.w600),
       ),
       subtitle: Padding(
         padding: const EdgeInsets.only(top: 3),
         child: Text(
           saving ? 'Saving…' : _descriptions[type] ?? '',
-          style: muted(11),
+          style: muted(AppTextSizes.caption),
         ),
       ),
       value: enabled,
@@ -329,7 +335,7 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
           Expanded(
             child: Text(
               message,
-              style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.danger),
+              style: textStyle(AppTextSizes.small, color: AppColors.dangerInk),
             ),
           ),
         ],

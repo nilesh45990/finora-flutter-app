@@ -8,6 +8,9 @@ import '../widgets/dashboard_widgets.dart';
 
 enum TxnSheetAction { none, edited, deleted }
 
+const kDeleteTransactionMessage =
+    'This removes the transaction from your balances and reports. You can undo right after deleting.';
+
 Future<TxnSheetAction> showTransactionSheet(
   BuildContext context, {
   required TxnItem txn,
@@ -85,11 +88,11 @@ class _TransactionSheetState extends State<_TransactionSheet> {
         shape: RoundedRectangleBorder(borderRadius: AppRadii.card),
         title: Text(
           'Delete transaction?',
-          style: GoogleFonts.dmSans(fontWeight: FontWeight.w700),
+          style: GoogleFonts.dmSans(fontWeight: FontWeight.w600),
         ),
         content: Text(
-          'This will permanently remove this transaction. This action cannot be undone.',
-          style: GoogleFonts.dmSans(fontSize: 13, color: AppColors.muted),
+          kDeleteTransactionMessage,
+          style: textStyle(AppTextSizes.label, color: AppColors.muted),
         ),
         actions: [
           TextButton(
@@ -111,9 +114,8 @@ class _TransactionSheetState extends State<_TransactionSheet> {
     try {
       await deleteTransaction(d.id);
       if (!mounted) return;
+      // The caller shows the Undo snackbar so it can refresh after a restore.
       Navigator.of(context).pop(TxnSheetAction.deleted);
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('Transaction deleted')));
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context)
@@ -133,12 +135,21 @@ class _TransactionSheetState extends State<_TransactionSheet> {
         : widget.txn.type == 'expense'
         ? '-'
         : '';
-    final typeLabel = widget.txn.type == 'income'
+    final destinationType = _resolvedDestinationType(
+      detail: _detail,
+      fallback: widget.txn.destinationType,
+    );
+    final isGoalProgress = destinationType == 'GOAL';
+    final typeLabel = isGoalProgress
+        ? 'Goal progress'
+        : widget.txn.type == 'income'
         ? 'Income'
         : widget.txn.type == 'expense'
         ? 'Expense'
         : 'Transfer';
-    final icon = widget.txn.type == 'transfer'
+    final icon = isGoalProgress
+        ? Icons.flag_outlined
+        : widget.txn.type == 'transfer'
         ? Icons.swap_horiz
         : widget.txn.type == 'income'
         ? Icons.south_west
@@ -146,10 +157,6 @@ class _TransactionSheetState extends State<_TransactionSheet> {
 
     final detailCategory = _detail?.category.trim() ?? '';
     final listCategory = widget.txn.categoryName.trim();
-    final destinationType = _resolvedDestinationType(
-      detail: _detail,
-      fallback: widget.txn.destinationType,
-    );
     final transferSubject = switch (destinationType) {
       'GOAL' => 'Goal',
       'LIABILITY' => 'Loan or debt',
@@ -198,9 +205,9 @@ class _TransactionSheetState extends State<_TransactionSheet> {
                               widget.txn.title,
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
-                              style: GoogleFonts.dmSans(
-                                fontSize: 18,
-                                fontWeight: FontWeight.w800,
+                              style: textStyle(
+                                AppTextSizes.title,
+                                weight: FontWeight.w700,
                                 color: AppColors.ink,
                               ),
                             ),
@@ -227,11 +234,32 @@ class _TransactionSheetState extends State<_TransactionSheet> {
                         '$categoryLabel · $typeLabel',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: GoogleFonts.dmSans(
-                          fontSize: 12,
+                        style: textStyle(
+                          AppTextSizes.small,
                           color: AppColors.muted,
                         ),
                       ),
+                      if (_detail?.excludeFromBudget == true) ...[
+                        const SizedBox(height: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.primarySoft,
+                            borderRadius: AppRadii.pill,
+                          ),
+                          child: Text(
+                            'Excluded from budget',
+                            style: textStyle(
+                              AppTextSizes.small,
+                              weight: FontWeight.w600,
+                              color: AppColors.primary,
+                            ),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -244,8 +272,8 @@ class _TransactionSheetState extends State<_TransactionSheet> {
                       '$prefix${formatCurrency(widget.txn.amount)}',
                       maxLines: 1,
                       style: GoogleFonts.dmSans(
-                        fontSize: 19,
-                        fontWeight: FontWeight.w900,
+                        fontSize: AppTextSizes.titleLarge,
+                        fontWeight: FontWeight.w700,
                         letterSpacing: -.3,
                         color: toneColor(tone),
                       ),
@@ -335,10 +363,10 @@ class _TransactionMoreButton extends StatelessWidget {
               const SizedBox(width: 10),
               Text(
                 'Delete transaction',
-                style: GoogleFonts.dmSans(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.danger,
+                style: textStyle(
+                  AppTextSizes.label,
+                  weight: FontWeight.w600,
+                  color: AppColors.dangerInk,
                 ),
               ),
             ],
@@ -445,14 +473,14 @@ class _TransactionMetaRow extends StatelessWidget {
             children: [
               Text(
                 label,
-                style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.muted),
+                style: textStyle(AppTextSizes.small, color: AppColors.muted),
               ),
               const SizedBox(height: 2),
               Text(
                 value,
-                style: GoogleFonts.dmSans(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
+                style: textStyle(
+                  AppTextSizes.small,
+                  weight: FontWeight.w600,
                   color: AppColors.ink,
                 ),
               ),
@@ -500,9 +528,9 @@ class _TransactionDescriptionCard extends StatelessWidget {
             children: [
               Text(
                 'Description',
-                style: GoogleFonts.dmSans(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
+                style: textStyle(
+                  AppTextSizes.small,
+                  weight: FontWeight.w700,
                   color: AppColors.ink,
                 ),
               ),
@@ -510,7 +538,7 @@ class _TransactionDescriptionCard extends StatelessWidget {
               Text(
                 description,
                 style: GoogleFonts.dmSans(
-                  fontSize: 12,
+                  fontSize: AppTextSizes.small,
                   height: 1.45,
                   color: AppColors.bodyText,
                 ),
@@ -559,9 +587,9 @@ class _TransactionErrorCard extends StatelessWidget {
         const SizedBox(height: 8),
         Text(
           'Could not load transaction details',
-          style: GoogleFonts.dmSans(
-            fontSize: 13,
-            fontWeight: FontWeight.w700,
+          style: textStyle(
+            AppTextSizes.label,
+            weight: FontWeight.w600,
             color: AppColors.ink,
           ),
         ),
@@ -571,7 +599,7 @@ class _TransactionErrorCard extends StatelessWidget {
           textAlign: TextAlign.center,
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
-          style: muted(12),
+          style: muted(AppTextSizes.small),
         ),
         const SizedBox(height: 10),
         TextButton(onPressed: onRetry, child: const Text('Retry')),

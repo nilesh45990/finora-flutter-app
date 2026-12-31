@@ -14,11 +14,9 @@ class UserProfileDetail {
   final String? profileImage;
   final String currencyCode;
   final String timezone;
+  final int? salaryCycleDay;
   final String? dateOfBirth;
-  final double? latitude;
-  final double? longitude;
-  final int? locationUpdatedAt;
-  final int? locationConsentAt;
+  final bool aiConsentGranted;
   final String? createdAt;
   final String? updatedAt;
 
@@ -31,11 +29,9 @@ class UserProfileDetail {
     this.profileImage,
     this.currencyCode = 'INR',
     this.timezone = 'Asia/Kolkata',
+    this.salaryCycleDay,
     this.dateOfBirth,
-    this.latitude,
-    this.longitude,
-    this.locationUpdatedAt,
-    this.locationConsentAt,
+    this.aiConsentGranted = false,
     this.createdAt,
     this.updatedAt,
   });
@@ -50,11 +46,9 @@ class UserProfileDetail {
       profileImage: json['profile_image']?.toString(),
       currencyCode: json['currency_code']?.toString() ?? 'INR',
       timezone: json['timezone']?.toString() ?? 'Asia/Kolkata',
+      salaryCycleDay: (json['salary_cycle_day'] as num?)?.toInt(),
       dateOfBirth: json['date_of_birth']?.toString(),
-      latitude: (json['latitude'] as num?)?.toDouble(),
-      longitude: (json['longitude'] as num?)?.toDouble(),
-      locationUpdatedAt: (json['location_updated_at'] as num?)?.toInt(),
-      locationConsentAt: (json['location_consent_at'] as num?)?.toInt(),
+      aiConsentGranted: json['ai_consent_granted'] == true,
       createdAt: json['created_at']?.toString(),
       updatedAt: json['updated_at']?.toString(),
     );
@@ -79,6 +73,7 @@ class UpdateUserProfileData {
   final String? profileImage;
   final String currencyCode;
   final String timezone;
+  final int? salaryCycleDay;
   final String? dateOfBirth;
 
   const UpdateUserProfileData({
@@ -87,6 +82,7 @@ class UpdateUserProfileData {
     this.profileImage,
     this.currencyCode = 'INR',
     this.timezone = 'Asia/Kolkata',
+    this.salaryCycleDay,
     this.dateOfBirth,
   });
 
@@ -96,6 +92,7 @@ class UpdateUserProfileData {
     'profile_image': profileImage,
     'currency_code': currencyCode,
     'timezone': timezone,
+    'salary_cycle_day': salaryCycleDay,
     'date_of_birth': dateOfBirth,
   };
 }
@@ -122,6 +119,7 @@ Future<UserProfileDetail> updateUserProfile(UpdateUserProfileData data) async {
     'profile_image': updated.profileImage,
     'currency_code': updated.currencyCode,
     'timezone': updated.timezone,
+    'salary_cycle_day': updated.salaryCycleDay,
     'date_of_birth': updated.dateOfBirth,
   });
   return updated;

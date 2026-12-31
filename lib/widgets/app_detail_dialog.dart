@@ -82,8 +82,8 @@ class AppDetailDialog extends StatelessWidget {
                               Text(
                                 eyebrow.toUpperCase(),
                                 style: GoogleFonts.dmSans(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w800,
+                                  fontSize: AppTextSizes.small,
+                                  fontWeight: FontWeight.w700,
                                   letterSpacing: 1.25,
                                   color: AppColors.primary,
                                 ),
@@ -91,9 +91,9 @@ class AppDetailDialog extends StatelessWidget {
                               const SizedBox(height: 6),
                               Text(
                                 title,
-                                style: GoogleFonts.dmSans(
-                                  fontSize: 21,
-                                  fontWeight: FontWeight.w700,
+                                style: textStyle(
+                                  AppTextSizes.titleLarge,
+                                  weight: FontWeight.w600,
                                   color: AppColors.ink,
                                 ),
                               ),

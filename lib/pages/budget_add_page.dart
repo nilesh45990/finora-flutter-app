@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 
+import '../utils/haptics.dart';
 import '../constants/budgets.dart';
 import '../services/dashboard_api.dart';
 import '../theme/app_colors.dart';
 import '../utils/navigation.dart';
+import '../widgets/category_picker.dart';
 import '../widgets/dashboard_widgets.dart';
 import '../widgets/selection_controls.dart';
 
@@ -155,38 +156,30 @@ class _BudgetEditorPageState extends State<BudgetEditorPage> {
 
   Future<void> _pickCategory() async {
     FocusScope.of(context).unfocus();
-    final selected = await showModalBottomSheet<int>(
+    final selected = await showAppCategoryPicker(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: AppColors.card,
-      showDragHandle: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: AppRadii.sheetRadius),
-      ),
-      builder: (context) => _ChoiceSheet<int>(
-        title: _type == 'income'
-            ? 'Choose income category'
-            : 'Choose spending category',
-        choices: [
-          for (final category in _availableCategories)
-            _Choice(
-              value: category.id,
-              label: _isParentCategory(category)
-                  ? '${category.name} (all subcategories)'
-                  : category.name,
-              group: _isParentCategory(category)
-                  ? 'Category groups'
-                  : category.parentName ?? 'Custom categories',
-              icon: categoryIcon(category.icon),
-            ),
-        ],
-        selected: _categoryId,
-        emptyMessage: 'No $_type categories are available yet.',
-      ),
+      title: _type == 'income'
+          ? 'Choose income category'
+          : 'Choose spending category',
+      selected: _categoryId?.toString(),
+      categories: [
+        for (final category in _availableCategories)
+          AppCategoryOption(
+            id: '${category.id}',
+            name: category.name,
+            type: category.type,
+            group: _isParentCategory(category)
+                ? 'Category groups'
+                : category.parentName,
+            subtitle: _isParentCategory(category)
+                ? 'Includes all subcategories'
+                : null,
+            icon: categoryIcon(category.icon),
+          ),
+      ],
     );
     if (selected != null && mounted) {
-      setState(() => _categoryId = selected);
+      setState(() => _categoryId = int.tryParse(selected));
     }
   }
 
@@ -327,6 +320,7 @@ class _BudgetEditorPageState extends State<BudgetEditorPage> {
       if (!mounted) return;
       setState(() => _saving = false);
       await WidgetsBinding.instance.endOfFrame;
+      AppHaptics.success();
       if (mounted) Navigator.of(context).pop(true);
     } catch (error) {
       if (!mounted) return;
@@ -369,7 +363,7 @@ class _BudgetEditorPageState extends State<BudgetEditorPage> {
           ),
           title: Text(
             _editing ? 'Edit budget' : 'New budget',
-            style: _style(18, weight: FontWeight.w700),
+            style: ink(AppTextSizes.title, weight: FontWeight.w600),
           ),
         ),
         body: SafeArea(
@@ -490,8 +484,8 @@ class _BudgetEditorPageState extends State<BudgetEditorPage> {
                   Text(
                     label,
                     textAlign: TextAlign.center,
-                    style: _style(
-                      12,
+                    style: ink(
+                      AppTextSizes.small,
                       weight: FontWeight.w600,
                       color: selected ? Colors.white : AppColors.bodyText,
                     ),
@@ -517,7 +511,11 @@ class _BudgetEditorPageState extends State<BudgetEditorPage> {
       children: [
         Text(
           _type == 'income' ? 'How much do you expect?' : 'Set your limit',
-          style: _style(13, weight: FontWeight.w500, color: AppColors.bodyText),
+          style: ink(
+            AppTextSizes.label,
+            weight: FontWeight.w500,
+            color: AppColors.bodyText,
+          ),
         ),
         const SizedBox(height: 8),
         TextFormField(
@@ -525,9 +523,9 @@ class _BudgetEditorPageState extends State<BudgetEditorPage> {
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           textInputAction: TextInputAction.next,
           textAlign: TextAlign.center,
-          style: _style(
-            40,
-            weight: FontWeight.w700,
+          style: ink(
+            AppTextSizes.hero,
+            weight: FontWeight.w600,
             color: _accent,
           ).copyWith(letterSpacing: -1),
           cursorColor: _accent,
@@ -542,13 +540,17 @@ class _BudgetEditorPageState extends State<BudgetEditorPage> {
               padding: const EdgeInsets.only(right: 8),
               child: Text(
                 '₹',
-                style: _style(32, weight: FontWeight.w500, color: _accent),
+                style: ink(
+                  AppTextSizes.displayLarge,
+                  weight: FontWeight.w500,
+                  color: _accent,
+                ),
               ),
             ),
             prefixIconConstraints: const BoxConstraints(minWidth: 32),
             hintText: '0.00',
-            hintStyle: _style(
-              40,
+            hintStyle: ink(
+              AppTextSizes.hero,
               weight: FontWeight.w600,
               color: _accent.withValues(alpha: .35),
             ),
@@ -565,7 +567,7 @@ class _BudgetEditorPageState extends State<BudgetEditorPage> {
         const SizedBox(height: 2),
         Text(
           'INR · Indian rupee',
-          style: _style(12, color: AppColors.bodyText),
+          style: ink(AppTextSizes.small, color: AppColors.bodyText),
         ),
       ],
     ),
@@ -600,7 +602,10 @@ class _BudgetEditorPageState extends State<BudgetEditorPage> {
                     padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
                     child: Text(
                       field.errorText!,
-                      style: _style(12, color: AppColors.dangerInk),
+                      style: ink(
+                        AppTextSizes.small,
+                        color: AppColors.dangerInk,
+                      ),
                     ),
                   ),
               ],
@@ -649,7 +654,7 @@ class _BudgetEditorPageState extends State<BudgetEditorPage> {
             maxLength: 100,
             textCapitalization: TextCapitalization.sentences,
             textInputAction: TextInputAction.next,
-            style: _style(14),
+            style: ink(AppTextSizes.body),
             validator: (value) => value == null || value.trim().isEmpty
                 ? 'Give this budget a memorable name.'
                 : null,
@@ -665,7 +670,7 @@ class _BudgetEditorPageState extends State<BudgetEditorPage> {
             minLines: 2,
             maxLines: 4,
             textCapitalization: TextCapitalization.sentences,
-            style: _style(14),
+            style: ink(AppTextSizes.body),
             decoration: _decoration(
               'Notes (optional)',
               'What is this budget helping you achieve?',
@@ -684,12 +689,12 @@ class _BudgetEditorPageState extends State<BudgetEditorPage> {
         children: [
           Text(
             'Alert me when I reach',
-            style: _style(14, weight: FontWeight.w600),
+            style: ink(AppTextSizes.body, weight: FontWeight.w600),
           ),
           const SizedBox(height: 5),
           Text(
             'Pick the milestones where you want a gentle heads-up.',
-            style: _style(12, color: AppColors.bodyText),
+            style: ink(AppTextSizes.small, color: AppColors.bodyText),
           ),
           const SizedBox(height: 14),
           Wrap(
@@ -702,6 +707,13 @@ class _BudgetEditorPageState extends State<BudgetEditorPage> {
                   selected: _thresholds.contains(threshold),
                   selectedColor: AppColors.primarySoft,
                   checkmarkColor: AppColors.primary,
+                  labelStyle: textStyle(
+                    AppTextSizes.small,
+                    weight: FontWeight.w600,
+                    color: _thresholds.contains(threshold)
+                        ? AppColors.primaryStrong
+                        : AppColors.ink,
+                  ),
                   side: BorderSide(
                     color: _thresholds.contains(threshold)
                         ? AppColors.primary.withValues(alpha: .25)
@@ -723,13 +735,13 @@ class _BudgetEditorPageState extends State<BudgetEditorPage> {
             activeTrackColor: AppColors.primary,
             title: Text(
               'Start tracking now',
-              style: _style(14, weight: FontWeight.w600),
+              style: ink(AppTextSizes.body, weight: FontWeight.w600),
             ),
             subtitle: Text(
               _active
                   ? 'This budget will be active as soon as it is created.'
                   : 'Save it as inactive and turn it on later.',
-              style: _style(12, color: AppColors.bodyText),
+              style: ink(AppTextSizes.small, color: AppColors.bodyText),
             ),
             onChanged: (value) => setState(() => _active = value),
           ),
@@ -757,7 +769,10 @@ class _BudgetEditorPageState extends State<BudgetEditorPage> {
                     padding: const EdgeInsets.only(bottom: 10),
                     child: Text(
                       _saveError!,
-                      style: _style(12, color: AppColors.dangerInk),
+                      style: ink(
+                        AppTextSizes.small,
+                        color: AppColors.dangerInk,
+                      ),
                       maxLines: 3,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -791,9 +806,9 @@ class _BudgetEditorPageState extends State<BudgetEditorPage> {
                         : _editing
                         ? 'Save changes'
                         : 'Create budget',
-                    style: GoogleFonts.dmSans(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
+                    style: textStyle(
+                      AppTextSizes.bodyLarge,
+                      weight: FontWeight.w600,
                     ),
                   ),
                 ),
@@ -822,13 +837,13 @@ class _BudgetEditorPageState extends State<BudgetEditorPage> {
                 ? 'Couldn’t load this budget'
                 : 'Couldn’t load budget details',
             textAlign: TextAlign.center,
-            style: _style(18, weight: FontWeight.w700),
+            style: ink(AppTextSizes.title, weight: FontWeight.w600),
           ),
           const SizedBox(height: 8),
           Text(
             _loadError!,
             textAlign: TextAlign.center,
-            style: _style(13, color: AppColors.bodyText),
+            style: ink(AppTextSizes.label, color: AppColors.bodyText),
           ),
           const SizedBox(height: 18),
           FilledButton.tonalIcon(
@@ -886,7 +901,7 @@ class _ChoiceSheet<T> extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(title, style: _style(18, weight: FontWeight.w700)),
+          Text(title, style: ink(AppTextSizes.title, weight: FontWeight.w600)),
           const SizedBox(height: 14),
           if (choices.isEmpty)
             Padding(
@@ -894,7 +909,7 @@ class _ChoiceSheet<T> extends StatelessWidget {
               child: Text(
                 emptyMessage,
                 textAlign: TextAlign.center,
-                style: _style(13, color: AppColors.bodyText),
+                style: ink(AppTextSizes.label, color: AppColors.bodyText),
               ),
             )
           else
@@ -909,9 +924,9 @@ class _ChoiceSheet<T> extends StatelessWidget {
                       padding: const EdgeInsets.fromLTRB(4, 14, 4, 7),
                       child: Text(
                         row.name.toUpperCase(),
-                        style: _style(
-                          10,
-                          weight: FontWeight.w800,
+                        style: ink(
+                          AppTextSizes.caption,
+                          weight: FontWeight.w700,
                           color: AppColors.muted,
                         ).copyWith(letterSpacing: 1.1),
                       ),
@@ -973,12 +988,15 @@ class _SelectionRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: _style(12, color: AppColors.bodyText)),
+                Text(
+                  title,
+                  style: ink(AppTextSizes.small, color: AppColors.bodyText),
+                ),
                 const SizedBox(height: 4),
                 Text(
                   value,
-                  style: _style(
-                    14,
+                  style: ink(
+                    AppTextSizes.body,
                     weight: selected ? FontWeight.w600 : FontWeight.w400,
                     color: selected ? AppColors.ink : AppColors.bodyText,
                   ),
@@ -993,12 +1011,6 @@ class _SelectionRow extends StatelessWidget {
   );
 }
 
-TextStyle _style(
-  double size, {
-  FontWeight weight = FontWeight.w400,
-  Color color = AppColors.ink,
-}) => GoogleFonts.dmSans(fontSize: size, fontWeight: weight, color: color);
-
 Widget _whiteCard(Widget child) => Material(
   color: AppColors.card,
   borderRadius: AppRadii.card,
@@ -1010,9 +1022,9 @@ Widget _sectionLabel(String label) => Padding(
   padding: const EdgeInsets.symmetric(horizontal: 4),
   child: Text(
     label,
-    style: _style(
-      10,
-      weight: FontWeight.w700,
+    style: ink(
+      AppTextSizes.caption,
+      weight: FontWeight.w600,
       color: AppColors.bodyText,
     ).copyWith(letterSpacing: 1.2),
   ),
@@ -1022,8 +1034,12 @@ InputDecoration _decoration(String label, String hint) => InputDecoration(
   labelText: label,
   hintText: hint,
   floatingLabelBehavior: FloatingLabelBehavior.always,
-  labelStyle: _style(14, weight: FontWeight.w600, color: AppColors.bodyText),
-  hintStyle: _style(13, color: AppColors.muted),
+  labelStyle: ink(
+    AppTextSizes.body,
+    weight: FontWeight.w600,
+    color: AppColors.bodyText,
+  ),
+  hintStyle: ink(AppTextSizes.label, color: AppColors.muted),
   fillColor: AppColors.fieldBackground,
   contentPadding: const EdgeInsets.all(16),
   errorMaxLines: 2,

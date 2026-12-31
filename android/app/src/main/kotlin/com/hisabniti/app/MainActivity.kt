@@ -1,4 +1,4 @@
-package com.finora.finora_app
+package com.hisabniti.app
 
 import android.Manifest
 import android.content.Intent
@@ -6,14 +6,14 @@ import android.content.pm.PackageManager
 import android.database.Cursor
 import android.os.Build
 import android.provider.Telephony
-import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.util.concurrent.TimeUnit
 
-class MainActivity : FlutterActivity() {
-    private val channelName = "com.finora.finora_app/message_sync"
+class MainActivity : FlutterFragmentActivity() {
+    private val channelName = "com.hisabniti.app/message_sync"
     private val permissionRequestCode = 7301
     private val messageSyncWindowMillis = TimeUnit.DAYS.toMillis(7)
     private var pendingResult: MethodChannel.Result? = null

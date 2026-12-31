@@ -2,22 +2,22 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../utils/haptics.dart';
 import '../services/auth_api.dart';
 import '../services/profile_api.dart';
 import '../theme/app_colors.dart';
 import '../utils/navigation.dart';
+import '../constants/branding.dart';
 
 /// Port of finora-web/src/pages/EditProfile.tsx (+ EditProfile.css).
 ///
 /// Same fields and behavior as the web form: Full Name, Email (read-only),
-/// Mobile Number, Date of Birth, Currency, Timezone, and Profile Image URL,
-/// with a live avatar preview. On success it pops back to Settings.
+/// Mobile Number, Date of Birth, Currency, Timezone, Salary Day, and Profile
+/// Image URL, with a live preview. On success it pops back to Settings.
 
 const List<({String value, String label})> _currencyOptions = [
+  // Finora records every amount in INR until multi-currency support exists.
   (value: 'INR', label: 'INR — Indian Rupee'),
-  (value: 'USD', label: 'USD — US Dollar'),
-  (value: 'EUR', label: 'EUR — Euro'),
-  (value: 'GBP', label: 'GBP — British Pound'),
 ];
 
 const List<({String value, String label})> _timezoneOptions = [
@@ -27,6 +27,9 @@ const List<({String value, String label})> _timezoneOptions = [
   (value: 'America/New_York', label: 'America/New_York'),
   (value: 'America/Los_Angeles', label: 'America/Los_Angeles'),
 ];
+
+const int _minimumSalaryCycleDay = 1;
+const int _maximumSalaryCycleDay = 31;
 
 class EditProfilePage extends StatefulWidget {
   const EditProfilePage({super.key});
@@ -47,6 +50,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
   String _email = '';
   final _mobileCtrl = TextEditingController();
   final _profileImageCtrl = TextEditingController();
+  final _salaryCycleDayCtrl = TextEditingController();
   String _currency = 'INR';
   String _timezone = 'Asia/Kolkata';
   DateTime? _dateOfBirth;
@@ -63,6 +67,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
     _fullNameCtrl.dispose();
     _mobileCtrl.dispose();
     _profileImageCtrl.dispose();
+    _salaryCycleDayCtrl.dispose();
     super.dispose();
   }
 
@@ -79,9 +84,9 @@ class _EditProfilePageState extends State<EditProfilePage> {
         _email = profile.email;
         _mobileCtrl.text = profile.mobileNumber ?? '';
         _profileImageCtrl.text = profile.profileImage ?? '';
-        final currency = profile.currencyCode.trim().toUpperCase();
+        _salaryCycleDayCtrl.text = profile.salaryCycleDay?.toString() ?? '';
         final timezone = profile.timezone.trim();
-        _currency = currency.isEmpty ? 'INR' : currency;
+        _currency = _currencyOptions.first.value;
         _timezone = timezone.isEmpty ? 'Asia/Kolkata' : timezone;
         final dob = profile.dateOfBirth;
         if (dob != null && dob.isNotEmpty) {
@@ -141,10 +146,12 @@ class _EditProfilePageState extends State<EditProfilePage> {
               : _profileImageCtrl.text.trim(),
           currencyCode: _currency.trim().toUpperCase(),
           timezone: _timezone.trim(),
+          salaryCycleDay: int.tryParse(_salaryCycleDayCtrl.text.trim()),
           dateOfBirth: _dateOfBirth == null ? null : _formatDate(_dateOfBirth!),
         ),
       );
       if (!mounted) return;
+      AppHaptics.success();
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('Profile updated')));
       Navigator.of(context).pop(true);
@@ -200,9 +207,9 @@ class _EditProfilePageState extends State<EditProfilePage> {
           ),
           title: Text(
             'Edit Profile',
-            style: GoogleFonts.dmSans(
-              fontSize: 18,
-              fontWeight: FontWeight.w700,
+            style: textStyle(
+              AppTextSizes.title,
+              weight: FontWeight.w600,
               color: AppColors.ink,
             ),
           ),
@@ -253,9 +260,9 @@ class _EditProfilePageState extends State<EditProfilePage> {
                       children: [
                         Text(
                           'Personal details',
-                          style: GoogleFonts.dmSans(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
+                          style: textStyle(
+                            AppTextSizes.bodyLarge,
+                            weight: FontWeight.w600,
                             color: AppColors.ink,
                           ),
                         ),
@@ -263,7 +270,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
                         Text(
                           'Keep your profile and regional preferences up to date.',
                           style: GoogleFonts.dmSans(
-                            fontSize: 12,
+                            fontSize: AppTextSizes.small,
                             height: 1.4,
                             color: AppColors.muted,
                           ),
@@ -324,6 +331,29 @@ class _EditProfilePageState extends State<EditProfilePage> {
                         ),
                         const SizedBox(height: 14),
                         _textField(
+                          controller: _salaryCycleDayCtrl,
+                          label: 'Salary Day',
+                          hint: 'For example, 25',
+                          help:
+                              'Sets the start of your monthly money cycle. For shorter months, ${Branding.productName} uses the last day.',
+                          keyboardType: TextInputType.number,
+                          maxLength: 2,
+                          textInputAction: TextInputAction.next,
+                          onChanged: (_) => setState(() {}),
+                          validator: (value) {
+                            final raw = value?.trim() ?? '';
+                            if (raw.isEmpty) return null;
+                            final day = int.tryParse(raw);
+                            if (day == null ||
+                                day < _minimumSalaryCycleDay ||
+                                day > _maximumSalaryCycleDay) {
+                              return 'Enter a whole number from 1 to 31';
+                            }
+                            return null;
+                          },
+                        ),
+                        const SizedBox(height: 14),
+                        _textField(
                           controller: _profileImageCtrl,
                           label: 'Profile Image URL',
                           hint: 'https://example.com/photo.jpg',
@@ -364,7 +394,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
               decoration: BoxDecoration(
                 borderRadius: AppRadii.pagePanel,
                 gradient: const LinearGradient(
-                  colors: [AppColors.primary, Color(0xFF8B7CF6)],
+                  colors: [AppColors.primary, AppColors.logoGradientEnd],
                 ),
               ),
               child: showImage
@@ -390,9 +420,9 @@ class _EditProfilePageState extends State<EditProfilePage> {
                   ? 'Your Name'
                   : _fullNameCtrl.text.trim(),
               textAlign: TextAlign.center,
-              style: GoogleFonts.dmSans(
-                fontSize: 17,
-                fontWeight: FontWeight.w700,
+              style: textStyle(
+                AppTextSizes.title,
+                weight: FontWeight.w600,
                 color: AppColors.ink,
               ),
             ),
@@ -400,12 +430,19 @@ class _EditProfilePageState extends State<EditProfilePage> {
             Text(
               _email.isEmpty ? 'Your email' : _email,
               textAlign: TextAlign.center,
-              style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.muted),
+              style: textStyle(AppTextSizes.small, color: AppColors.muted),
             ),
             const SizedBox(height: 16),
             _previewMeta('Currency', _currency),
             const SizedBox(height: 10),
             _previewMeta('Timezone', _timezone.replaceAll('_', ' ')),
+            const SizedBox(height: 10),
+            _previewMeta(
+              'Salary cycle',
+              _salaryCycleDayCtrl.text.trim().isEmpty
+                  ? 'Not set'
+                  : 'Day ${_salaryCycleDayCtrl.text.trim()}',
+            ),
           ],
         ),
       ),
@@ -415,9 +452,9 @@ class _EditProfilePageState extends State<EditProfilePage> {
   Widget _initialsText() => Center(
     child: Text(
       _initials,
-      style: GoogleFonts.dmSans(
-        fontSize: 28,
-        fontWeight: FontWeight.w800,
+      style: textStyle(
+        AppTextSizes.display,
+        weight: FontWeight.w700,
         color: Colors.white,
       ),
     ),
@@ -435,14 +472,14 @@ class _EditProfilePageState extends State<EditProfilePage> {
       children: [
         Text(
           label,
-          style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.muted),
+          style: textStyle(AppTextSizes.small, color: AppColors.muted),
         ),
         Text(
           value,
           textAlign: TextAlign.right,
-          style: GoogleFonts.dmSans(
-            fontSize: 12,
-            fontWeight: FontWeight.w700,
+          style: textStyle(
+            AppTextSizes.small,
+            weight: FontWeight.w600,
             color: AppColors.ink,
           ),
         ),
@@ -473,7 +510,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
           textInputAction: textInputAction,
           onChanged: onChanged,
           validator: validator,
-          style: GoogleFonts.dmSans(fontSize: 14, color: AppColors.ink),
+          style: textStyle(AppTextSizes.body, color: AppColors.ink),
           decoration: _decoration(
             label,
             hint,
@@ -483,7 +520,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
           const SizedBox(height: 6),
           Text(
             help,
-            style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.muted),
+            style: textStyle(AppTextSizes.small, color: AppColors.muted),
           ),
         ],
       ],
@@ -503,8 +540,8 @@ class _EditProfilePageState extends State<EditProfilePage> {
             Expanded(
               child: Text(
                 label,
-                style: GoogleFonts.dmSans(
-                  fontSize: 14,
+                style: textStyle(
+                  AppTextSizes.body,
                   color: dob == null ? AppColors.muted : AppColors.ink,
                 ),
               ),
@@ -541,7 +578,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
       initialValue: value,
       isExpanded: true,
       decoration: _decoration(label, ''),
-      style: GoogleFonts.dmSans(fontSize: 14, color: AppColors.ink),
+      style: textStyle(AppTextSizes.body, color: AppColors.ink),
       items: [
         for (final option in effectiveItems)
           DropdownMenuItem(
@@ -549,7 +586,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
             child: Text(
               option.label,
               overflow: TextOverflow.ellipsis,
-              style: GoogleFonts.dmSans(fontSize: 14, color: AppColors.ink),
+              style: textStyle(AppTextSizes.body, color: AppColors.ink),
             ),
           ),
       ],
@@ -590,9 +627,9 @@ class _EditProfilePageState extends State<EditProfilePage> {
             ),
             child: Text(
               'Cancel',
-              style: GoogleFonts.dmSans(
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
+              style: textStyle(
+                AppTextSizes.bodyLarge,
+                weight: FontWeight.w600,
                 color: AppColors.bodyText,
               ),
             ),
@@ -620,9 +657,9 @@ class _EditProfilePageState extends State<EditProfilePage> {
                   )
                 : Text(
                     'Save Profile',
-                    style: GoogleFonts.dmSans(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
+                    style: textStyle(
+                      AppTextSizes.bodyLarge,
+                      weight: FontWeight.w600,
                     ),
                   ),
           ),
@@ -641,7 +678,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
     ),
     child: Text(
       message,
-      style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.danger),
+      style: textStyle(AppTextSizes.small, color: AppColors.dangerInk),
     ),
   );
 
@@ -656,12 +693,12 @@ class _EditProfilePageState extends State<EditProfilePage> {
     labelText: label,
     hintText: hint.isEmpty ? null : hint,
     floatingLabelBehavior: FloatingLabelBehavior.always,
-    labelStyle: GoogleFonts.dmSans(
-      fontSize: 14,
-      fontWeight: FontWeight.w600,
+    labelStyle: textStyle(
+      AppTextSizes.body,
+      weight: FontWeight.w600,
       color: AppColors.bodyText,
     ),
-    hintStyle: GoogleFonts.dmSans(fontSize: 13, color: AppColors.muted),
+    hintStyle: textStyle(AppTextSizes.label, color: AppColors.muted),
     filled: true,
     fillColor: AppColors.fieldBackground,
     contentPadding: const EdgeInsets.all(16),

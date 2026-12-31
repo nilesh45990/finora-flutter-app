@@ -136,9 +136,9 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
           ),
           title: Text(
             'Change Password',
-            style: GoogleFonts.dmSans(
-              fontSize: 18,
-              fontWeight: FontWeight.w700,
+            style: textStyle(
+              AppTextSizes.title,
+              weight: FontWeight.w600,
               color: AppColors.ink,
             ),
           ),
@@ -165,9 +165,9 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
                           children: [
                             Text(
                               'Change Password',
-                              style: GoogleFonts.dmSans(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w700,
+                              style: textStyle(
+                                AppTextSizes.bodyLarge,
+                                weight: FontWeight.w600,
                                 color: AppColors.ink,
                               ),
                             ),
@@ -175,7 +175,7 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
                             Text(
                               'Enter your current password, then choose a strong new password.',
                               style: GoogleFonts.dmSans(
-                                fontSize: 12,
+                                fontSize: AppTextSizes.small,
                                 height: 1.5,
                                 color: AppColors.muted,
                               ),
@@ -194,6 +194,7 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
                             ],
                             _passwordField(
                               controller: _currentCtrl,
+                              autofillHints: const [AutofillHints.password],
                               label: 'Current Password',
                               hint: 'Enter current password',
                               textInputAction: TextInputAction.next,
@@ -201,6 +202,7 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
                             const SizedBox(height: 14),
                             _passwordField(
                               controller: _newCtrl,
+                              autofillHints: const [AutofillHints.newPassword],
                               label: 'New Password',
                               hint: 'Create a strong password',
                               textInputAction: TextInputAction.next,
@@ -208,6 +210,7 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
                             const SizedBox(height: 14),
                             _passwordField(
                               controller: _confirmCtrl,
+                              autofillHints: const [AutofillHints.newPassword],
                               label: 'Confirm New Password',
                               hint: 'Repeat new password',
                               textInputAction: TextInputAction.done,
@@ -220,9 +223,9 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
                               const SizedBox(height: 6),
                               Text(
                                 'Passwords do not match.',
-                                style: GoogleFonts.dmSans(
-                                  fontSize: 12,
-                                  color: AppColors.danger,
+                                style: textStyle(
+                                  AppTextSizes.small,
+                                  color: AppColors.dangerInk,
                                 ),
                               ),
                             ],
@@ -254,17 +257,19 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
     required String label,
     required String hint,
     required TextInputAction textInputAction,
+    required List<String> autofillHints,
     ValueChanged<String>? onSubmitted,
   }) {
     return TextField(
       controller: controller,
+      autofillHints: autofillHints,
       obscureText: !_showPasswords,
       autocorrect: false,
       enableSuggestions: false,
       textInputAction: textInputAction,
       onChanged: (_) => _onFieldChanged(),
       onSubmitted: onSubmitted,
-      style: GoogleFonts.dmSans(fontSize: 14, color: AppColors.ink),
+      style: textStyle(AppTextSizes.body, color: AppColors.ink),
       decoration: _decoration(label, hint).copyWith(
         suffixIcon: IconButton(
           tooltip: _showPasswords ? 'Hide password' : 'Show password',
@@ -298,7 +303,7 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
               visualDensity: VisualDensity.compact,
             ),
             const SizedBox(width: 4),
-            Text('Show passwords', style: muted(12)),
+            Text('Show passwords', style: muted(AppTextSizes.small)),
           ],
         ),
       ),
@@ -324,7 +329,7 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
                       bottom: AppRadii.sheetRadius,
                     ),
                     gradient: const LinearGradient(
-                      colors: [AppColors.primary, Color(0xFF8B7CF6)],
+                      colors: [AppColors.primary, AppColors.logoGradientEnd],
                     ),
                   ),
                   child: const Icon(
@@ -340,13 +345,16 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
                     children: [
                       Text(
                         'Password requirements',
-                        style: ink(15, weight: FontWeight.w700),
+                        style: ink(
+                          AppTextSizes.bodyLarge,
+                          weight: FontWeight.w600,
+                        ),
                       ),
                       const SizedBox(height: 4),
                       Text(
                         'Use a password that is difficult to guess and unique to ${Branding.productName}.',
                         style: GoogleFonts.dmSans(
-                          fontSize: 12,
+                          fontSize: AppTextSizes.small,
                           height: 1.5,
                           color: AppColors.muted,
                         ),
@@ -367,7 +375,7 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
   }
 
   Widget _ruleRow(String label, bool passed) {
-    final color = passed ? AppColors.success : AppColors.muted;
+    final color = passed ? AppColors.successInk : AppColors.muted;
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Row(
@@ -382,10 +390,10 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
             ),
             child: Text(
               passed ? '✓' : '○',
-              style: GoogleFonts.dmSans(
-                fontSize: 12,
-                fontWeight: FontWeight.w800,
-                color: passed ? AppColors.success : AppColors.muted,
+              style: textStyle(
+                AppTextSizes.small,
+                weight: FontWeight.w700,
+                color: passed ? AppColors.successInk : AppColors.muted,
               ),
             ),
           ),
@@ -393,10 +401,10 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
           Expanded(
             child: Text(
               label,
-              style: GoogleFonts.dmSans(
-                fontSize: 12,
+              style: textStyle(
+                AppTextSizes.small,
+                weight: passed ? FontWeight.w600 : FontWeight.w400,
                 color: color,
-                fontWeight: passed ? FontWeight.w600 : FontWeight.w400,
               ),
             ),
           ),
@@ -437,9 +445,9 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
             ),
             child: Text(
               'Cancel',
-              style: GoogleFonts.dmSans(
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
+              style: textStyle(
+                AppTextSizes.bodyLarge,
+                weight: FontWeight.w600,
                 color: AppColors.bodyText,
               ),
             ),
@@ -467,9 +475,9 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
                   )
                 : Text(
                     'Change Password',
-                    style: GoogleFonts.dmSans(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
+                    style: textStyle(
+                      AppTextSizes.bodyLarge,
+                      weight: FontWeight.w600,
                     ),
                   ),
           ),
@@ -492,10 +500,10 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
     ),
     child: Text(
       message,
-      style: GoogleFonts.dmSans(
-        fontSize: 12,
-        fontWeight: FontWeight.w600,
-        color: error ? AppColors.danger : AppColors.success,
+      style: textStyle(
+        AppTextSizes.small,
+        weight: FontWeight.w600,
+        color: error ? AppColors.dangerInk : AppColors.successInk,
       ),
     ),
   );
@@ -511,12 +519,12 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
     labelText: label,
     hintText: hint,
     floatingLabelBehavior: FloatingLabelBehavior.always,
-    labelStyle: GoogleFonts.dmSans(
-      fontSize: 14,
-      fontWeight: FontWeight.w600,
+    labelStyle: textStyle(
+      AppTextSizes.body,
+      weight: FontWeight.w600,
       color: AppColors.bodyText,
     ),
-    hintStyle: GoogleFonts.dmSans(fontSize: 13, color: AppColors.muted),
+    hintStyle: textStyle(AppTextSizes.label, color: AppColors.muted),
     filled: true,
     fillColor: AppColors.fieldBackground,
     contentPadding: const EdgeInsets.all(16),
@@ -530,17 +538,3 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
     ),
   );
 }
-
-TextStyle ink(double size, {FontWeight weight = FontWeight.w400}) =>
-    GoogleFonts.dmSans(
-      fontSize: size,
-      fontWeight: weight,
-      color: AppColors.ink,
-    );
-
-TextStyle muted(double size, {FontWeight weight = FontWeight.w400}) =>
-    GoogleFonts.dmSans(
-      fontSize: size,
-      fontWeight: weight,
-      color: AppColors.muted,
-    );

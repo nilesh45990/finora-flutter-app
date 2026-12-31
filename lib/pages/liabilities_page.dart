@@ -27,6 +27,8 @@ const _orderedGroups = [
   'Closed',
 ];
 const _dueSoonDays = 7;
+const _presetCardHeight = 66.0;
+const _flexiblePaymentFrequency = 'FLEXIBLE';
 
 final _shortDate = DateFormat('d MMM');
 final _longDate = DateFormat('d MMM yyyy');
@@ -45,7 +47,8 @@ DateTime? _effectiveDueDate(Liability item) {
   if (explicit != null) {
     var due = DateTime(explicit.year, explicit.month, explicit.day, 23, 59, 59);
     final now = DateTime.now();
-    while (due.isBefore(now) && item.paymentFrequency != 'FLEXIBLE') {
+    while (due.isBefore(now) &&
+        item.paymentFrequency != _flexiblePaymentFrequency) {
       final year = due.year + (item.paymentFrequency == 'YEARLY' ? 1 : 0);
       final month = due.month + (item.paymentFrequency == 'MONTHLY' ? 1 : 0);
       final lastDay = DateTime(year, month + 1, 0).day;
@@ -137,6 +140,8 @@ class LiabilitiesPage extends StatefulWidget {
 
 class _LiabilitiesPageState extends State<LiabilitiesPage> {
   final _searchController = TextEditingController();
+  final _presetController = PageController();
+  int _presetIndex = 0;
   Timer? _searchDebounce;
   _LiabilityStatus _status = _LiabilityStatus.loading;
   List<Liability> _liabilities = const [];
@@ -161,6 +166,7 @@ class _LiabilitiesPageState extends State<LiabilitiesPage> {
   void dispose() {
     _searchDebounce?.cancel();
     _searchController.dispose();
+    _presetController.dispose();
     super.dispose();
   }
 
@@ -446,17 +452,12 @@ class _LiabilitiesPageState extends State<LiabilitiesPage> {
   }
 
   Future<void> _finishLiability(Liability item, _DetailAction action) async {
-    final paidOff = action == _DetailAction.paidOff;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(
-          paidOff ? 'Mark as fully paid?' : 'Stop tracking this debt?',
-        ),
+        title: Text('Mark this commitment complete?'),
         content: Text(
-          paidOff
-              ? 'This records a balance adjustment of ${formatCurrency(-item.currentBalance)}.'
-              : 'This stops tracking the debt without changing the amount still owed.',
+          'This stops future reminders. Existing payment history is preserved.',
         ),
         actions: [
           TextButton(
@@ -465,22 +466,14 @@ class _LiabilitiesPageState extends State<LiabilitiesPage> {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: Text(paidOff ? 'Mark fully paid' : 'Stop tracking'),
+            child: const Text('Mark complete'),
           ),
         ],
       ),
     );
     if (confirmed != true) return;
     try {
-      if (paidOff && item.currentBalance > 0) {
-        await adjustLiability(
-          item.id,
-          -item.currentBalance,
-          'Marked as paid off',
-        );
-      } else if (!paidOff) {
-        await closeLiability(item.id);
-      }
+      await closeLiability(item.id);
       if (mounted) await _load();
     } catch (error) {
       if (mounted) {
@@ -493,8 +486,8 @@ class _LiabilitiesPageState extends State<LiabilitiesPage> {
 
   @override
   Widget build(BuildContext context) => AppShell(
-    title: 'Loans & Debt',
-    sub: 'Everything you owe, in one place',
+    title: 'Payment Commitments',
+    sub: 'Know what needs to be paid',
     selectedId: 'liabilities',
     body: Stack(
       children: [
@@ -537,7 +530,7 @@ class _LiabilitiesPageState extends State<LiabilitiesPage> {
           bottom: 20,
           child: FloatingActionButton(
             onPressed: _openEditor,
-            tooltip: 'Add loan or debt',
+            tooltip: 'Add payment commitment',
             child: const Icon(Icons.add_rounded),
           ),
         ),
@@ -558,36 +551,36 @@ class _LiabilitiesPageState extends State<LiabilitiesPage> {
           children: [
             _SummaryCard(
               width: width,
-              label: 'Total outstanding',
+              label: 'Card outstanding',
               value: formatCurrency(stats?.totalOutstanding),
               note: stats == null
-                  ? 'Loading debt summary…'
-                  : '${stats.activeCount} active loans or debts',
+                  ? 'Loading summary…'
+                  : 'From credit-card accounts',
               icon: Icons.account_balance_wallet_outlined,
               tone: AppColors.primary,
             ),
             _SummaryCard(
               width: width,
-              label: 'Monthly EMI obligation',
+              label: 'Due this month',
               value: formatCurrency(stats?.dueThisMonth),
-              note: 'Active EMIs due this month',
+              note: 'Expected commitment payments',
               icon: Icons.event_outlined,
               tone: AppColors.warning,
             ),
             _SummaryCard(
               width: width,
-              label: 'Expected monthly payments',
+              label: 'Monthly commitments',
               value: formatCurrency(stats?.monthlyCommitted),
-              note: 'Regular and minimum payments',
+              note: 'Your regular monthly amount',
               icon: Icons.payments_outlined,
               tone: AppColors.info,
             ),
             _SummaryCard(
               width: width,
-              label: 'Interest this month',
-              value: formatCurrency(stats?.interestPaidThisMonth),
-              note: 'From recorded payments',
-              icon: Icons.percent_rounded,
+              label: 'Active commitments',
+              value: stats?.activeCount.toString() ?? '—',
+              note: 'Payments you are tracking',
+              icon: Icons.checklist_rounded,
               tone: AppColors.success,
             ),
           ],
@@ -596,10 +589,12 @@ class _LiabilitiesPageState extends State<LiabilitiesPage> {
     );
   }
 
-  Widget _presets() => Padding(
-    padding: const EdgeInsets.only(bottom: 12),
-    child: Container(
-      padding: const EdgeInsets.fromLTRB(15, 15, 15, 16),
+  Widget _presets() {
+    final presets = _availablePresets;
+    final index = _presetIndex.clamp(0, presets.length - 1);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.fromLTRB(14, 13, 14, 14),
       decoration: BoxDecoration(
         color: AppColors.upgradeCardBackground,
         borderRadius: AppRadii.card,
@@ -609,6 +604,7 @@ class _LiabilitiesPageState extends State<LiabilitiesPage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               Expanded(
                 child: Column(
@@ -617,63 +613,73 @@ class _LiabilitiesPageState extends State<LiabilitiesPage> {
                     Text(
                       'QUICK START',
                       style: GoogleFonts.dmSans(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 1,
+                        fontSize: AppTextSizes.caption,
+                        letterSpacing: 1.15,
+                        fontWeight: FontWeight.w700,
                         color: AppColors.primary,
                       ),
                     ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 3),
                     Text(
                       'Start with a preset',
-                      style: GoogleFonts.dmSans(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
+                      style: textStyle(
+                        AppTextSizes.bodyLarge,
+                        weight: FontWeight.w700,
                         color: AppColors.ink,
                       ),
                     ),
                   ],
                 ),
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-                decoration: BoxDecoration(
-                  color: AppColors.card,
-                  borderRadius: AppRadii.pill,
-                  border: Border.all(color: AppColors.cardBorder),
-                ),
-                child: Text(
-                  '${_availablePresets.length} available',
-                  style: GoogleFonts.dmSans(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.muted,
-                  ),
-                ),
-              ),
+              if (presets.length > 1) _presetDots(presets.length, index),
             ],
           ),
-          const SizedBox(height: 5),
-          Text(
-            'Choose the closest match, then tell us how much you owe.',
-            style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.bodyText),
-          ),
-          const SizedBox(height: 13),
+          const SizedBox(height: 10),
           SizedBox(
-            height: 116,
-            child: ListView.separated(
+            height: _presetCardHeight,
+            child: PageView.builder(
+              controller: _presetController,
               clipBehavior: Clip.none,
-              physics: const BouncingScrollPhysics(),
-              scrollDirection: Axis.horizontal,
-              itemCount: _availablePresets.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 10),
-              itemBuilder: (context, index) =>
-                  _presetCard(_availablePresets[index]),
+              itemCount: presets.length,
+              onPageChanged: (page) => setState(() => _presetIndex = page),
+              itemBuilder: (context, i) => Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 2),
+                child: _presetCard(presets[i]),
+              ),
             ),
           ),
         ],
       ),
-    ),
+    );
+  }
+
+  Widget _presetDots(int count, int index) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      for (var i = 0; i < count; i++)
+        GestureDetector(
+          onTap: () => _presetController.animateToPage(
+            i,
+            duration: const Duration(milliseconds: 280),
+            curve: Curves.easeOutCubic,
+          ),
+          behavior: HitTestBehavior.opaque,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2.5, vertical: 6),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 220),
+              width: i == index ? 16 : 6,
+              height: 6,
+              decoration: BoxDecoration(
+                color: i == index
+                    ? AppColors.primary
+                    : AppColors.upgradeCardBorder,
+                borderRadius: AppRadii.pill,
+              ),
+            ),
+          ),
+        ),
+    ],
   );
 
   Widget _presetCard(LiabilityPreset preset) => Semantics(
@@ -685,56 +691,96 @@ class _LiabilitiesPageState extends State<LiabilitiesPage> {
         onTap: () => _openEditor(null, preset.id),
         borderRadius: AppRadii.card,
         child: Ink(
-          width: 166,
-          padding: const EdgeInsets.all(13),
+          padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
-            color: AppColors.card,
+            gradient: LinearGradient(
+              colors: [
+                AppColors.primary.withValues(alpha: .08),
+                AppColors.card,
+              ],
+              stops: const [0, .7],
+            ),
             borderRadius: AppRadii.card,
-            border: Border.all(color: AppColors.loginPurpleBorder),
+            border: Border.all(color: AppColors.primary.withValues(alpha: .16)),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          child: Row(
             children: [
-              Row(
-                children: [
-                  Container(
-                    width: 36,
-                    height: 36,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: AppColors.primarySoft,
-                      borderRadius: AppRadii.card,
-                    ),
-                    child: Text(
-                      preset.icon,
-                      style: const TextStyle(fontSize: 18),
-                    ),
+              Container(
+                width: 40,
+                height: 40,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: AppColors.card,
+                  borderRadius: AppRadii.card,
+                  border: Border.all(
+                    color: AppColors.primary.withValues(alpha: .14),
                   ),
-                  const Spacer(),
-                  const Icon(
-                    Icons.add_circle_rounded,
-                    size: 23,
-                    color: AppColors.primary,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 9),
-              Text(
-                preset.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: GoogleFonts.dmSans(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.ink,
+                ),
+                child: Text(
+                  preset.icon,
+                  style: const TextStyle(fontSize: AppTextSizes.titleLarge),
                 ),
               ),
-              const SizedBox(height: 2),
-              Text(
-                preset.description,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.muted),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      preset.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: textStyle(
+                        AppTextSizes.body,
+                        weight: FontWeight.w700,
+                        color: AppColors.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text.rich(
+                      TextSpan(
+                        children: [
+                          TextSpan(
+                            text:
+                                preset.paymentFrequency ==
+                                    _flexiblePaymentFrequency
+                                ? 'Flexible'
+                                : 'Monthly',
+                            style: textStyle(
+                              AppTextSizes.small,
+                              weight: FontWeight.w700,
+                              color: AppColors.primary,
+                            ),
+                          ),
+                          TextSpan(text: ' · ${preset.description}'),
+                        ],
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: textStyle(
+                        AppTextSizes.caption,
+                        weight: FontWeight.w600,
+                        color: AppColors.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              Container(
+                width: 32,
+                height: 32,
+                alignment: Alignment.center,
+                decoration: const BoxDecoration(
+                  color: AppColors.primary,
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.add_rounded,
+                  size: 18,
+                  color: Colors.white,
+                ),
               ),
             ],
           ),
@@ -919,9 +965,9 @@ class _GroupHeading extends StatelessWidget {
     children: [
       Text(
         title,
-        style: GoogleFonts.dmSans(
-          fontSize: 17,
-          fontWeight: FontWeight.w800,
+        style: textStyle(
+          AppTextSizes.title,
+          weight: FontWeight.w700,
           color: AppColors.ink,
         ),
       ),
@@ -934,9 +980,9 @@ class _GroupHeading extends StatelessWidget {
         ),
         child: Text(
           '$count',
-          style: GoogleFonts.dmSans(
-            fontSize: 12,
-            fontWeight: FontWeight.w700,
+          style: textStyle(
+            AppTextSizes.small,
+            weight: FontWeight.w600,
             color: AppColors.primaryStrong,
           ),
         ),
@@ -1091,15 +1137,15 @@ class _CreditCardPanel extends StatelessWidget {
                       children: [
                         Text(
                           '${(utilization * 100).round()}% of credit limit used',
-                          style: GoogleFonts.dmSans(
-                            fontSize: 12,
+                          style: textStyle(
+                            AppTextSizes.small,
                             color: AppColors.muted,
                           ),
                         ),
                         Text(
                           'Limit ${formatCurrency(card.creditLimit)}',
-                          style: GoogleFonts.dmSans(
-                            fontSize: 12,
+                          style: textStyle(
+                            AppTextSizes.small,
                             color: AppColors.muted,
                           ),
                         ),
@@ -1197,7 +1243,9 @@ class _CreditCardPanel extends StatelessWidget {
   ) => Container(
     padding: const EdgeInsets.all(18),
     decoration: const BoxDecoration(
-      gradient: LinearGradient(colors: [Color(0xFFF7FBFE), Color(0xFFEAF4FB)]),
+      gradient: LinearGradient(
+        colors: [AppColors.surfaceGradientStart, AppColors.primarySoft],
+      ),
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1211,7 +1259,7 @@ class _CreditCardPanel extends StatelessWidget {
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: AppRadii.card,
-                border: Border.all(color: AppColors.loginPurpleBorder),
+                border: Border.all(color: AppColors.loginPrimaryBorder),
               ),
               child: const Icon(
                 Icons.credit_card_rounded,
@@ -1225,25 +1273,25 @@ class _CreditCardPanel extends StatelessWidget {
                 children: [
                   Text(
                     'CREDIT CARD · ${card.status.replaceAll('_', ' ')}',
-                    style: GoogleFonts.dmSans(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w800,
+                    style: textStyle(
+                      AppTextSizes.small,
+                      weight: FontWeight.w700,
                       color: AppColors.primary,
                     ),
                   ),
                   const SizedBox(height: 3),
                   Text(
                     card.name,
-                    style: GoogleFonts.dmSans(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w800,
+                    style: textStyle(
+                      AppTextSizes.title,
+                      weight: FontWeight.w700,
                       color: AppColors.ink,
                     ),
                   ),
                   Text(
                     '${card.lenderName?.isNotEmpty == true && card.lenderName != card.name ? card.lenderName! : 'Reusable credit account'}${card.accountNumberLastFour?.isNotEmpty == true ? ' · •••• ${card.accountNumberLastFour}' : ''}',
-                    style: GoogleFonts.dmSans(
-                      fontSize: 12,
+                    style: textStyle(
+                      AppTextSizes.small,
                       color: AppColors.muted,
                     ),
                   ),
@@ -1262,7 +1310,11 @@ class _CreditCardPanel extends StatelessWidget {
                 '${formatCurrency(card.currentBalance)} card purchases · ${formatCurrency(emiOutstanding)} EMI amount',
               ),
             ),
-            Container(width: 1, height: 56, color: AppColors.loginPurpleBorder),
+            Container(
+              width: 1,
+              height: 56,
+              color: AppColors.loginPrimaryBorder,
+            ),
             Expanded(
               child: _headerTotal(
                 'DUE NOW',
@@ -1289,9 +1341,9 @@ class _CreditCardPanel extends StatelessWidget {
       children: [
         Text(
           label,
-          style: GoogleFonts.dmSans(
-            fontSize: 12,
-            fontWeight: FontWeight.w800,
+          style: textStyle(
+            AppTextSizes.small,
+            weight: FontWeight.w700,
             color: AppColors.muted,
           ),
         ),
@@ -1299,9 +1351,9 @@ class _CreditCardPanel extends StatelessWidget {
         FittedBox(
           child: Text(
             formatCurrency(value),
-            style: GoogleFonts.dmSans(
-              fontSize: 20,
-              fontWeight: FontWeight.w800,
+            style: textStyle(
+              AppTextSizes.titleLarge,
+              weight: FontWeight.w700,
               color: highlight ? AppColors.primaryStrong : AppColors.ink,
             ),
           ),
@@ -1312,7 +1364,7 @@ class _CreditCardPanel extends StatelessWidget {
           maxLines: 2,
           textAlign: TextAlign.right,
           style: GoogleFonts.dmSans(
-            fontSize: 12,
+            fontSize: AppTextSizes.small,
             height: 1.3,
             color: AppColors.muted,
           ),
@@ -1325,7 +1377,7 @@ class _CreditCardPanel extends StatelessWidget {
     width: width,
     padding: const EdgeInsets.all(11),
     decoration: BoxDecoration(
-      color: const Color(0xFFFAFAFE),
+      color: AppColors.surfaceSubtle,
       borderRadius: AppRadii.card,
       border: Border.all(color: AppColors.line),
     ),
@@ -1334,16 +1386,16 @@ class _CreditCardPanel extends StatelessWidget {
       children: [
         Text(
           label,
-          style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.muted),
+          style: textStyle(AppTextSizes.small, color: AppColors.muted),
         ),
         const SizedBox(height: 4),
         Text(
           value,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: GoogleFonts.dmSans(
-            fontSize: 12,
-            fontWeight: FontWeight.w800,
+          style: textStyle(
+            AppTextSizes.small,
+            weight: FontWeight.w700,
             color: AppColors.ink,
           ),
         ),
@@ -1373,18 +1425,18 @@ class _CreditCardPanel extends StatelessWidget {
                 children: [
                   Text(
                     kicker,
-                    style: GoogleFonts.dmSans(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w800,
+                    style: textStyle(
+                      AppTextSizes.small,
+                      weight: FontWeight.w700,
                       color: AppColors.primary,
                     ),
                   ),
                   const SizedBox(height: 3),
                   Text(
                     title,
-                    style: GoogleFonts.dmSans(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w800,
+                    style: textStyle(
+                      AppTextSizes.label,
+                      weight: FontWeight.w700,
                       color: AppColors.ink,
                     ),
                   ),
@@ -1417,15 +1469,15 @@ class _CreditCardPanel extends StatelessWidget {
                   children: [
                     Text(
                       emi.name,
-                      style: GoogleFonts.dmSans(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
+                      style: textStyle(
+                        AppTextSizes.small,
+                        weight: FontWeight.w600,
                       ),
                     ),
                     Text(
                       '${emi.status.replaceAll('_', ' ')} · Due ${_dueLabel(emi)}',
-                      style: GoogleFonts.dmSans(
-                        fontSize: 12,
+                      style: textStyle(
+                        AppTextSizes.small,
                         color: AppColors.muted,
                       ),
                     ),
@@ -1437,17 +1489,17 @@ class _CreditCardPanel extends StatelessWidget {
                 children: [
                   Text(
                     formatCurrency(emi.currentBalance),
-                    style: GoogleFonts.dmSans(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w800,
+                    style: textStyle(
+                      AppTextSizes.small,
+                      weight: FontWeight.w700,
                     ),
                   ),
                   Text(
                     emi.regularPaymentAmount == null
                         ? 'Flexible'
                         : '${formatCurrency(emi.regularPaymentAmount)}/month',
-                    style: GoogleFonts.dmSans(
-                      fontSize: 12,
+                    style: textStyle(
+                      AppTextSizes.small,
                       color: AppColors.muted,
                     ),
                   ),
@@ -1471,7 +1523,7 @@ class _CreditCardPanel extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             '${emi.installmentsPaid}/${emi.tenureMonths ?? '—'} paid',
-            style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.muted),
+            style: textStyle(AppTextSizes.small, color: AppColors.muted),
           ),
         ],
       ),
@@ -1490,14 +1542,11 @@ class _CreditCardPanel extends StatelessWidget {
             children: [
               Text(
                 due.name,
-                style: GoogleFonts.dmSans(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                ),
+                style: textStyle(AppTextSizes.small, weight: FontWeight.w600),
               ),
               Text(
                 '${_dueLabel(due.item, includeYear: true)} · ${_dueTimingLabel(due.item)}',
-                style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.muted),
+                style: textStyle(AppTextSizes.small, color: AppColors.muted),
               ),
             ],
           ),
@@ -1507,14 +1556,11 @@ class _CreditCardPanel extends StatelessWidget {
           children: [
             Text(
               formatCurrency(due.amount),
-              style: GoogleFonts.dmSans(
-                fontSize: 12,
-                fontWeight: FontWeight.w800,
-              ),
+              style: textStyle(AppTextSizes.small, weight: FontWeight.w700),
             ),
             Text(
               due.kind == 'Minimum' ? 'Payment option' : 'Amount due',
-              style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.muted),
+              style: textStyle(AppTextSizes.small, color: AppColors.muted),
             ),
           ],
         ),
@@ -1564,17 +1610,17 @@ class _CreditCardPanel extends StatelessWidget {
                     transaction.title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.dmSans(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
+                    style: textStyle(
+                      AppTextSizes.small,
+                      weight: FontWeight.w600,
                     ),
                   ),
                   Text(
                     '$label${date == null ? '' : ' · ${_longDate.format(date)}'}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.dmSans(
-                      fontSize: 12,
+                    style: textStyle(
+                      AppTextSizes.small,
                       color: AppColors.muted,
                     ),
                   ),
@@ -1583,9 +1629,9 @@ class _CreditCardPanel extends StatelessWidget {
             ),
             Text(
               '${incoming ? '+' : '−'}${formatCurrency(transaction.amount)}',
-              style: GoogleFonts.dmSans(
-                fontSize: 12,
-                fontWeight: FontWeight.w800,
+              style: textStyle(
+                AppTextSizes.small,
+                weight: FontWeight.w700,
                 color: incoming ? AppColors.successInk : AppColors.dangerInk,
               ),
             ),
@@ -1599,7 +1645,7 @@ class _CreditCardPanel extends StatelessWidget {
     padding: const EdgeInsets.symmetric(vertical: 14),
     child: Text(
       text,
-      style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.muted),
+      style: textStyle(AppTextSizes.small, color: AppColors.muted),
     ),
   );
 }
@@ -1615,7 +1661,7 @@ class _DueBadge extends StatelessWidget {
         ? AppColors.info
         : minimum
         ? AppColors.primary
-        : AppColors.warning;
+        : AppColors.warningInk;
     final soft = emi
         ? AppColors.infoSoft
         : minimum
@@ -1626,9 +1672,9 @@ class _DueBadge extends StatelessWidget {
       decoration: BoxDecoration(color: soft, borderRadius: AppRadii.pill),
       child: Text(
         kind.toUpperCase(),
-        style: GoogleFonts.dmSans(
-          fontSize: 12,
-          fontWeight: FontWeight.w800,
+        style: textStyle(
+          AppTextSizes.small,
+          weight: FontWeight.w700,
           color: color,
         ),
       ),
@@ -1643,14 +1689,14 @@ class _CountBadge extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
     decoration: BoxDecoration(
-      color: const Color(0xFFF0F1F5),
+      color: AppColors.trackBackground,
       borderRadius: AppRadii.pill,
     ),
     child: Text(
       '$count',
-      style: GoogleFonts.dmSans(
-        fontSize: 12,
-        fontWeight: FontWeight.w700,
+      style: textStyle(
+        AppTextSizes.small,
+        weight: FontWeight.w600,
         color: AppColors.muted,
       ),
     ),
@@ -1689,9 +1735,9 @@ class _SummaryCard extends StatelessWidget {
                   label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.dmSans(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
+                  style: textStyle(
+                    AppTextSizes.small,
+                    weight: FontWeight.w600,
                     color: AppColors.muted,
                   ),
                 ),
@@ -1704,9 +1750,9 @@ class _SummaryCard extends StatelessWidget {
             value,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: GoogleFonts.dmSans(
-              fontSize: 18,
-              fontWeight: FontWeight.w800,
+            style: textStyle(
+              AppTextSizes.title,
+              weight: FontWeight.w700,
               color: AppColors.ink,
             ),
           ),
@@ -1715,7 +1761,7 @@ class _SummaryCard extends StatelessWidget {
             note,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.muted),
+            style: textStyle(AppTextSizes.small, color: AppColors.muted),
           ),
         ],
       ),
@@ -1738,15 +1784,10 @@ class _LiabilityCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final type = liabilityTypeFor(item.liabilityType);
-    final progress = item.originalAmount != null && item.originalAmount! > 0
-        ? (1 - item.currentBalance / item.originalAmount!)
-              .clamp(0, 1)
-              .toDouble()
-        : item.creditLimit != null && item.creditLimit! > 0
-        ? (item.currentBalance / item.creditLimit!).clamp(0, 1).toDouble()
-        : null;
-    final utilization = item.originalAmount == null && item.creditLimit != null;
     final due = _effectiveDueDate(item);
+    final startDate = item.startDate == null
+        ? null
+        : DateTime.tryParse(item.startDate!);
     final payment = item.regularPaymentAmount ?? item.minimumPayment;
     return FinCard(
       padding: const EdgeInsets.all(17),
@@ -1764,7 +1805,10 @@ class _LiabilityCard extends StatelessWidget {
                   color: AppColors.primarySoft,
                   borderRadius: AppRadii.card,
                 ),
-                child: Text(type.icon, style: const TextStyle(fontSize: 20)),
+                child: Text(
+                  type.icon,
+                  style: const TextStyle(fontSize: AppTextSizes.titleLarge),
+                ),
               ),
               const SizedBox(width: 11),
               Expanded(
@@ -1775,9 +1819,9 @@ class _LiabilityCard extends StatelessWidget {
                       item.name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.dmSans(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w800,
+                      style: textStyle(
+                        AppTextSizes.body,
+                        weight: FontWeight.w700,
                         color: AppColors.ink,
                       ),
                     ),
@@ -1788,8 +1832,8 @@ class _LiabilityCard extends StatelessWidget {
                           : type.label,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.dmSans(
-                        fontSize: 12,
+                      style: textStyle(
+                        AppTextSizes.small,
                         color: AppColors.muted,
                       ),
                     ),
@@ -1798,48 +1842,37 @@ class _LiabilityCard extends StatelessWidget {
               ),
               const SizedBox(width: 8),
               Text(
-                formatCurrency(item.currentBalance),
-                style: GoogleFonts.dmSans(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w800,
+                formatCurrency(payment),
+                style: textStyle(
+                  AppTextSizes.bodyLarge,
+                  weight: FontWeight.w700,
                   color: AppColors.ink,
                 ),
               ),
             ],
           ),
-          if (progress != null) ...[
-            const SizedBox(height: 14),
-            ClipRRect(
-              borderRadius: AppRadii.pill,
-              child: LinearProgressIndicator(
-                value: progress,
-                minHeight: 7,
-                backgroundColor: AppColors.trackBackground,
-                color: utilization ? AppColors.warning : AppColors.success,
-              ),
-            ),
-            const SizedBox(height: 5),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  '${(progress * 100).round()}% ${utilization ? 'of limit used' : 'repaid'}',
-                  style: GoogleFonts.dmSans(
-                    fontSize: 12,
-                    color: AppColors.muted,
-                  ),
-                ),
-                Text(
-                  'of ${formatCurrency(utilization ? item.creditLimit! : item.originalAmount!)}',
-                  style: GoogleFonts.dmSans(
-                    fontSize: 12,
-                    color: AppColors.muted,
-                  ),
-                ),
-              ],
-            ),
-          ],
           if (fillHeight) const Spacer() else const SizedBox(height: 18),
+          Row(
+            children: [
+              Expanded(
+                child: _CardFact(
+                  label: 'Original amount',
+                  value: item.originalAmount == null
+                      ? 'Not set'
+                      : formatCurrency(item.originalAmount),
+                ),
+              ),
+              Expanded(
+                child: _CardFact(
+                  label: 'Start date',
+                  value: startDate == null
+                      ? 'Not set'
+                      : _longDate.format(startDate),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
           Row(
             children: [
               Expanded(
@@ -1853,12 +1886,6 @@ class _LiabilityCard extends StatelessWidget {
                             ? 'Awaiting statement'
                             : 'Not set'
                       : _shortDate.format(due),
-                ),
-              ),
-              Expanded(
-                child: _CardFact(
-                  label: 'Payment',
-                  value: payment == null ? 'Flexible' : formatCurrency(payment),
                 ),
               ),
               Expanded(
@@ -1915,7 +1942,7 @@ class _LiabilityCard extends StatelessWidget {
                   style: OutlinedButton.styleFrom(
                     minimumSize: const Size.fromHeight(44),
                     foregroundColor: AppColors.primaryStrong,
-                    side: const BorderSide(color: AppColors.loginPurpleBorder),
+                    side: const BorderSide(color: AppColors.loginPrimaryBorder),
                     padding: const EdgeInsets.symmetric(horizontal: 10),
                     shape: RoundedRectangleBorder(borderRadius: AppRadii.card),
                   ),
@@ -1937,18 +1964,15 @@ class _CardFact extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Text(
-        label,
-        style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.muted),
-      ),
+      Text(label, style: textStyle(AppTextSizes.small, color: AppColors.muted)),
       const SizedBox(height: 3),
       Text(
         value,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: GoogleFonts.dmSans(
-          fontSize: 12,
-          fontWeight: FontWeight.w700,
+        style: textStyle(
+          AppTextSizes.small,
+          weight: FontWeight.w600,
           color: AppColors.ink,
         ),
       ),
@@ -2011,45 +2035,6 @@ class _LiabilityDetailsSheet extends StatelessWidget {
               const SizedBox(height: 10),
               _detailGrid(),
               if (details != null) ...[
-                const SizedBox(height: 24),
-                _sectionHeading(
-                  icon: Icons.donut_small_rounded,
-                  title: 'Payment breakdown',
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _AllocationMetric(
-                        label: 'Borrowed amount',
-                        value: details!.principalTotal,
-                        icon: Icons.account_balance_wallet_outlined,
-                        tone: AppColors.primary,
-                        background: AppColors.primarySoft,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _AllocationMetric(
-                        label: 'Interest',
-                        value: details!.interestTotal,
-                        icon: Icons.percent_rounded,
-                        tone: AppColors.warning,
-                        background: AppColors.warningSoft,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _AllocationMetric(
-                        label: 'Fees',
-                        value: details!.feeTotal,
-                        icon: Icons.receipt_long_outlined,
-                        tone: AppColors.info,
-                        background: AppColors.infoSoft,
-                      ),
-                    ),
-                  ],
-                ),
                 if (details!.payments.isNotEmpty) ...[
                   const SizedBox(height: 24),
                   _sectionHeading(
@@ -2116,7 +2101,7 @@ class _LiabilityDetailsSheet extends StatelessWidget {
                   child: Text(
                     item.notes!,
                     style: GoogleFonts.dmSans(
-                      fontSize: 13,
+                      fontSize: AppTextSizes.label,
                       height: 1.5,
                       color: AppColors.bodyText,
                     ),
@@ -2132,15 +2117,6 @@ class _LiabilityDetailsSheet extends StatelessWidget {
   );
   Widget _hero() {
     final type = liabilityTypeFor(item.liabilityType);
-    final repaid = item.originalAmount != null && item.originalAmount! > 0
-        ? (1 - item.currentBalance / item.originalAmount!)
-              .clamp(0, 1)
-              .toDouble()
-        : null;
-    final utilization = item.creditLimit != null && item.creditLimit! > 0
-        ? (item.currentBalance / item.creditLimit!).clamp(0, 1).toDouble()
-        : null;
-    final progress = repaid ?? utilization;
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -2174,7 +2150,10 @@ class _LiabilityDetailsSheet extends StatelessWidget {
                     color: Colors.white.withValues(alpha: .18),
                   ),
                 ),
-                child: Text(type.icon, style: const TextStyle(fontSize: 22)),
+                child: Text(
+                  type.icon,
+                  style: const TextStyle(fontSize: AppTextSizes.headline),
+                ),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -2185,9 +2164,9 @@ class _LiabilityDetailsSheet extends StatelessWidget {
                       type.label,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.dmSans(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
+                      style: textStyle(
+                        AppTextSizes.small,
+                        weight: FontWeight.w600,
                         color: Colors.white.withValues(alpha: .7),
                       ),
                     ),
@@ -2196,9 +2175,9 @@ class _LiabilityDetailsSheet extends StatelessWidget {
                       item.name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.dmSans(
-                        fontSize: 19,
-                        fontWeight: FontWeight.w800,
+                      style: textStyle(
+                        AppTextSizes.titleLarge,
+                        weight: FontWeight.w700,
                         color: Colors.white,
                       ),
                     ),
@@ -2219,8 +2198,8 @@ class _LiabilityDetailsSheet extends StatelessWidget {
                       ? 'LINKED CARD'
                       : item.status.replaceAll('_', ' '),
                   style: GoogleFonts.dmSans(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
+                    fontSize: AppTextSizes.small,
+                    fontWeight: FontWeight.w700,
                     letterSpacing: .45,
                     color: Colors.white,
                   ),
@@ -2230,60 +2209,27 @@ class _LiabilityDetailsSheet extends StatelessWidget {
           ),
           const SizedBox(height: 22),
           Text(
-            'OUTSTANDING BALANCE',
+            'ORIGINAL LIABILITY AMOUNT',
             style: GoogleFonts.dmSans(
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
+              fontSize: AppTextSizes.small,
+              fontWeight: FontWeight.w600,
               letterSpacing: .7,
               color: Colors.white.withValues(alpha: .65),
             ),
           ),
           const SizedBox(height: 5),
           Text(
-            formatCurrency(item.currentBalance),
+            item.originalAmount == null
+                ? 'Not set'
+                : formatCurrency(item.originalAmount),
             style: GoogleFonts.dmSans(
-              fontSize: 30,
+              fontSize: AppTextSizes.displayLarge,
               height: 1.1,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w700,
               letterSpacing: -.8,
               color: Colors.white,
             ),
           ),
-          if (progress != null) ...[
-            const SizedBox(height: 18),
-            ClipRRect(
-              borderRadius: AppRadii.pill,
-              child: LinearProgressIndicator(
-                value: progress,
-                minHeight: 7,
-                backgroundColor: Colors.white.withValues(alpha: .18),
-                color: repaid != null
-                    ? AppColors.balancePositive
-                    : AppColors.warningSoft,
-              ),
-            ),
-            const SizedBox(height: 7),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  '${(progress * 100).round()}% ${repaid != null ? 'repaid' : 'of limit used'}',
-                  style: GoogleFonts.dmSans(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.white.withValues(alpha: .78),
-                  ),
-                ),
-                Text(
-                  'of ${formatCurrency(repaid != null ? item.originalAmount! : item.creditLimit!)}',
-                  style: GoogleFonts.dmSans(
-                    fontSize: 12,
-                    color: Colors.white.withValues(alpha: .68),
-                  ),
-                ),
-              ],
-            ),
-          ],
         ],
       ),
     );
@@ -2300,9 +2246,9 @@ class _LiabilityDetailsSheet extends StatelessWidget {
       Expanded(
         child: Text(
           title,
-          style: GoogleFonts.dmSans(
-            fontSize: 15,
-            fontWeight: FontWeight.w800,
+          style: textStyle(
+            AppTextSizes.bodyLarge,
+            weight: FontWeight.w700,
             color: AppColors.ink,
           ),
         ),
@@ -2310,7 +2256,7 @@ class _LiabilityDetailsSheet extends StatelessWidget {
       if (trailing != null)
         Text(
           trailing,
-          style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.muted),
+          style: textStyle(AppTextSizes.small, color: AppColors.muted),
         ),
     ],
   );
@@ -2321,11 +2267,6 @@ class _LiabilityDetailsSheet extends StatelessWidget {
         icon: Icons.category_outlined,
         label: 'Type',
         value: liabilityTypeFor(item.liabilityType).label,
-      ),
-      (
-        icon: Icons.sync_alt_rounded,
-        label: 'How it is repaid',
-        value: _repaymentLabel(item.repaymentModel),
       ),
       (
         icon: Icons.event_repeat_outlined,
@@ -2340,18 +2281,23 @@ class _LiabilityDetailsSheet extends StatelessWidget {
             : 'Not set',
       ),
       (
-        icon: Icons.percent_rounded,
-        label: 'Yearly interest rate (APR)',
-        value: item.interestRate == null
+        icon: Icons.receipt_long_outlined,
+        label: 'Original liability amount',
+        value: item.originalAmount == null
             ? 'Not set'
-            : '${item.interestRate!.toStringAsFixed(2)}%',
+            : formatCurrency(item.originalAmount),
       ),
       (
         icon: Icons.payments_outlined,
-        label: 'Regular payment',
-        value: item.regularPaymentAmount != null || item.minimumPayment != null
-            ? formatCurrency(item.regularPaymentAmount ?? item.minimumPayment!)
-            : 'Flexible',
+        label: 'Expected payment',
+        value: formatCurrency(item.regularPaymentAmount),
+      ),
+      (
+        icon: Icons.percent_rounded,
+        label: 'Interest rate',
+        value: item.interestRate == null
+            ? 'Not set'
+            : '${item.interestRate!.toStringAsFixed(2)}%',
       ),
       (
         icon: Icons.calendar_view_month_rounded,
@@ -2363,11 +2309,7 @@ class _LiabilityDetailsSheet extends StatelessWidget {
       (
         icon: Icons.event_outlined,
         label: 'Next due',
-        value: due == null
-            ? isLinkedCreditCardEmi(item.liabilityType, item.linkedAccountId)
-                  ? 'Awaiting statement'
-                  : 'Not set'
-            : DateFormat('d MMM y').format(due),
+        value: due == null ? 'Not set' : DateFormat('d MMM y').format(due),
       ),
     ];
     return LayoutBuilder(
@@ -2412,8 +2354,8 @@ class _LiabilityDetailsSheet extends StatelessWidget {
                           children: [
                             Text(
                               row.label,
-                              style: GoogleFonts.dmSans(
-                                fontSize: 12,
+                              style: textStyle(
+                                AppTextSizes.small,
                                 color: AppColors.muted,
                               ),
                             ),
@@ -2423,9 +2365,9 @@ class _LiabilityDetailsSheet extends StatelessWidget {
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: GoogleFonts.dmSans(
-                                fontSize: 12,
+                                fontSize: AppTextSizes.small,
                                 height: 1.25,
-                                fontWeight: FontWeight.w700,
+                                fontWeight: FontWeight.w600,
                                 color: AppColors.ink,
                               ),
                             ),
@@ -2475,9 +2417,9 @@ class _LiabilityDetailsSheet extends StatelessWidget {
             children: [
               Text(
                 formatCurrency(payment.paymentAmount),
-                style: GoogleFonts.dmSans(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w800,
+                style: textStyle(
+                  AppTextSizes.label,
+                  weight: FontWeight.w700,
                   color: AppColors.ink,
                 ),
               ),
@@ -2490,27 +2432,18 @@ class _LiabilityDetailsSheet extends StatelessWidget {
                         ),
                       )
                     : 'Payment',
-                style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.muted),
+                style: textStyle(AppTextSizes.small, color: AppColors.muted),
               ),
             ],
           ),
         ),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Text(
-              formatCurrency(payment.balanceAfter),
-              style: GoogleFonts.dmSans(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                color: AppColors.bodyText,
-              ),
-            ),
-            Text(
-              'remaining',
-              style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.muted),
-            ),
-          ],
+        Text(
+          'Recorded',
+          style: textStyle(
+            AppTextSizes.small,
+            weight: FontWeight.w600,
+            color: AppColors.successInk,
+          ),
         ),
       ],
     ),
@@ -2543,9 +2476,9 @@ class _LiabilityDetailsSheet extends StatelessWidget {
             children: [
               Text(
                 '${adjustment.amountDelta > 0 ? '+' : ''}${formatCurrency(adjustment.amountDelta)}',
-                style: GoogleFonts.dmSans(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w800,
+                style: textStyle(
+                  AppTextSizes.label,
+                  weight: FontWeight.w700,
                   color: AppColors.ink,
                 ),
               ),
@@ -2554,16 +2487,16 @@ class _LiabilityDetailsSheet extends StatelessWidget {
                 adjustment.reason,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.muted),
+                style: textStyle(AppTextSizes.small, color: AppColors.muted),
               ),
             ],
           ),
         ),
         Text(
           formatCurrency(adjustment.balanceAfter),
-          style: GoogleFonts.dmSans(
-            fontSize: 12,
-            fontWeight: FontWeight.w700,
+          style: textStyle(
+            AppTextSizes.small,
+            weight: FontWeight.w600,
             color: AppColors.bodyText,
           ),
         ),
@@ -2573,7 +2506,7 @@ class _LiabilityDetailsSheet extends StatelessWidget {
   Widget _actionBar(BuildContext context) => Material(
     color: AppColors.card,
     elevation: 14,
-    shadowColor: const Color(0x24211D35),
+    shadowColor: AppColors.shadowStrong,
     child: SafeArea(
       top: false,
       child: Padding(
@@ -2612,7 +2545,7 @@ class _LiabilityDetailsSheet extends StatelessWidget {
                         minimumSize: const Size.fromHeight(50),
                         foregroundColor: AppColors.primaryStrong,
                         side: const BorderSide(
-                          color: AppColors.loginPurpleBorder,
+                          color: AppColors.loginPrimaryBorder,
                         ),
                         shape: RoundedRectangleBorder(
                           borderRadius: AppRadii.card,
@@ -2678,59 +2611,4 @@ class _LiabilityDetailsSheet extends StatelessWidget {
         .map((word) => '${word[0].toUpperCase()}${word.substring(1)}')
         .join(' ');
   }
-
-  String _repaymentLabel(String value) => switch (value) {
-    'AMORTIZED' => 'Regular loan payments',
-    'REVOLVING' => 'Reusable credit',
-    'INSTALLMENT' => 'Fixed instalments',
-    _ => 'Track amount owed',
-  };
-}
-
-class _AllocationMetric extends StatelessWidget {
-  final String label;
-  final double value;
-  final IconData icon;
-  final Color tone;
-  final Color background;
-  const _AllocationMetric({
-    required this.label,
-    required this.value,
-    required this.icon,
-    required this.tone,
-    required this.background,
-  });
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.all(12),
-    decoration: BoxDecoration(
-      color: background.withValues(alpha: .62),
-      borderRadius: AppRadii.card,
-      border: Border.all(color: tone.withValues(alpha: .1)),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Icon(icon, size: 17, color: tone),
-        const SizedBox(height: 10),
-        Text(
-          label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.muted),
-        ),
-        const SizedBox(height: 3),
-        Text(
-          formatCurrency(value),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: GoogleFonts.dmSans(
-            fontSize: 12,
-            fontWeight: FontWeight.w800,
-            color: AppColors.ink,
-          ),
-        ),
-      ],
-    ),
-  );
 }

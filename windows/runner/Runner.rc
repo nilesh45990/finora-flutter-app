@@ -89,13 +89,13 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
-            VALUE "CompanyName", "com.finora" "\0"
-            VALUE "FileDescription", "finora_app" "\0"
+            VALUE "CompanyName", "Hisabniti" "\0"
+            VALUE "FileDescription", "Hisabniti" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "finora_app" "\0"
-            VALUE "LegalCopyright", "Copyright (C) 2026 com.finora. All rights reserved." "\0"
+            VALUE "LegalCopyright", "Copyright (C) 2026 Hisabniti. All rights reserved." "\0"
             VALUE "OriginalFilename", "finora_app.exe" "\0"
-            VALUE "ProductName", "finora_app" "\0"
+            VALUE "ProductName", "Hisabniti" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

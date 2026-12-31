@@ -1,4 +1,5 @@
 {
     "java.compile.nullAnalysis.mode": "automatic",
-    "cmake.sourceDirectory": "/Users/nilesh/Desktop/Projects/Finora/finora-flutter-app/linux"
+    "cmake.sourceDirectory": "/Users/nilesh/Desktop/Projects/Finora/finora-flutter-app/linux",
+    "java.configuration.updateBuildConfiguration": "interactive"
 }

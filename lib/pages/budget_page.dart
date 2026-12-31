@@ -4,21 +4,23 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 
+import '../utils/haptics.dart';
 import '../constants/budgets.dart';
 import '../services/dashboard_api.dart';
 import '../state/period.dart';
 import '../theme/app_colors.dart';
 import '../widgets/app_shell.dart';
+import '../widgets/category_picker.dart';
 import '../widgets/dashboard_widgets.dart';
 import '../widgets/filter_controls.dart';
 import '../widgets/search_filter_bar.dart';
-import '../widgets/selection_controls.dart';
 
 enum _BudgetStatus { loading, ready, empty, error }
 
 const int _budgetPageSize = 20;
 const int _budgetPresetPageSize = 100;
 const int _maximumBudgetPresets = 6;
+const double _budgetPresetCardHeight = 66;
 const List<String> _budgetPeriods = ['weekly', 'monthly', 'yearly', 'custom'];
 const List<int> _commonThresholds = [50, 75, 80, 90, 100];
 
@@ -36,6 +38,7 @@ class _BudgetPageState extends State<BudgetPage>
 
   final ScrollController _scrollController = ScrollController();
   final TextEditingController _searchController = TextEditingController();
+  final PageController _presetController = PageController();
   Timer? _searchDebounce;
   _BudgetStatus _status = _BudgetStatus.loading;
   String? _error;
@@ -43,6 +46,7 @@ class _BudgetPageState extends State<BudgetPage>
   List<CategoryOption> _categories = const [];
   Set<String>? _budgetedCategoryIds;
   int _total = 0;
+  int _presetIndex = 0;
   int _loadGeneration = 0;
   bool _loadingMore = false;
   String _search = '';
@@ -71,6 +75,7 @@ class _BudgetPageState extends State<BudgetPage>
     _scrollController.removeListener(_onScroll);
     _searchDebounce?.cancel();
     _searchController.dispose();
+    _presetController.dispose();
     _scrollController.dispose();
     super.dispose();
   }
@@ -300,67 +305,100 @@ class _BudgetPageState extends State<BudgetPage>
     onFilterPressed: _showFilters,
   );
 
-  Widget _buildPresets() => Container(
-    margin: const EdgeInsets.only(bottom: 12),
-    padding: const EdgeInsets.fromLTRB(15, 15, 15, 16),
-    decoration: BoxDecoration(
-      color: AppColors.upgradeCardBackground,
-      borderRadius: AppRadii.card,
-      border: Border.all(color: AppColors.upgradeCardBorder),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'QUICK START',
-          style: GoogleFonts.dmSans(
-            fontSize: 12,
-            letterSpacing: 1.1,
-            fontWeight: FontWeight.w800,
-            color: AppColors.primary,
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          'Start with a preset',
-          style: GoogleFonts.dmSans(
-            fontSize: 18,
-            fontWeight: FontWeight.w800,
-            color: AppColors.ink,
-          ),
-        ),
-        const SizedBox(height: 3),
-        Text(
-          'Choose a category and adjust the suggested monthly amount.',
-          style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.bodyText),
-        ),
-        const SizedBox(height: 13),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final cardWidth = ((constraints.maxWidth - 10) / 2)
-                .clamp(138.0, 190.0)
-                .toDouble();
-            return SizedBox(
-              height: 104,
-              child: ListView.separated(
-                clipBehavior: Clip.none,
-                scrollDirection: Axis.horizontal,
-                physics: const BouncingScrollPhysics(),
-                itemCount: _availablePresets.length,
-                separatorBuilder: (_, _) => const SizedBox(width: 10),
-                itemBuilder: (context, index) => _budgetPresetCard(
-                  _availablePresets[index],
-                  width: cardWidth,
+  Widget _buildPresets() {
+    final presets = _availablePresets;
+    final index = _presetIndex.clamp(0, presets.length - 1);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.fromLTRB(14, 13, 14, 14),
+      decoration: BoxDecoration(
+        color: AppColors.upgradeCardBackground,
+        borderRadius: AppRadii.card,
+        border: Border.all(color: AppColors.upgradeCardBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'QUICK START',
+                      style: GoogleFonts.dmSans(
+                        fontSize: AppTextSizes.caption,
+                        letterSpacing: 1.15,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.primary,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      'Start with a preset',
+                      style: textStyle(
+                        AppTextSizes.bodyLarge,
+                        weight: FontWeight.w700,
+                        color: AppColors.ink,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            );
-          },
+              if (presets.length > 1) _presetDots(presets.length, index),
+            ],
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            height: _budgetPresetCardHeight,
+            child: PageView.builder(
+              controller: _presetController,
+              clipBehavior: Clip.none,
+              itemCount: presets.length,
+              onPageChanged: (page) => setState(() => _presetIndex = page),
+              itemBuilder: (context, i) => Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 2),
+                child: _budgetPresetCard(presets[i]),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _presetDots(int count, int index) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      for (var i = 0; i < count; i++)
+        GestureDetector(
+          onTap: () => _presetController.animateToPage(
+            i,
+            duration: const Duration(milliseconds: 280),
+            curve: Curves.easeOutCubic,
+          ),
+          behavior: HitTestBehavior.opaque,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2.5, vertical: 6),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 220),
+              width: i == index ? 16 : 6,
+              height: 6,
+              decoration: BoxDecoration(
+                color: i == index
+                    ? AppColors.primary
+                    : AppColors.upgradeCardBorder,
+                borderRadius: AppRadii.pill,
+              ),
+            ),
+          ),
         ),
-      ],
-    ),
+    ],
   );
 
-  Widget _budgetPresetCard(BudgetPreset preset, {required double width}) {
+  Widget _budgetPresetCard(BudgetPreset preset) {
     final matchingCategories = _categories.where(
       (category) => category.id == preset.categoryId,
     );
@@ -381,10 +419,15 @@ class _BudgetPageState extends State<BudgetPage>
           onTap: () => _openBudgetAdd(preset),
           borderRadius: AppRadii.card,
           child: Ink(
-            width: width,
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.symmetric(horizontal: 12),
             decoration: BoxDecoration(
-              color: AppColors.card,
+              gradient: LinearGradient(
+                colors: [
+                  AppColors.primary.withValues(alpha: .08),
+                  AppColors.card,
+                ],
+                stops: const [0, .7],
+              ),
               borderRadius: AppRadii.card,
               border: Border.all(
                 color: AppColors.primary.withValues(alpha: .16),
@@ -393,16 +436,19 @@ class _BudgetPageState extends State<BudgetPage>
             child: Row(
               children: [
                 Container(
-                  width: 38,
-                  height: 38,
+                  width: 40,
+                  height: 40,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    color: AppColors.primarySoft,
-                    borderRadius: AppRadii.control,
+                    color: AppColors.card,
+                    borderRadius: AppRadii.card,
+                    border: Border.all(
+                      color: AppColors.primary.withValues(alpha: .14),
+                    ),
                   ),
                   child: Icon(icon, size: 20, color: AppColors.primary),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
@@ -412,43 +458,53 @@ class _BudgetPageState extends State<BudgetPage>
                         categoryName,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: GoogleFonts.dmSans(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w800,
+                        style: textStyle(
+                          AppTextSizes.body,
+                          weight: FontWeight.w700,
                           color: AppColors.ink,
                         ),
                       ),
-                      if (parentCategoryName?.isNotEmpty == true) ...[
-                        const SizedBox(height: 2),
-                        Text(
-                          parentCategoryName!,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: GoogleFonts.dmSans(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w500,
-                            color: AppColors.bodyText,
-                          ),
-                        ),
-                      ],
                       const SizedBox(height: 3),
-                      Text(
-                        '${formatCurrency(preset.amount)} / month',
+                      Text.rich(
+                        TextSpan(
+                          children: [
+                            TextSpan(
+                              text: '${formatCurrency(preset.amount)}/mo',
+                              style: textStyle(
+                                AppTextSizes.small,
+                                weight: FontWeight.w700,
+                                color: AppColors.primary,
+                              ),
+                            ),
+                            if (parentCategoryName?.isNotEmpty == true)
+                              TextSpan(text: ' · $parentCategoryName'),
+                          ],
+                        ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: GoogleFonts.dmSans(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w600,
+                        style: textStyle(
+                          AppTextSizes.caption,
+                          weight: FontWeight.w600,
                           color: AppColors.muted,
                         ),
                       ),
                     ],
                   ),
                 ),
-                const Icon(
-                  Icons.add_circle_rounded,
-                  size: 20,
-                  color: AppColors.primary,
+                const SizedBox(width: 10),
+                Container(
+                  width: 32,
+                  height: 32,
+                  alignment: Alignment.center,
+                  decoration: const BoxDecoration(
+                    color: AppColors.primary,
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Icons.add_rounded,
+                    size: 18,
+                    color: Colors.white,
+                  ),
                 ),
               ],
             ),
@@ -491,10 +547,10 @@ class _BudgetPageState extends State<BudgetPage>
       decoration: BoxDecoration(
         color: AppColors.card,
         borderRadius: AppRadii.card,
-        border: Border.all(color: const Color(0xFFEDEAF2)),
+        border: Border.all(color: AppColors.cardBorder),
         boxShadow: const [
           BoxShadow(
-            color: Color(0x0D211D35),
+            color: AppColors.shadowSubtle,
             blurRadius: 20,
             offset: Offset(0, 7),
           ),
@@ -509,7 +565,9 @@ class _BudgetPageState extends State<BudgetPage>
           _TotalItem(
             label: 'Remaining',
             value: formatCurrency(remaining),
-            valueColor: remaining >= 0 ? AppColors.success : AppColors.danger,
+            valueColor: remaining >= 0
+                ? AppColors.successInk
+                : AppColors.dangerInk,
           ),
         ],
       ),
@@ -564,9 +622,9 @@ class _BudgetPageState extends State<BudgetPage>
             children: [
               Text(
                 'Budget plans',
-                style: GoogleFonts.dmSans(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w800,
+                style: textStyle(
+                  AppTextSizes.title,
+                  weight: FontWeight.w700,
                   color: AppColors.ink,
                 ),
               ),
@@ -581,9 +639,9 @@ class _BudgetPageState extends State<BudgetPage>
                 ),
                 child: Text(
                   '$_total budget${_total == 1 ? '' : 's'}',
-                  style: GoogleFonts.dmSans(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
+                  style: textStyle(
+                    AppTextSizes.small,
+                    weight: FontWeight.w600,
                     color: AppColors.primary,
                   ),
                 ),
@@ -662,26 +720,21 @@ class _BudgetPageState extends State<BudgetPage>
             children: [
               const AppFilterSectionLabel('Category'),
               const SizedBox(height: 8),
-              DropdownButtonFormField<String>(
-                initialValue: categoryId,
-                isExpanded: true,
-                decoration: const InputDecoration(
-                  prefixIcon: Icon(Icons.category_outlined),
-                ),
-                items: [
-                  const DropdownMenuItem(
-                    value: '',
-                    child: Text('All categories'),
-                  ),
-                  ..._categories.map(
-                    (item) => DropdownMenuItem(
-                      value: '${item.id}',
-                      child: AppDropdownOption(
-                        label: item.displayName,
-                        fallbackIcon: categoryIcon(item.icon),
-                      ),
+              AppCategoryPickerField(
+                value: categoryId,
+                label: null,
+                includeAll: true,
+                showType: true,
+                allSubtitle: 'Show budgets from every category',
+                categories: [
+                  for (final item in _categories)
+                    AppCategoryOption(
+                      id: '${item.id}',
+                      name: item.name,
+                      type: item.type,
+                      group: item.parentName,
+                      icon: categoryIcon(item.icon),
                     ),
-                  ),
                 ],
                 onChanged: (value) =>
                     setSheetState(() => categoryId = value ?? ''),
@@ -904,28 +957,24 @@ class _BudgetPageState extends State<BudgetPage>
                         },
                       ),
                       const SizedBox(height: 14),
-                      DropdownButtonFormField<String>(
+                      AppCategoryPickerField(
                         key: ValueKey('budget-category-$budgetType'),
-                        initialValue:
+                        value:
                             availableCategories.any(
                               (item) => '${item.id}' == categoryId,
                             )
                             ? categoryId
                             : null,
-                        decoration: const InputDecoration(
-                          labelText: 'Category',
-                        ),
-                        items: availableCategories
-                            .map(
-                              (item) => DropdownMenuItem(
-                                value: '${item.id}',
-                                child: AppDropdownOption(
-                                  label: item.displayName,
-                                  fallbackIcon: categoryIcon(item.icon),
-                                ),
-                              ),
-                            )
-                            .toList(),
+                        categories: [
+                          for (final item in availableCategories)
+                            AppCategoryOption(
+                              id: '${item.id}',
+                              name: item.name,
+                              type: item.type,
+                              group: item.parentName,
+                              icon: categoryIcon(item.icon),
+                            ),
+                        ],
                         onChanged: (value) =>
                             setSheetState(() => categoryId = value ?? ''),
                       ),
@@ -1104,6 +1153,7 @@ class _BudgetPageState extends State<BudgetPage>
     try {
       await deleteBudget(budget.id);
       if (!mounted) return;
+      AppHaptics.destructive();
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('Budget deleted')));
       await _refreshBudgetData();
@@ -1160,17 +1210,17 @@ class _BudgetPageState extends State<BudgetPage>
                     children: [
                       Text(
                         budget.name,
-                        style: GoogleFonts.dmSans(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w800,
+                        style: textStyle(
+                          AppTextSizes.titleLarge,
+                          weight: FontWeight.w700,
                           color: AppColors.ink,
                         ),
                       ),
                       const SizedBox(height: 4),
                       Text(
                         categoryName,
-                        style: GoogleFonts.dmSans(
-                          fontSize: 12,
+                        style: textStyle(
+                          AppTextSizes.small,
                           color: AppColors.muted,
                         ),
                       ),
@@ -1206,17 +1256,17 @@ class _BudgetPageState extends State<BudgetPage>
                         budget.budgetType.toLowerCase() == 'income'
                             ? 'Target progress'
                             : 'Budget used',
-                        style: GoogleFonts.dmSans(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
+                        style: textStyle(
+                          AppTextSizes.small,
+                          weight: FontWeight.w600,
                           color: AppColors.ink,
                         ),
                       ),
                       Text(
                         '${budget.progress.toStringAsFixed(0)}%',
-                        style: GoogleFonts.dmSans(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w900,
+                        style: textStyle(
+                          AppTextSizes.bodyLarge,
+                          weight: FontWeight.w700,
                           color: _toneColor(budget.tone),
                         ),
                       ),
@@ -1235,8 +1285,8 @@ class _BudgetPageState extends State<BudgetPage>
                     alignment: Alignment.centerLeft,
                     child: Text(
                       '${formatCurrency(budget.used)} of ${formatCurrency(budget.limit)}',
-                      style: GoogleFonts.dmSans(
-                        fontSize: 12,
+                      style: textStyle(
+                        AppTextSizes.small,
                         color: AppColors.muted,
                       ),
                     ),
@@ -1267,9 +1317,78 @@ class _BudgetPageState extends State<BudgetPage>
                       ),
                     ],
                   ),
+                  if (budget.budgetType.toLowerCase() == 'expense' &&
+                      budget.excluded > 0) ...[
+                    const SizedBox(height: 16),
+                    const Divider(height: 1, color: AppColors.line),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        _DetailTotal(
+                          label: 'Counted spending',
+                          value: formatCurrency(budget.used),
+                        ),
+                        const _DetailDivider(),
+                        _DetailTotal(
+                          label: 'Excluded',
+                          value: formatCurrency(budget.excluded),
+                        ),
+                        const _DetailDivider(),
+                        _DetailTotal(
+                          label: 'Actual spending',
+                          value: formatCurrency(budget.actual),
+                        ),
+                      ],
+                    ),
+                  ],
                 ],
               ),
             ),
+            if (budget.budgetType.toLowerCase() == 'expense') ...[
+              const SizedBox(height: 14),
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: budget.paceStatus == 'OVER_PACE'
+                      ? AppColors.dangerSoft
+                      : AppColors.successSoft,
+                  borderRadius: AppRadii.card,
+                  border: Border.all(
+                    color: budget.paceStatus == 'OVER_PACE'
+                        ? AppColors.danger.withValues(alpha: .2)
+                        : AppColors.success.withValues(alpha: .2),
+                  ),
+                ),
+                child: Column(
+                  children: [
+                    _MetaRow(
+                      icon: Icons.today_outlined,
+                      label: 'Daily allowance',
+                      value:
+                          '${formatCurrency(budget.dailyAllowance)} for ${budget.daysRemaining} days',
+                    ),
+                    const Divider(height: 1, color: AppColors.line),
+                    _MetaRow(
+                      icon: Icons.speed_rounded,
+                      label: 'Current pace',
+                      value: budget.paceStatus == 'OVER_PACE'
+                          ? 'Faster than planned'
+                          : budget.paceStatus == 'UNDER_PACE'
+                          ? 'Below plan'
+                          : 'On pace',
+                    ),
+                    const Divider(height: 1, color: AppColors.line),
+                    _MetaRow(
+                      icon: Icons.trending_up_rounded,
+                      label: 'Projected spend',
+                      value: budget.projectedVariance > 0
+                          ? '${formatCurrency(budget.projectedSpend)} · ${formatCurrency(budget.projectedVariance)} over'
+                          : '${formatCurrency(budget.projectedSpend)} · ${formatCurrency(budget.projectedVariance.abs())} under',
+                    ),
+                  ],
+                ),
+              ),
+            ],
             const SizedBox(height: 14),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
@@ -1282,9 +1401,9 @@ class _BudgetPageState extends State<BudgetPage>
                 children: [
                   _MetaRow(
                     icon: Icons.calendar_month_outlined,
-                    label: 'Duration',
+                    label: 'Current cycle',
                     value:
-                        '${_formatDate(budget.startDate)}${budget.endDate == null || budget.endDate!.isEmpty ? ' onwards' : ' – ${_formatDate(budget.endDate!)}'}',
+                        '${_formatDate(budget.cycleStart.isEmpty ? budget.startDate : budget.cycleStart)} – ${_formatDate(budget.cycleEnd.isEmpty ? budget.endDate ?? budget.startDate : budget.cycleEnd)}',
                   ),
                   const Divider(height: 1, color: AppColors.line),
                   _MetaRow(
@@ -1329,16 +1448,16 @@ class _BudgetPageState extends State<BudgetPage>
                         children: [
                           Text(
                             'Notes',
-                            style: GoogleFonts.dmSans(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w800,
+                            style: textStyle(
+                              AppTextSizes.small,
+                              weight: FontWeight.w700,
                             ),
                           ),
                           const SizedBox(height: 5),
                           Text(
                             budget.notes,
                             style: GoogleFonts.dmSans(
-                              fontSize: 12,
+                              fontSize: AppTextSizes.small,
                               height: 1.45,
                               color: AppColors.bodyText,
                             ),
@@ -1362,7 +1481,7 @@ class _BudgetPageState extends State<BudgetPage>
                     icon: const Icon(Icons.delete_outline_rounded),
                     label: const Text('Delete'),
                     style: OutlinedButton.styleFrom(
-                      foregroundColor: AppColors.danger,
+                      foregroundColor: AppColors.dangerInk,
                       minimumSize: const Size.fromHeight(48),
                       shape: RoundedRectangleBorder(
                         borderRadius: AppRadii.card,
@@ -1422,13 +1541,8 @@ class _BudgetCard extends StatelessWidget {
     final isIncome = budget.budgetType.toLowerCase() == 'income';
     final isInactive = budget.status.toLowerCase() == 'inactive';
     final isOver = budget.remaining < 0;
-    final progress = budget.progress.clamp(0, 100).toDouble();
+    final progress = budget.progress;
     final color = isInactive ? AppColors.muted : _toneColor(budget.tone);
-    final activityLabel = isIncome ? 'Received' : 'Spent';
-    final limitLabel = isIncome ? 'Target' : 'Budget';
-    final progressLabel = isIncome
-        ? '${progress.toStringAsFixed(0)}% achieved'
-        : '${progress.toStringAsFixed(0)}% used';
     final remainingLabel = isOver
         ? isIncome
               ? '${formatCurrency(budget.remaining.abs())} above target'
@@ -1436,15 +1550,31 @@ class _BudgetCard extends StatelessWidget {
         : isIncome
         ? '${formatCurrency(budget.remaining)} to target'
         : '${formatCurrency(budget.remaining)} left';
+    final cycleStart = budget.cycleStart.isEmpty
+        ? budget.startDate
+        : budget.cycleStart;
+    final cycleEnd = budget.cycleEnd.isEmpty ? budget.endDate : budget.cycleEnd;
+    final cycleLabel = cycleEnd == null || cycleEnd.isEmpty
+        ? 'From ${_formatShortDate(cycleStart)}'
+        : '${_formatShortDate(cycleStart)} – ${_formatShortDate(cycleEnd)}';
+    final daysLeftLabel = isInactive || budget.daysRemaining <= 0
+        ? null
+        : '${budget.daysRemaining} day${budget.daysRemaining == 1 ? '' : 's'} left';
+    final paceIsWarning = !isIncome && (isOver || budget.projectedVariance > 0);
+    final String? paceLabel = isInactive
+        ? null
+        : isIncome || paceIsWarning
+        ? 'Projected ${formatCurrency(budget.projectedSpend)}'
+        : '${formatCurrency(budget.dailyAllowance)}/day';
 
     return Material(
       color: AppColors.card,
       elevation: 2,
-      shadowColor: const Color(0x18211D35),
+      shadowColor: AppColors.shadowMedium,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
         borderRadius: AppRadii.card,
-        side: const BorderSide(color: Color(0xFFEDEAF2)),
+        side: const BorderSide(color: AppColors.cardBorder),
       ),
       child: InkWell(
         onTap: onTap,
@@ -1479,9 +1609,9 @@ class _BudgetCard extends StatelessWidget {
                           budget.name,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: GoogleFonts.dmSans(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
+                          style: textStyle(
+                            AppTextSizes.bodyLarge,
+                            weight: FontWeight.w600,
                             color: AppColors.ink,
                           ),
                         ),
@@ -1493,8 +1623,8 @@ class _BudgetCard extends StatelessWidget {
                                 categoryName,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: GoogleFonts.dmSans(
-                                  fontSize: 12,
+                                style: textStyle(
+                                  AppTextSizes.small,
                                   color: AppColors.muted,
                                 ),
                               ),
@@ -1509,9 +1639,9 @@ class _BudgetCard extends StatelessWidget {
                               ),
                             ),
                             Text(
-                              _title(budget.period),
-                              style: GoogleFonts.dmSans(
-                                fontSize: 12,
+                              cycleLabel,
+                              style: textStyle(
+                                AppTextSizes.small,
                                 color: AppColors.muted,
                               ),
                             ),
@@ -1528,9 +1658,9 @@ class _BudgetCard extends StatelessWidget {
                                 ),
                                 child: Text(
                                   'Inactive',
-                                  style: GoogleFonts.dmSans(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
+                                  style: textStyle(
+                                    AppTextSizes.small,
+                                    weight: FontWeight.w600,
                                     color: AppColors.bodyText,
                                   ),
                                 ),
@@ -1561,26 +1691,46 @@ class _BudgetCard extends StatelessWidget {
                   ),
                 ],
               ),
-              const SizedBox(height: 18),
+              const SizedBox(height: 16),
               Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
+                crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic,
                 children: [
                   Expanded(
-                    child: _BudgetAmount(
-                      label: activityLabel,
-                      value: formatCurrency(budget.used),
+                    child: Text.rich(
+                      TextSpan(
+                        children: [
+                          TextSpan(
+                            text: formatCurrency(budget.used),
+                            style: textStyle(
+                              AppTextSizes.bodyLarge,
+                              weight: FontWeight.w700,
+                              color: AppColors.ink,
+                            ),
+                          ),
+                          TextSpan(text: ' of ${formatCurrency(budget.limit)}'),
+                        ],
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: textStyle(
+                        AppTextSizes.small,
+                        weight: FontWeight.w600,
+                        color: AppColors.muted,
+                      ),
                     ),
                   ),
-                  Expanded(
-                    child: _BudgetAmount(
-                      label: limitLabel,
-                      value: formatCurrency(budget.limit),
-                      alignEnd: true,
+                  Text(
+                    '${progress.toStringAsFixed(0)}%',
+                    style: textStyle(
+                      AppTextSizes.label,
+                      weight: FontWeight.w700,
+                      color: color,
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 11),
+              const SizedBox(height: 8),
               LinearProgressIndicator(
                 value: progress / 100,
                 minHeight: 8,
@@ -1588,43 +1738,38 @@ class _BudgetCard extends StatelessWidget {
                 color: color,
                 backgroundColor: AppColors.trackBackground,
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 9),
               Row(
                 children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: color.withValues(alpha: .1),
-                      borderRadius: AppRadii.pill,
-                    ),
-                    child: Text(
-                      progressLabel,
-                      style: GoogleFonts.dmSans(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w700,
-                        color: color,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      remainingLabel,
+                      daysLeftLabel == null
+                          ? remainingLabel
+                          : '$remainingLabel · $daysLeftLabel',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.end,
-                      style: GoogleFonts.dmSans(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: isOver
+                      style: textStyle(
+                        AppTextSizes.small,
+                        weight: FontWeight.w600,
+                        color: isOver && !isIncome
                             ? AppColors.dangerInk
                             : AppColors.bodyText,
                       ),
                     ),
                   ),
+                  if (paceLabel != null) ...[
+                    const SizedBox(width: 8),
+                    Text(
+                      paceLabel,
+                      style: textStyle(
+                        AppTextSizes.small,
+                        weight: FontWeight.w600,
+                        color: paceIsWarning
+                            ? AppColors.dangerInk
+                            : AppColors.muted,
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ],
@@ -1635,47 +1780,6 @@ class _BudgetCard extends StatelessWidget {
   }
 }
 
-class _BudgetAmount extends StatelessWidget {
-  final String label;
-  final String value;
-  final bool alignEnd;
-
-  const _BudgetAmount({
-    required this.label,
-    required this.value,
-    this.alignEnd = false,
-  });
-
-  @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: alignEnd
-        ? CrossAxisAlignment.end
-        : CrossAxisAlignment.start,
-    children: [
-      Text(
-        label.toUpperCase(),
-        style: GoogleFonts.dmSans(
-          fontSize: 12,
-          fontWeight: FontWeight.w700,
-          letterSpacing: .5,
-          color: AppColors.muted,
-        ),
-      ),
-      const SizedBox(height: 3),
-      Text(
-        value,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: GoogleFonts.dmSans(
-          fontSize: 15,
-          fontWeight: FontWeight.w800,
-          color: AppColors.ink,
-        ),
-      ),
-    ],
-  );
-}
-
 class _BudgetTransactions extends StatelessWidget {
   final BudgetRow budget;
 
@@ -1683,7 +1787,9 @@ class _BudgetTransactions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final start = _parseDate(budget.startDate);
+    final start = _parseDate(
+      budget.cycleStart.isEmpty ? budget.startDate : budget.cycleStart,
+    );
     if (start == null) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1694,9 +1800,13 @@ class _BudgetTransactions extends StatelessWidget {
         ],
       );
     }
-    final end = _parseDate(budget.endDate) ?? DateTime.now();
+    final end =
+        _parseDate(
+          budget.asOfDate.isEmpty ? budget.cycleEnd : budget.asOfDate,
+        ) ??
+        DateTime.now();
     final period = PeriodSelection.range(_dateToken(start), _dateToken(end));
-    return FutureBuilder<({List<TxnItem> items, int total})>(
+    return FutureBuilder<({List<TxnItem> items, int total, bool hasMore})>(
       future: fetchTransactions(
         period: period,
         limit: 50,
@@ -1788,9 +1898,9 @@ class _BudgetTransactions extends StatelessWidget {
                             item.title,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: GoogleFonts.dmSans(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
+                            style: textStyle(
+                              AppTextSizes.small,
+                              weight: FontWeight.w600,
                               color: AppColors.ink,
                             ),
                           ),
@@ -1805,8 +1915,8 @@ class _BudgetTransactions extends StatelessWidget {
                               const SizedBox(width: 5),
                               Text(
                                 _formatDate(item.date),
-                                style: GoogleFonts.dmSans(
-                                  fontSize: 12,
+                                style: textStyle(
+                                  AppTextSizes.small,
                                   color: AppColors.muted,
                                 ),
                               ),
@@ -1818,11 +1928,11 @@ class _BudgetTransactions extends StatelessWidget {
                     const SizedBox(width: 10),
                     Text(
                       '${item.type == 'expense' ? '−' : '+'}${formatCurrency(item.amount)}',
-                      style: GoogleFonts.dmSans(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
+                      style: textStyle(
+                        AppTextSizes.small,
+                        weight: FontWeight.w700,
                         color: item.type == 'expense'
-                            ? AppColors.danger
+                            ? AppColors.dangerInk
                             : AppColors.successInk,
                       ),
                     ),
@@ -1845,8 +1955,8 @@ class _BudgetTransactions extends StatelessWidget {
           Text(
             'TRANSACTIONS',
             style: GoogleFonts.dmSans(
-              fontSize: 12,
-              fontWeight: FontWeight.w800,
+              fontSize: AppTextSizes.small,
+              fontWeight: FontWeight.w700,
               letterSpacing: 1.1,
               color: AppColors.primary,
             ),
@@ -1854,9 +1964,9 @@ class _BudgetTransactions extends StatelessWidget {
           const SizedBox(height: 5),
           Text(
             'Budget activity',
-            style: GoogleFonts.dmSans(
-              fontSize: 18,
-              fontWeight: FontWeight.w800,
+            style: textStyle(
+              AppTextSizes.title,
+              weight: FontWeight.w700,
               color: AppColors.ink,
             ),
           ),
@@ -1865,7 +1975,7 @@ class _BudgetTransactions extends StatelessWidget {
       if (total != null)
         Text(
           '$total transaction${total == 1 ? '' : 's'}',
-          style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.muted),
+          style: textStyle(AppTextSizes.small, color: AppColors.muted),
         ),
     ],
   );
@@ -1886,7 +1996,7 @@ class _ActivityMessage extends StatelessWidget {
     ),
     child: Text(
       message,
-      style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.muted),
+      style: textStyle(AppTextSizes.small, color: AppColors.muted),
     ),
   );
 }
@@ -1908,9 +2018,9 @@ class _TotalItem extends StatelessWidget {
       children: [
         Text(
           label,
-          style: GoogleFonts.dmSans(
-            fontSize: 12,
-            fontWeight: FontWeight.w500,
+          style: textStyle(
+            AppTextSizes.small,
+            weight: FontWeight.w500,
             color: AppColors.muted,
           ),
         ),
@@ -1920,8 +2030,8 @@ class _TotalItem extends StatelessWidget {
           child: Text(
             value,
             style: GoogleFonts.dmSans(
-              fontSize: 16,
-              fontWeight: FontWeight.w800,
+              fontSize: AppTextSizes.bodyLarge,
+              fontWeight: FontWeight.w700,
               letterSpacing: -.25,
               color: valueColor,
             ),
@@ -2027,8 +2137,8 @@ class _StatusPill extends StatelessWidget {
       child: Text(
         _title(status),
         style: TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.w700,
+          fontSize: AppTextSizes.small,
+          fontWeight: FontWeight.w600,
           color: color,
         ),
       ),
@@ -2054,8 +2164,8 @@ class _DetailTotal extends StatelessWidget {
         Text(
           label.toUpperCase(),
           style: GoogleFonts.dmSans(
-            fontSize: 12,
-            fontWeight: FontWeight.w700,
+            fontSize: AppTextSizes.small,
+            fontWeight: FontWeight.w600,
             letterSpacing: .45,
             color: AppColors.muted,
           ),
@@ -2065,9 +2175,9 @@ class _DetailTotal extends StatelessWidget {
           fit: BoxFit.scaleDown,
           child: Text(
             value,
-            style: GoogleFonts.dmSans(
-              fontSize: 12,
-              fontWeight: FontWeight.w800,
+            style: textStyle(
+              AppTextSizes.small,
+              weight: FontWeight.w700,
               color: valueColor ?? AppColors.ink,
             ),
           ),
@@ -2104,9 +2214,9 @@ class _DetailBadge extends StatelessWidget {
     ),
     child: Text(
       label,
-      style: GoogleFonts.dmSans(
-        fontSize: 12,
-        fontWeight: FontWeight.w800,
+      style: textStyle(
+        AppTextSizes.small,
+        weight: FontWeight.w700,
         color: AppColors.bodyText,
       ),
     ),
@@ -2144,14 +2254,14 @@ class _MetaRow extends StatelessWidget {
             children: [
               Text(
                 label,
-                style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.muted),
+                style: textStyle(AppTextSizes.small, color: AppColors.muted),
               ),
               const SizedBox(height: 3),
               Text(
                 value,
-                style: GoogleFonts.dmSans(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
+                style: textStyle(
+                  AppTextSizes.small,
+                  weight: FontWeight.w600,
                   color: AppColors.ink,
                 ),
               ),
@@ -2175,6 +2285,13 @@ DateTime? _parseDate(String? value) {
 String _dateToken(DateTime date) =>
     '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
 
+String _formatShortDate(String value) {
+  final date = DateTime.tryParse(value);
+  if (date == null) return value;
+  return DateFormat(date.year == DateTime.now().year ? 'd MMM' : 'd MMM yy')
+      .format(date);
+}
+
 String _formatDate(String value) {
   final date = DateTime.tryParse(value);
   return date == null ? value : DateFormat('dd MMM yyyy').format(date);
@@ -2183,12 +2300,12 @@ String _formatDate(String value) {
 Color _toneColor(String tone) {
   switch (tone) {
     case 'red':
-      return AppColors.danger;
+      return AppColors.dangerInk;
     case 'orange':
-      return AppColors.warning;
+      return AppColors.warningInk;
     case 'blue':
       return AppColors.primary;
     default:
-      return AppColors.success;
+      return AppColors.successInk;
   }
 }

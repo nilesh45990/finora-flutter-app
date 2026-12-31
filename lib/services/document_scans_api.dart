@@ -100,7 +100,7 @@ Future<DocumentScanResult> scanTransactionDocument({
     'filename': filename,
     'mime_type': mimeType,
     'file_base64': base64Encode(bytes),
-  });
+  }, timeout: slowRequestTimeout);
   final data = response is Map<String, dynamic> ? response['data'] : null;
   if (data is! Map<String, dynamic> ||
       data['transaction'] is! Map<String, dynamic> ||

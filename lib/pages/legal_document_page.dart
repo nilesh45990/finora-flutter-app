@@ -38,7 +38,7 @@ class LegalDocumentPage extends StatelessWidget {
         scrolledUnderElevation: 1,
         title: Text(
           title,
-          style: GoogleFonts.dmSans(fontWeight: FontWeight.w700),
+          style: GoogleFonts.dmSans(fontWeight: FontWeight.w600),
         ),
       ),
       body: SafeArea(
@@ -61,18 +61,18 @@ class LegalDocumentPage extends StatelessWidget {
                   children: [
                     Text(
                       title,
-                      style: GoogleFonts.dmSans(
-                        fontSize: 28,
-                        fontWeight: FontWeight.w800,
+                      style: textStyle(
+                        AppTextSizes.display,
+                        weight: FontWeight.w700,
                         color: AppColors.ink,
                       ),
                     ),
                     const SizedBox(height: 6),
                     Text(
                       Branding.productName,
-                      style: GoogleFonts.dmSans(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
+                      style: textStyle(
+                        AppTextSizes.label,
+                        weight: FontWeight.w600,
                         color: AppColors.primary,
                       ),
                     ),
@@ -90,10 +90,10 @@ class LegalDocumentPage extends StatelessWidget {
                         borderRadius: AppRadii.control,
                       ),
                       child: Text(
-                        'Last updated: 2 October 2026',
-                        style: GoogleFonts.dmSans(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
+                        'Last updated: 31 December 2026',
+                        style: textStyle(
+                          AppTextSizes.small,
+                          weight: FontWeight.w600,
                           color: AppColors.primaryStrong,
                         ),
                       ),
@@ -153,9 +153,9 @@ class _Section extends StatelessWidget {
       children: [
         Text(
           section.heading,
-          style: GoogleFonts.dmSans(
-            fontSize: 18,
-            fontWeight: FontWeight.w800,
+          style: textStyle(
+            AppTextSizes.title,
+            weight: FontWeight.w700,
             color: AppColors.ink,
           ),
         ),
@@ -170,7 +170,7 @@ class _Section extends StatelessWidget {
 
   Widget _block(LegalBlock block) {
     final bodyStyle = GoogleFonts.dmSans(
-      fontSize: 13,
+      fontSize: AppTextSizes.label,
       height: 1.65,
       color: AppColors.bodyText,
     );
@@ -178,9 +178,9 @@ class _Section extends StatelessWidget {
       LegalParagraph() => Text(block.text, style: bodyStyle),
       LegalSubheading() => Text(
         block.text,
-        style: GoogleFonts.dmSans(
-          fontSize: 14,
-          fontWeight: FontWeight.w800,
+        style: textStyle(
+          AppTextSizes.body,
+          weight: FontWeight.w700,
           color: AppColors.ink,
         ),
       ),
@@ -211,7 +211,7 @@ class _Section extends StatelessWidget {
                 block.email,
                 style: bodyStyle.copyWith(
                   color: AppColors.primary,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w600,
                   decoration: TextDecoration.underline,
                 ),
               ),
@@ -236,19 +236,16 @@ const _privacySections = <LegalSection>[
       'Account and profile information: Your name, email address, password-derived credentials, profile preferences, currency, timezone, and optional profile image URL.',
       'Financial records: Accounts, transactions, categories, budgets, goals, liabilities, recurring-payment instructions, notes, and related details that you add or confirm.',
       'Chat and receipt inputs: Transaction descriptions submitted to the Chat Agent and receipt or transaction images submitted for scanning. AI-generated results remain drafts until you review and confirm them.',
-      'Android financial messages: If you explicitly enable message sync, the app filters messages on your device and sends likely posted financial messages for extraction. Personal messages, OTPs, failed payments, and promotions are designed to be filtered on the device. No extracted transaction is added until you confirm it.',
       'Support and communications: Information you provide when contacting us or responding to service communications.',
     ]),
     LegalSubheading('2.2 Payments and subscriptions'),
     LegalParagraph(
-      'Subscription checkout is provided by our payment processor. We receive and store identifiers and records needed to verify and manage a subscription, such as plan, payment, subscription, status, amount, currency, and billing dates. We do not receive or store your complete card or bank-account credentials from checkout.',
+      'On Android and iOS, subscription checkout is provided by Google Play or Apple\'s App Store. Browser checkout is provided by our web payment processor. We receive and store identifiers and records needed to verify and manage a subscription, such as product, transaction, subscription, status, currency, and billing dates. We do not receive or store your complete card or bank-account credentials from checkout.',
     ),
     LegalSubheading('2.3 Information collected automatically'),
     LegalBullets([
       'Device, browser, operating-system, IP-address, and diagnostic information.',
-      'Your current latitude and longitude when you grant location permission.',
       'Service timestamps, security events, feature usage, and AI-credit usage.',
-      'Device identifiers used to operate opted-in Android message sync.',
       'Cookies or similar storage required for authentication and service operation.',
     ]),
   ]),
@@ -256,8 +253,7 @@ const _privacySections = <LegalSection>[
     LegalBullets([
       'Provide and secure your account and synchronize your confirmed financial records.',
       'Calculate balances, budgets, goal progress, debt activity, analytics, notifications, and insights.',
-      'Use your saved location to recommend nearby shops, hotels, and related services.',
-      'Parse Chat Agent requests, scan submitted images, and extract opted-in financial messages.',
+      'Parse Chat Agent requests and scan submitted images.',
       'Operate subscriptions, enforce plan limits, measure AI-credit usage, and maintain payment history.',
       'Send verification, password-recovery, security, and other administrative messages.',
       'Diagnose failures, prevent abuse, and improve reliability.',
@@ -266,7 +262,15 @@ const _privacySections = <LegalSection>[
   ]),
   LegalSection('4. AI Processing', [
     LegalParagraph(
-      'When you choose an AI-powered feature, the relevant text or image and limited supporting context may be sent to an AI service provider to produce a transaction draft or insight. AI output can be incomplete or incorrect, so the product asks you to review transaction drafts before saving them. We do not use your financial information for advertising.',
+      'AI features are optional and work only after you allow AI data sharing. Our AI providers are Groq and OpenAI. They receive the following so they can prepare a transaction draft, explanation, or brief:',
+    ),
+    LegalBullets([
+      'Chat Agent: Your message and the names of your accounts, categories, payment methods, goals, and loans, with account types, goal targets and progress, loan balances, and regular payment amounts.',
+      'Receipt scanning: The image you choose and the names of your accounts and categories.',
+      'AI insights: Your insight summaries and their figures. With Premium, a weekly brief is prepared automatically while sharing is allowed.',
+    ]),
+    LegalParagraph(
+      'We do not add your name, email address, or password to these requests, but your messages and images may contain personal details. You can turn AI data sharing off in Settings at any time, which stops future requests. AI output can be incomplete or incorrect, so the product asks you to review transaction drafts before saving them. We do not use your financial information for advertising.',
     ),
   ]),
   LegalSection('5. Sharing and Service Providers', [
@@ -275,8 +279,8 @@ const _privacySections = <LegalSection>[
     ),
     LegalBullets([
       'Cloud hosting, storage, database, monitoring, and email-delivery providers.',
-      'AI providers when you use AI-powered chat, scanning, or coaching features.',
-      'Payment processors when you start or manage a subscription.',
+      'Groq and OpenAI, when you have allowed AI data sharing, for chat, receipt scanning, and AI insights.',
+      'Apple, Google Play, and our web payment processor when you start, restore, verify, or manage a subscription.',
       'Authorities or other parties when required by law or necessary to protect users, the service, or our rights.',
       'Other parties with your consent or at your direction.',
     ]),
@@ -285,20 +289,26 @@ const _privacySections = <LegalSection>[
     LegalBullets([
       'You can review and update financial records and profile preferences in the product.',
       'You can choose which categories of in-app financial notifications are enabled.',
-      'You can control location permission from your browser or device settings.',
-      'Android message sync is optional and can be disabled in the mobile app.',
-      'You can cancel automatic Premium renewal from Plan & Payments.',
-      'You can request access, correction, portability, or deletion of personal data by contacting us.',
+      'You can manage an Android or iOS Premium subscription in the app store where it was purchased, or cancel browser billing from Plan & Payments.',
+      'You can allow or turn off AI data sharing in Settings.',
+      'You can permanently delete your account at any time in the mobile app from Settings > Delete account.',
+      'You can request access, correction, or portability of personal data by contacting us.',
     ]),
     LegalEmail(
-      'To submit a privacy or account-deletion request, email ',
-      'privacy@finoracoach.com',
-      '. We may need to verify your identity before completing a request, and some records may be retained where required for security, payment, dispute, or legal obligations.',
+      'If you cannot use the app, email a privacy or account-deletion request to ',
+      Branding.privacyEmail,
+      ' from the address on your account. We may need to verify your identity before completing a request.',
     ),
   ]),
   LegalSection('7. Data Security and Retention', [
     LegalParagraph(
-      'We use technical and organizational safeguards intended to protect information from unauthorized access, alteration, disclosure, or destruction. No transmission or storage system is completely secure. We retain information for as long as needed to provide the service and meet legitimate security, payment, dispute, and legal obligations.',
+      'We use technical and organizational safeguards intended to protect information from unauthorized access, alteration, disclosure, or destruction. No transmission or storage system is completely secure. We retain information while your account is open.',
+    ),
+    LegalParagraph(
+      'Deleting your account permanently removes your profile, financial records, AI drafts, notifications, and the plan and payment history stored by ${Branding.productName}. Security records that do not name you and backup copies may remain for a limited time. Apple, Google Play, and our web payment processor keep their own payment records under their own policies.',
+    ),
+    LegalParagraph(
+      'Deleting your account does not cancel an App Store or Google Play subscription. Cancel it in the store where you bought it. A web subscription is cancelled automatically when you delete your account.',
     ),
   ]),
   LegalSection("8. Children's Privacy", [
@@ -333,7 +343,7 @@ const _termsSections = <LegalSection>[
   ]),
   LegalSection('4. Your Financial Data', [
     LegalParagraph(
-      'You remain responsible for the records you add, import, edit, or confirm. Chat, receipt, and message-extraction results are drafts and may be incomplete or incorrect. Review amounts, dates, accounts, categories, and other details before confirming them.',
+      'You remain responsible for the records you add, import, edit, or confirm. Chat and receipt results are drafts and may be incomplete or incorrect. Review amounts, dates, accounts, categories, and other details before confirming them.',
     ),
   ]),
   LegalSection('5. Financial Information and Advice', [
@@ -344,8 +354,8 @@ const _termsSections = <LegalSection>[
   LegalSection('6. Plans, Billing, and Cancellation', [
     LegalBullets([
       'The current price, billing interval, included limits, and effective date are shown on the Pricing page before checkout.',
-      'Premium is a recurring subscription processed by our payment provider.',
-      'You may cancel automatic renewal from Plan & Payments. Access continues until the expiry shown in your account unless the law or payment status requires otherwise.',
+      'Premium is a recurring subscription processed by Google Play on Android, Apple\'s App Store on iOS, or our payment provider on the web.',
+      'Android and iOS subscriptions are managed in the store where they were purchased. Browser subscriptions can be cancelled from Plan & Payments. Access continues until the expiry shown in your account unless the law or payment status requires otherwise.',
       'Changing plans changes feature access and usage limits. Existing records remain associated with your account, but creating additional items may be restricted when you are over a plan limit.',
       'AI credits and other monthly allowances reset according to the billing cycle shown by the service and do not represent stored money.',
     ]),
@@ -367,9 +377,9 @@ const _termsSections = <LegalSection>[
   ]),
   LegalSection('9. Suspension, Termination, and Account Requests', [
     LegalEmail(
-      'We may suspend or terminate access when reasonably necessary to address a terms violation, security risk, legal requirement, or material harm to the service or its users. To request account deletion, contact ',
-      'privacy@finoracoach.com',
-      '. We may verify your identity and retain limited records where required for payment, security, dispute, or legal obligations.',
+      'We may suspend or terminate access when reasonably necessary to address a terms violation, security risk, legal requirement, or material harm to the service or its users. You can permanently delete your account from Settings > Delete account in the mobile app. This does not cancel an App Store or Google Play subscription, which you must cancel in that store. If you cannot use the app, contact ',
+      Branding.privacyEmail,
+      '. We may need to verify your identity before deleting the account.',
     ),
   ]),
   LegalSection('10. Service Availability and Liability', [

@@ -4,6 +4,21 @@ import '../constants/api.dart';
 import 'auth_api.dart';
 
 const String premiumPlanCode = 'premium';
+const String monthlyBillingInterval = 'monthly';
+const String yearlyBillingInterval = 'yearly';
+const String paymentClientAndroid = 'android';
+const String paymentClientIos = 'ios';
+const String paymentClientWeb = 'web';
+const String checkoutModeInApp = 'in_app';
+
+String paymentClientType() {
+  if (kIsWeb) return paymentClientWeb;
+  if (defaultTargetPlatform == TargetPlatform.android) {
+    return paymentClientAndroid;
+  }
+  if (defaultTargetPlatform == TargetPlatform.iOS) return paymentClientIos;
+  return paymentClientWeb;
+}
 
 final ValueNotifier<AccessSnapshot?> premiumAccess =
     ValueNotifier<AccessSnapshot?>(null);
@@ -84,6 +99,9 @@ class SubscriptionPlan {
   final String billingInterval;
   final bool availableForPurchase;
   final SubscriptionPlanRules rules;
+  final Map<String, String?> storeProductIds;
+  final String? storeProductId;
+  final String checkoutMode;
 
   const SubscriptionPlan({
     required this.code,
@@ -94,6 +112,9 @@ class SubscriptionPlan {
     required this.billingInterval,
     required this.availableForPurchase,
     required this.rules,
+    required this.storeProductIds,
+    required this.storeProductId,
+    required this.checkoutMode,
   });
 
   factory SubscriptionPlan.fromJson(Map<String, dynamic> json) =>
@@ -103,8 +124,16 @@ class SubscriptionPlan {
         description: json['description']?.toString() ?? '',
         amount: (json['amount'] as num?)?.toInt() ?? 0,
         currency: json['currency']?.toString() ?? 'INR',
-        billingInterval: json['billingInterval']?.toString() ?? 'monthly',
+        billingInterval:
+            json['billingInterval']?.toString() ?? monthlyBillingInterval,
         availableForPurchase: json['availableForPurchase'] == true,
+        storeProductIds: json['storeProductIds'] is Map<String, dynamic>
+            ? (json['storeProductIds'] as Map<String, dynamic>).map(
+                (key, value) => MapEntry(key, value?.toString()),
+              )
+            : const <String, String?>{},
+        storeProductId: json['storeProductId']?.toString(),
+        checkoutMode: json['checkoutMode']?.toString() ?? checkoutModeInApp,
         rules: SubscriptionPlanRules.fromJson(
           json['rules'] is Map<String, dynamic>
               ? json['rules'] as Map<String, dynamic>
@@ -115,48 +144,18 @@ class SubscriptionPlan {
 
 class SubscriptionPlanMatrix {
   final String effectiveFrom;
+  final String clientType;
+  final String checkoutMode;
+  final String? store;
   final List<SubscriptionPlan> plans;
 
   const SubscriptionPlanMatrix({
     required this.effectiveFrom,
+    required this.clientType,
+    required this.checkoutMode,
+    required this.store,
     required this.plans,
   });
-}
-
-class PremiumSubscription {
-  final String keyId;
-  final String paymentEnvironment;
-  final String subscriptionId;
-  final String name;
-  final String description;
-  final int amount;
-  final String currency;
-  final String period;
-
-  const PremiumSubscription({
-    required this.keyId,
-    required this.paymentEnvironment,
-    required this.subscriptionId,
-    required this.name,
-    required this.description,
-    required this.amount,
-    required this.currency,
-    required this.period,
-  });
-
-  factory PremiumSubscription.fromJson(Map<String, dynamic> json) =>
-      PremiumSubscription(
-        keyId: json['keyId']?.toString() ?? '',
-        paymentEnvironment: json['paymentEnvironment'] == 'test'
-            ? 'test'
-            : 'live',
-        subscriptionId: json['subscriptionId']?.toString() ?? '',
-        name: json['name']?.toString() ?? 'Finora Premium',
-        description: json['description']?.toString() ?? '',
-        amount: (json['amount'] as num?)?.toInt() ?? 0,
-        currency: json['currency']?.toString() ?? 'INR',
-        period: json['period']?.toString() ?? 'monthly',
-      );
 }
 
 class PremiumPayment {
@@ -183,6 +182,12 @@ class PremiumPayment {
   );
 }
 
+const Set<String> _storePaymentProblemStatuses = {
+  'in_grace_period',
+  'grace_period',
+  'on_hold',
+};
+
 class AccessSnapshot {
   final String plan;
   final bool active;
@@ -190,7 +195,14 @@ class AccessSnapshot {
   final String? expiresAt;
   final String? subscriptionStatus;
   final String? subscriptionId;
+  final String? billingInterval;
+  final int? subscriptionAmount;
+  final String? subscriptionCurrency;
   final bool canCancel;
+  final String? provider;
+  final String? productId;
+  final String? managementUrl;
+  final String storeAccountToken;
   final AccessFeatureUsage documentScans;
 
   const AccessSnapshot({
@@ -200,9 +212,20 @@ class AccessSnapshot {
     required this.expiresAt,
     required this.subscriptionStatus,
     required this.subscriptionId,
+    required this.billingInterval,
+    required this.subscriptionAmount,
+    required this.subscriptionCurrency,
     required this.canCancel,
+    required this.provider,
+    required this.productId,
+    required this.managementUrl,
+    required this.storeAccountToken,
     required this.documentScans,
   });
+
+  /// The store is still retrying, or has paused Premium after, a failed renewal.
+  bool get hasStorePaymentProblem =>
+      _storePaymentProblemStatuses.contains(subscriptionStatus);
 
   factory AccessSnapshot.fromJson(Map<String, dynamic> json) => AccessSnapshot(
     plan: json['plan']?.toString() ?? 'free',
@@ -211,7 +234,14 @@ class AccessSnapshot {
     expiresAt: json['expiresAt']?.toString(),
     subscriptionStatus: json['subscriptionStatus']?.toString(),
     subscriptionId: json['subscriptionId']?.toString(),
+    billingInterval: json['billingInterval']?.toString(),
+    subscriptionAmount: _nullableInt(json['subscriptionAmount']),
+    subscriptionCurrency: json['subscriptionCurrency']?.toString(),
     canCancel: json['canCancel'] == true,
+    provider: json['provider']?.toString(),
+    productId: json['productId']?.toString(),
+    managementUrl: json['managementUrl']?.toString(),
+    storeAccountToken: json['storeAccountToken']?.toString() ?? '',
     documentScans: AccessFeatureUsage.fromJson(
       json['features'] is Map<String, dynamic> &&
               (json['features'] as Map<String, dynamic>)['documentScans']
@@ -246,7 +276,10 @@ class AccessFeatureUsage {
 }
 
 Future<SubscriptionPlanMatrix> getSubscriptionPlans() async {
-  final response = await apiGet('${ApiConfig.apiBase}/api/v1/payments/plans');
+  final client = paymentClientType();
+  final response = await apiGet(
+    '${ApiConfig.apiBase}/api/v1/payments/plans?client=$client',
+  );
   final data = _dataMap(response);
   final plans = data['plans'] is List
       ? (data['plans'] as List)
@@ -256,6 +289,9 @@ Future<SubscriptionPlanMatrix> getSubscriptionPlans() async {
       : <SubscriptionPlan>[];
   return SubscriptionPlanMatrix(
     effectiveFrom: data['effectiveFrom']?.toString() ?? '',
+    clientType: data['clientType']?.toString() ?? client,
+    checkoutMode: data['checkoutMode']?.toString() ?? checkoutModeInApp,
+    store: data['store']?.toString(),
     plans: plans,
   );
 }
@@ -267,25 +303,40 @@ Future<AccessSnapshot> getAccessSnapshot() async {
   return snapshot;
 }
 
-Future<PremiumSubscription> createPremiumSubscription() async {
-  final response = await apiPost(
-    '${ApiConfig.apiBase}/api/v1/payments/premium/subscription',
-    null,
-  );
-  return PremiumSubscription.fromJson(_dataMap(response));
-}
-
-Future<AccessSnapshot> verifyPremiumSubscription({
-  required String subscriptionId,
-  required String paymentId,
-  required String signature,
+Future<String> startStoreCheckout({
+  required String store,
+  required String productId,
+  required String billingInterval,
 }) async {
   final response = await apiPost(
-    '${ApiConfig.apiBase}/api/v1/payments/premium/verify',
+    '${ApiConfig.apiBase}/api/v1/payments/store/checkout',
     {
-      'razorpay_subscription_id': subscriptionId,
-      'razorpay_payment_id': paymentId,
-      'razorpay_signature': signature,
+      'store': store,
+      'product_id': productId,
+      'billing_interval': billingInterval,
+    },
+  );
+  final accountToken = _dataMap(response)['storeAccountToken']?.toString() ?? '';
+  if (accountToken.isEmpty) {
+    throw const FormatException('The server returned an invalid response');
+  }
+  return accountToken;
+}
+
+Future<AccessSnapshot> verifyStorePurchase({
+  required String store,
+  required String productId,
+  required String verificationData,
+  String? purchaseId,
+}) async {
+  final response = await apiPost(
+    '${ApiConfig.apiBase}/api/v1/payments/store/verify',
+    {
+      'store': store,
+      'product_id': productId,
+      'verification_data': verificationData,
+      if (purchaseId != null && purchaseId.isNotEmpty)
+        'purchase_id': purchaseId,
     },
   );
   final snapshot = AccessSnapshot.fromJson(_dataMap(response));
