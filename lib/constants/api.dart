@@ -32,7 +32,8 @@ class ApiConfig {
           api.host.isEmpty ||
           api.host == 'localhost')
         'API_BASE must be the https:// address of the server.',
-      if (!_isBase64(authSaltBase64))
+      // The website may run without a salt, so only a malformed one is wrong.
+      if (authSaltBase64.isNotEmpty && !_isBase64(authSaltBase64))
         'AUTH_SALT must be the same value as VITE_AUTH_SALT on the website.',
     ];
   }

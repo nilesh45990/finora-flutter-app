@@ -18,14 +18,14 @@ samples, guidance on mobile development, and a full API reference.
 
 ## Release builds
 
-A release build needs both settings below. Without them the app shows a
-"cannot start" screen that names the missing setting. `AUTH_SALT` must be the
-same value as `VITE_AUTH_SALT` on the website, or existing users cannot log in.
+A release build needs `API_BASE`. Without it the app shows a "cannot start"
+screen that names the setting. `AUTH_SALT` must be exactly the same as
+`VITE_AUTH_SALT` on the live website, or existing users cannot log in. The live
+website has no salt, so leave `AUTH_SALT` out unless that changes.
 
 ```bash
 flutter build appbundle --release \
   --dart-define=API_BASE=https://your-server.example \
-  --dart-define=AUTH_SALT=your-base64-salt \
   --dart-define=SUPPORT_EMAIL=support@your-domain.example \
   --dart-define=SENTRY_DSN=https://your-key@your-org.ingest.sentry.io/your-project
 ```
