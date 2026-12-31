@@ -134,6 +134,9 @@ const Set<String> _periodIndependentPageIds = {
   'reports',
 };
 
+/// Widest layout that uses the phone top bar and bottom navigation.
+const double appPhoneMaxWidth = 640;
+
 class AppShell extends StatefulWidget {
   final String title;
   final String sub;
@@ -142,6 +145,12 @@ class AppShell extends StatefulWidget {
   final Color? backgroundColor;
   final Future<void> Function(String id)? onNavigate;
   final String backRoute;
+
+  /// Lets the body run edge to edge on phones instead of adding page padding.
+  final bool fullWidthOnPhone;
+
+  /// Shows an info button in the top bar when set.
+  final VoidCallback? onInfo;
 
   const AppShell({
     super.key,
@@ -152,6 +161,8 @@ class AppShell extends StatefulWidget {
     this.backgroundColor,
     this.onNavigate,
     this.backRoute = '/dashboard',
+    this.fullWidthOnPhone = false,
+    this.onInfo,
   });
 
   @override
@@ -499,7 +510,7 @@ class _AppShellState extends State<AppShell> {
             ? const EdgeInsets.symmetric(horizontal: 28, vertical: 24)
             : constraints.maxWidth > 880
             ? const EdgeInsets.all(20)
-            : constraints.maxWidth > 640
+            : constraints.maxWidth > appPhoneMaxWidth
             ? const EdgeInsets.symmetric(horizontal: 16, vertical: 18)
             : EdgeInsets.fromLTRB(
                 widget.selectedId == 'dashboard' ? 20 : 14,
@@ -519,20 +530,23 @@ class _AppShellState extends State<AppShell> {
           onBell: () => _go('notifications'),
           onAvatar: _showAvatarMenu,
           onBack: _goBack,
+          onInfo: widget.onInfo,
         );
-        final content = constraints.maxWidth <= 640
+        final content = constraints.maxWidth <= appPhoneMaxWidth
             ? Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   topBar,
                   Expanded(
                     child: Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        widget.selectedId == 'dashboard' ? 20 : 14,
-                        16,
-                        widget.selectedId == 'dashboard' ? 20 : 14,
-                        0,
-                      ),
+                      padding: widget.fullWidthOnPhone
+                          ? EdgeInsets.zero
+                          : EdgeInsets.fromLTRB(
+                              widget.selectedId == 'dashboard' ? 20 : 14,
+                              16,
+                              widget.selectedId == 'dashboard' ? 20 : 14,
+                              0,
+                            ),
                       child: _pageBody(),
                     ),
                   ),
@@ -577,7 +591,7 @@ class _AppShellState extends State<AppShell> {
         }
 
         return AnnotatedRegion<SystemUiOverlayStyle>(
-          value: constraints.maxWidth <= 640
+          value: constraints.maxWidth <= appPhoneMaxWidth
               ? const SystemUiOverlayStyle(
                   statusBarColor: AppColors.primary,
                   statusBarIconBrightness: Brightness.light,
@@ -610,8 +624,11 @@ class _AppShellState extends State<AppShell> {
                 },
               ),
             ),
-            body: SafeArea(bottom: constraints.maxWidth > 640, child: content),
-            bottomNavigationBar: constraints.maxWidth <= 640
+            body: SafeArea(
+              bottom: constraints.maxWidth > appPhoneMaxWidth,
+              child: content,
+            ),
+            bottomNavigationBar: constraints.maxWidth <= appPhoneMaxWidth
                 ? _MobileBottomBar(
                     selectedId: widget.selectedId,
                     unreadCount: _unreadCount,
@@ -621,7 +638,7 @@ class _AppShellState extends State<AppShell> {
                 : null,
             floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
             floatingActionButton:
-                constraints.maxWidth > 640 &&
+                constraints.maxWidth > appPhoneMaxWidth &&
                     widget.selectedId != 'chat-transactions'
                 ? _chatLauncher(constraints.maxWidth)
                 : null,
@@ -632,7 +649,7 @@ class _AppShellState extends State<AppShell> {
   }
 
   Widget _chatLauncher(double maxWidth) {
-    final compact = maxWidth <= 640;
+    final compact = maxWidth <= appPhoneMaxWidth;
     // NOTE: Do NOT set `alignment` on the Container here.
     // A Container with alignment + null width expands to maxWidth,
     // which is why the launcher was stretching into a full-width bar
@@ -1177,6 +1194,7 @@ class _TopBar extends StatelessWidget {
   final VoidCallback onAvatar;
   final VoidCallback onBack;
   final bool showPeriod;
+  final VoidCallback? onInfo;
 
   const _TopBar({
     required this.isHome,
@@ -1189,13 +1207,14 @@ class _TopBar extends StatelessWidget {
     required this.onBell,
     required this.onAvatar,
     required this.onBack,
+    this.onInfo,
   });
 
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final narrow = constraints.maxWidth <= 640;
+        final narrow = constraints.maxWidth <= appPhoneMaxWidth;
         if (narrow) {
           final condensedPeriod = constraints.maxWidth < 400;
           return Container(
@@ -1232,6 +1251,12 @@ class _TopBar extends StatelessWidget {
                     inverted: true,
                   ),
                 ],
+                if (onInfo != null)
+                  _HeaderIconButton(
+                    icon: Icons.info_outline_rounded,
+                    tooltip: 'About $title',
+                    onTap: onInfo!,
+                  ),
                 const SizedBox(width: 4),
                 _BellButton(
                   unreadCount: unreadCount,
@@ -1286,6 +1311,14 @@ class _TopBar extends StatelessWidget {
                   ),
                   if (!narrow && showPeriod) const _PeriodPill(),
                   if (!narrow && showPeriod) const SizedBox(width: 12),
+                  if (onInfo != null) ...[
+                    _ToolButton(
+                      icon: Icons.info_outline_rounded,
+                      tooltip: 'About $title',
+                      onTap: onInfo!,
+                    ),
+                    const SizedBox(width: 12),
+                  ],
                   _BellButton(unreadCount: unreadCount, onTap: onBell),
                   const SizedBox(width: 12),
                   _AvatarButton(

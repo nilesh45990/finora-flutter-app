@@ -13,6 +13,22 @@ import '../widgets/app_shell.dart';
 const int _historyPageSize = 10;
 const int _liabilityPaymentCategoryId = 10;
 
+const String _preparingText = 'Preparing your review…';
+const String _safetyNote =
+    'Never share OTPs, PINs, passwords, CVVs, or full account numbers.';
+
+enum _QuickStep {
+  amount,
+  transferType,
+  category,
+  liability,
+  source,
+  destination,
+  paymentMethod,
+  date,
+  details,
+}
+
 enum _MessageKind { user, assistant, transaction }
 
 class _QuickFlow {
@@ -29,6 +45,9 @@ class _QuickFlow {
   int? destinationId;
   DateTime? date;
   String? error;
+
+  /// Answered step the user reopened; null follows the normal order.
+  _QuickStep? editing;
 
   _QuickFlow({required this.options});
 
@@ -74,17 +93,19 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
   final _quickAmountController = TextEditingController();
   final _quickNoteController = TextEditingController();
   final _scrollController = ScrollController();
+  final _quickFlowKey = GlobalKey();
   final List<_ChatMessage> _messages = [];
   ChatUsage? _usage;
   bool _loading = true;
-  bool _sending = false;
   bool _loadingOlder = false;
   bool _hasOlder = false;
-  bool _guidedMenuOpen = false;
+  String? _busyText;
   int _historyOffset = 0;
   String? _workingDraftId;
   _QuickFlow? _quickFlow;
   List<ChatQuickSuggestion> _suggestions = const [];
+
+  bool get _sending => _busyText != null;
 
   @override
   void initState() {
@@ -140,7 +161,7 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
 
   Future<void> _addSuggestion(ChatQuickSuggestion suggestion) async {
     if (_sending) return;
-    setState(() => _sending = true);
+    setState(() => _busyText = _preparingText);
     try {
       final draft = await createChatQuickDraft({
         'intent': suggestion.type,
@@ -177,7 +198,7 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
       if (mounted) _addAssistantError(error);
     } finally {
       if (mounted) {
-        setState(() => _sending = false);
+        setState(() => _busyText = null);
         _scrollToBottom();
       }
     }
@@ -259,6 +280,23 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
     });
   }
 
+  /// Brings the current question into view, starting from its top when it is
+  /// taller than the screen.
+  void _scrollToQuickFlow() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final target = _quickFlowKey.currentContext;
+      if (target == null) {
+        _scrollToBottom();
+        return;
+      }
+      Scrollable.ensureVisible(
+        target,
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOut,
+      );
+    });
+  }
+
   void _addAssistantError(Object error) {
     final message = error is ApiException
         ? error.message
@@ -283,8 +321,7 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
     _quickAmountController.clear();
     _quickNoteController.clear();
     setState(() {
-      _sending = true;
-      _guidedMenuOpen = false;
+      _busyText = 'Reading your transaction…';
       _quickFlow = null;
       _messages.add(
         _ChatMessage(
@@ -321,7 +358,7 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
       _addAssistantError(error);
     } finally {
       if (mounted) {
-        setState(() => _sending = false);
+        setState(() => _busyText = null);
         _scrollToBottom();
       }
     }
@@ -374,7 +411,7 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
   }) async {
     if (_sending) return;
     setState(() {
-      _sending = true;
+      _busyText = 'Loading your options…';
       _quickFlow = null;
     });
     try {
@@ -383,7 +420,6 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
       setState(() {
         _quickAmountController.clear();
         _quickNoteController.clear();
-        _guidedMenuOpen = false;
         _quickFlow = _QuickFlow(options: options)
           ..categoryId = debtPayment ? _liabilityPaymentCategoryId : null;
       });
@@ -391,7 +427,7 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
     } catch (error) {
       if (mounted) _addAssistantError(error);
     } finally {
-      if (mounted) setState(() => _sending = false);
+      if (mounted) setState(() => _busyText = null);
     }
   }
 
@@ -414,7 +450,7 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
 
     setState(() {
       flow.error = null;
-      _sending = true;
+      _busyText = _preparingText;
     });
     try {
       final draft = await createChatQuickDraft({
@@ -435,7 +471,6 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
       if (!mounted) return;
       setState(() {
         _usage = draft.usage;
-        _guidedMenuOpen = false;
         _quickFlow = null;
         _quickAmountController.clear();
         _quickNoteController.clear();
@@ -457,7 +492,7 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
       if (mounted) _addAssistantError(error);
     } finally {
       if (mounted) {
-        setState(() => _sending = false);
+        setState(() => _busyText = null);
         _scrollToBottom();
       }
     }
@@ -476,250 +511,175 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
 
   @override
   Widget build(BuildContext context) {
+    final isPhone = MediaQuery.sizeOf(context).width <= appPhoneMaxWidth;
+    final chat = Column(
+      children: [
+        Expanded(child: _conversation()),
+        if (_quickFlow == null) _composer(),
+      ],
+    );
     return AppShell(
       title: 'Chat Agent',
       sub: 'Record transactions in your own words',
       selectedId: 'chat-transactions',
-      backgroundColor: AppColors.surfaceSubtle,
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 920),
-          child: Container(
-            margin: const EdgeInsets.only(top: 12),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: AppRadii.card,
-              border: Border.all(color: AppColors.line),
+      backgroundColor: isPhone ? Colors.white : AppColors.surfaceSubtle,
+      fullWidthOnPhone: true,
+      onInfo: _showChatInfo,
+      body: isPhone
+          ? chat
+          : Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 920),
+                child: Container(
+                  margin: const EdgeInsets.only(top: 12),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: AppRadii.card,
+                    border: Border.all(color: AppColors.line),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: chat,
+                ),
+              ),
             ),
-            clipBehavior: Clip.antiAlias,
-            child: Column(
-              children: [
-                _entryModeHeader(),
-                Expanded(child: _conversation()),
-                if (_quickFlow == null) _composer() else _guidedFooter(),
-              ],
-            ),
+    );
+  }
+
+  void _showChatInfo() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Using Chat Agent',
+                style: textStyle(
+                  AppTextSizes.title,
+                  weight: FontWeight.w600,
+                  color: AppColors.ink,
+                ),
+              ),
+              const SizedBox(height: 16),
+              _infoRow(
+                Icons.chat_bubble_outline_rounded,
+                'Describe it in your own words, or tap Expense, Income, Transfer, or Debt payment for step-by-step entry.',
+              ),
+              _infoRow(
+                Icons.fact_check_outlined,
+                'Check every draft. Nothing is saved until you confirm.',
+              ),
+              _infoRow(Icons.shield_outlined, _safetyNote),
+            ],
           ),
         ),
       ),
     );
   }
 
-  Widget _entryModeHeader() {
-    final guidedActive = _quickFlow != null;
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(18, 14, 18, 12),
-      decoration: const BoxDecoration(
-        color: AppColors.surfaceSubtle,
-        border: Border(bottom: BorderSide(color: AppColors.line)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 34,
-                height: 34,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: AppColors.primarySoft,
-                  borderRadius: AppRadii.control,
-                ),
-                child: Icon(
-                  guidedActive
-                      ? Icons.checklist_rounded
-                      : Icons.chat_bubble_outline_rounded,
-                  size: 18,
-                  color: AppColors.primary,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      guidedActive
-                          ? 'Guided entry in progress'
-                          : 'How would you like to add it?',
-                      style: textStyle(
-                        AppTextSizes.body,
-                        weight: FontWeight.w600,
-                        color: AppColors.ink,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      guidedActive
-                          ? 'Answer one question at a time. The chat box is hidden until you finish or exit.'
-                          : 'Type what happened below, or use guided entry for step-by-step help.',
-                      style: GoogleFonts.dmSans(
-                        fontSize: AppTextSizes.small,
-                        height: 1.35,
-                        color: AppColors.muted,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              if (guidedActive)
-                TextButton(
-                  onPressed: _sending
-                      ? null
-                      : () => setState(() => _quickFlow = null),
-                  child: const Text('Exit'),
-                )
-              else
-                OutlinedButton.icon(
-                  onPressed: _sending
-                      ? null
-                      : () =>
-                            setState(() => _guidedMenuOpen = !_guidedMenuOpen),
-                  icon: Icon(
-                    _guidedMenuOpen
-                        ? Icons.expand_less_rounded
-                        : Icons.format_list_bulleted_rounded,
-                    size: 17,
-                  ),
-                  label: Text(
-                    _guidedMenuOpen ? 'Hide guided entry' : 'Guided entry',
-                  ),
-                ),
-            ],
-          ),
-          if (!guidedActive && _suggestions.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            _suggestionRow(),
-          ],
-          if (_guidedMenuOpen && !guidedActive) ...[
-            const SizedBox(height: 12),
-            Text(
-              'What do you want to record?',
-              style: textStyle(
-                AppTextSizes.small,
-                weight: FontWeight.w600,
-                color: AppColors.fieldLabel,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                _quickChip('expense', Icons.north_east_rounded, 'Expense'),
-                _quickChip('income', Icons.south_west_rounded, 'Income'),
-                _quickChip('transfer', Icons.swap_horiz_rounded, 'Transfer'),
-                ActionChip(
-                  onPressed: _sending
-                      ? null
-                      : () => _openQuickAction('expense', debtPayment: true),
-                  avatar: const Icon(
-                    Icons.receipt_long_rounded,
-                    size: 17,
-                    color: AppColors.primary,
-                  ),
-                  label: const Text('Debt payment'),
-                  labelStyle: textStyle(
-                    AppTextSizes.small,
-                    weight: FontWeight.w600,
-                    color: AppColors.ink,
-                  ),
-                  backgroundColor: Colors.white,
-                  side: const BorderSide(color: AppColors.cardBorder),
-                  shape: RoundedRectangleBorder(borderRadius: AppRadii.card),
-                ),
-              ],
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _guidedFooter() => Container(
-    width: double.infinity,
-    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
-    decoration: const BoxDecoration(
-      color: AppColors.surfaceSubtle,
-      border: Border(top: BorderSide(color: AppColors.line)),
-    ),
+  Widget _infoRow(IconData icon, String text) => Padding(
+    padding: const EdgeInsets.only(bottom: 14),
     child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Icon(Icons.checklist_rounded, size: 17, color: AppColors.primary),
-        const SizedBox(width: 8),
+        Icon(icon, size: 20, color: AppColors.primary),
+        const SizedBox(width: 12),
         Expanded(
           child: Text(
-            'Guided entry is active. Continue with the question above.',
-            style: textStyle(AppTextSizes.small, color: AppColors.bodyText),
+            text,
+            style: textStyle(AppTextSizes.label, color: AppColors.bodyText),
           ),
         ),
       ],
     ),
   );
 
-  Widget _suggestionRow() {
+  Widget _quickActionRow() {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      child: Row(
+        children: [
+          _quickChip(Icons.north_east_rounded, 'Expense', 'expense'),
+          _quickChip(Icons.south_west_rounded, 'Income', 'income'),
+          _quickChip(Icons.swap_horiz_rounded, 'Transfer', 'transfer'),
+          _quickChip(
+            Icons.receipt_long_rounded,
+            'Debt payment',
+            'expense',
+            debtPayment: true,
+          ),
+          ..._suggestionChips(),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _suggestionChips() {
     final today = DateFormat('yyyy-MM-dd').format(DateTime.now());
     String dueLabel(String? dueDate) {
       if (dueDate == null || dueDate == today) return 'due today';
       return dueDate.compareTo(today) < 0 ? 'overdue' : 'due tomorrow';
     }
 
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: [
-          for (final suggestion in _suggestions)
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: ActionChip(
-                onPressed: _sending ? null : () => _addSuggestion(suggestion),
-                avatar: Icon(
-                  suggestion.isDue
-                      ? Icons.schedule_rounded
-                      : Icons.replay_rounded,
-                  size: 16,
-                  color: suggestion.isDue
-                      ? AppColors.warning
-                      : AppColors.primary,
-                ),
-                label: Text(
-                  '${suggestion.label} · ${_money.format(suggestion.amount)} · '
-                  '${suggestion.isDue ? dueLabel(suggestion.recurringDueDate) : suggestion.sourceAccountName}',
-                ),
-                labelStyle: textStyle(
-                  AppTextSizes.small,
-                  weight: FontWeight.w600,
-                  color: AppColors.ink,
-                ),
-                backgroundColor: suggestion.isDue
-                    ? AppColors.warningSoft
-                    : Colors.white,
-                side: const BorderSide(color: AppColors.cardBorder),
-                shape: RoundedRectangleBorder(borderRadius: AppRadii.card),
-              ),
+    return [
+      for (final suggestion in _suggestions)
+        Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: ActionChip(
+            onPressed: _sending ? null : () => _addSuggestion(suggestion),
+            avatar: Icon(
+              suggestion.isDue ? Icons.schedule_rounded : Icons.replay_rounded,
+              size: 16,
+              color: suggestion.isDue ? AppColors.warning : AppColors.primary,
             ),
-        ],
-      ),
-    );
+            label: Text(
+              '${suggestion.label} · ${_money.format(suggestion.amount)} · '
+              '${suggestion.isDue ? dueLabel(suggestion.recurringDueDate) : suggestion.sourceAccountName}',
+            ),
+            labelStyle: textStyle(
+              AppTextSizes.small,
+              weight: FontWeight.w600,
+              color: AppColors.ink,
+            ),
+            backgroundColor: suggestion.isDue
+                ? AppColors.warningSoft
+                : Colors.white,
+            side: const BorderSide(color: AppColors.cardBorder),
+            shape: RoundedRectangleBorder(borderRadius: AppRadii.card),
+          ),
+        ),
+    ];
   }
 
-  Widget _quickChip(String intent, IconData icon, String label) {
-    return ActionChip(
-      onPressed: _sending ? null : () => _openQuickAction(intent),
-      avatar: Icon(icon, size: 17, color: AppColors.primary),
-      label: Text(label),
-      labelStyle: textStyle(
-        AppTextSizes.small,
-        weight: FontWeight.w600,
-        color: AppColors.ink,
+  Widget _quickChip(
+    IconData icon,
+    String label,
+    String intent, {
+    bool debtPayment = false,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: ActionChip(
+        onPressed: _sending
+            ? null
+            : () => _openQuickAction(intent, debtPayment: debtPayment),
+        avatar: Icon(icon, size: 17, color: AppColors.primary),
+        label: Text(label),
+        labelStyle: textStyle(
+          AppTextSizes.small,
+          weight: FontWeight.w600,
+          color: AppColors.ink,
+        ),
+        backgroundColor: Colors.white,
+        side: const BorderSide(color: AppColors.cardBorder),
+        shape: RoundedRectangleBorder(borderRadius: AppRadii.card),
       ),
-      backgroundColor: Colors.white,
-      side: const BorderSide(color: AppColors.cardBorder),
-      shape: RoundedRectangleBorder(borderRadius: AppRadii.card),
     );
   }
 
@@ -750,8 +710,9 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
             ),
           if (_messages.isEmpty && _quickFlow == null && !_sending) _welcome(),
           ..._messages.map(_message),
-          if (_quickFlow != null) _quickConversation(_quickFlow!),
-          if (_sending) _thinking(),
+          if (_quickFlow != null)
+            KeyedSubtree(key: _quickFlowKey, child: _guidedEntry(_quickFlow!)),
+          if (_busyText != null) _busyBubble(_busyText!),
         ],
       ),
     );
@@ -767,7 +728,7 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
         borderRadius: AppRadii.card,
       ),
       child: Text(
-        'Type what happened in your own words, for example: “Paid ₹450 for groceries from HDFC via UPI today.” Prefer a form? Choose Guided entry above. Nothing saves until you confirm.',
+        'Type what happened, for example: “Paid ₹450 for groceries from HDFC via UPI today.” Or tap an option below to go step by step. Nothing saves until you confirm.\n\n$_safetyNote',
         style: GoogleFonts.dmSans(height: 1.45, color: AppColors.bodyText),
       ),
     ),
@@ -780,308 +741,361 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
     return liability.regularPaymentAmount;
   }
 
-  Widget _quickConversation(_QuickFlow flow) {
-    void update(VoidCallback change) {
-      setState(change);
-      _scrollToBottom();
-    }
+  List<_QuickStep> _quickSteps(_QuickFlow flow) {
+    final account = _account(flow.options.accounts, flow.sourceAccountId);
+    final isCashAccount = account?.type.toLowerCase() == 'cash';
+    return [
+      if (!flow.isLiabilityPayment) _QuickStep.amount,
+      if (flow.isTransfer) _QuickStep.transferType else _QuickStep.category,
+      if (flow.isLiabilityPayment) _QuickStep.liability,
+      _QuickStep.source,
+      if (flow.isTransfer)
+        _QuickStep.destination
+      else if (!flow.isLiabilityPayment && !isCashAccount)
+        _QuickStep.paymentMethod,
+      _QuickStep.date,
+    ];
+  }
 
-    final children = <Widget>[];
+  bool _isAnswered(_QuickFlow flow, _QuickStep step) => switch (step) {
+    _QuickStep.amount => flow.amountConfirmed,
+    _QuickStep.transferType => flow.destinationType != null,
+    _QuickStep.category => flow.categoryId != null,
+    _QuickStep.liability => flow.liabilityId != null,
+    _QuickStep.source => flow.sourceAccountId != null,
+    _QuickStep.destination => flow.destinationId != null,
+    _QuickStep.paymentMethod => flow.paymentMethodChosen,
+    _QuickStep.date => flow.date != null,
+    _QuickStep.details => false,
+  };
 
-    if (!flow.isLiabilityPayment) {
-      if (!flow.amountConfirmed) {
-        children.add(_quickAmountPrompt(flow, update));
-        return Column(children: children);
-      }
-      children.add(
-        _quickEditableAnswer(
-          _money.format(double.parse(_quickAmountController.text.trim())),
-          'Change amount',
-          () => update(() => flow.amountConfirmed = false),
-        ),
-      );
-    }
-
-    if (flow.isTransfer) {
-      children.add(
-        _quickPrompt(
-          'What would you like to record?',
-          'Choose money movement or planning progress.',
-          [
-            _quickChoice(
-              'Move money to another account',
-              Icons.account_balance_outlined,
-              () => update(() {
-                flow.destinationType = 'ACCOUNT';
-                flow.sourceAccountId = null;
-                flow.destinationId = null;
-                flow.date = null;
-              }),
-              selected: flow.destinationType == 'ACCOUNT',
+  String _answerLabel(_QuickFlow flow, _QuickStep step) => switch (step) {
+    _QuickStep.amount => _money.format(
+      double.tryParse(_quickAmountController.text.trim()) ?? 0,
+    ),
+    _QuickStep.transferType =>
+      flow.destinationType == 'GOAL' ? 'Savings goal' : 'Move money',
+    _QuickStep.category =>
+      flow.isLiabilityPayment
+          ? 'Debt payment'
+          : _optionName(flow.options.categories, flow.categoryId),
+    _QuickStep.liability => _selectedLiability(flow)?.name ?? 'Debt',
+    _QuickStep.source => _accountName(
+      flow.options.accounts,
+      flow.sourceAccountId,
+    ),
+    _QuickStep.destination =>
+      '→ ${_optionName(_destinationOptions(flow), flow.destinationId)}',
+    _QuickStep.paymentMethod =>
+      flow.paymentMethodId == null
+          ? 'Default method'
+          : _optionName(
+              _account(
+                    flow.options.accounts,
+                    flow.sourceAccountId,
+                  )?.paymentMethods ??
+                  const [],
+              flow.paymentMethodId,
             ),
-            _quickChoice(
-              'Savings-goal progress',
-              Icons.flag_outlined,
-              () => update(() {
-                flow.destinationType = 'GOAL';
-                flow.sourceAccountId = null;
-                flow.destinationId = null;
-                flow.date = null;
-              }),
-              selected: flow.destinationType == 'GOAL',
+    _QuickStep.date => DateFormat('d MMM y').format(flow.date!),
+    _QuickStep.details => '',
+  };
+
+  ChatLiabilityOption? _selectedLiability(_QuickFlow flow) =>
+      _liabilityPaymentOptions(flow)
+          .where((item) => item.id == flow.liabilityId)
+          .firstOrNull;
+
+  List<ChatOption> _destinationOptions(_QuickFlow flow) =>
+      flow.destinationType == 'GOAL'
+      ? flow.options.goals
+      : flow.options.accounts
+            .where((account) => account.id != flow.sourceAccountId)
+            .toList();
+
+  /// Applies an answer, then moves on to the next unanswered question.
+  void _answerQuickStep(_QuickFlow flow, VoidCallback change) {
+    setState(() {
+      change();
+      flow.error = null;
+      flow.editing = null;
+    });
+    _scrollToQuickFlow();
+  }
+
+  void _editQuickStep(_QuickFlow flow, _QuickStep step) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      flow.error = null;
+      if (step == _QuickStep.amount) {
+        flow.amountConfirmed = false;
+        flow.editing = null;
+      } else {
+        flow.editing = step;
+      }
+    });
+    _scrollToQuickFlow();
+  }
+
+  /// Shows earlier answers as chips and only the current question in full.
+  Widget _guidedEntry(_QuickFlow flow) {
+    final steps = _quickSteps(flow);
+    final current =
+        flow.editing ??
+        steps.where((step) => !_isAnswered(flow, step)).firstOrNull ??
+        _QuickStep.details;
+    final answered = steps
+        .where((step) => step != current && _isAnswered(flow, step))
+        .toList();
+    final title = flow.isLiabilityPayment
+        ? 'New debt payment'
+        : 'New ${flow.intent}';
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                title,
+                style: textStyle(
+                  AppTextSizes.bodyLarge,
+                  weight: FontWeight.w600,
+                  color: AppColors.ink,
+                ),
+              ),
+            ),
+            TextButton(
+              onPressed: _sending
+                  ? null
+                  : () => setState(() => _quickFlow = null),
+              child: const Text('Exit'),
             ),
           ],
         ),
-      );
-      if (flow.destinationType == null) return Column(children: children);
-      children.add(
-        _quickAnswer(
-          flow.destinationType == 'GOAL'
-              ? 'Savings-goal progress'
-              : 'Move money to another account',
-        ),
-      );
-    } else {
-      if (!flow.isLiabilityPayment) {
-        children.add(_quickCategoryPrompt(flow, update));
-      }
-      if (flow.categoryId == null) return Column(children: children);
-      children.add(
-        _quickAnswer(
-          flow.isLiabilityPayment
-              ? 'Debt payment'
-              : _optionName(flow.options.categories, flow.categoryId),
-        ),
-      );
-
-      if (flow.isLiabilityPayment) {
-        final liabilityOptions = _liabilityPaymentOptions(flow);
-        children.add(
-          _quickPrompt(
-            'Which loan or debt are you paying?',
-            'Choose one debt. Full and partial payments are supported.',
-            liabilityOptions
-                .map(
-                  (liability) => _quickChoice(
-                    '${liability.name} · ${_money.format(_liabilityDue(flow, liability))} due',
-                    Icons.credit_card_outlined,
-                    () => update(() {
-                      flow.liabilityId = liability.id;
-                      _quickAmountController.text = _amountInputValue(
-                        _liabilityDue(flow, liability),
-                      );
-                      flow.sourceAccountId = null;
-                      flow.paymentMethodId = null;
-                      flow.paymentMethodChosen = false;
-                      flow.date = null;
-                    }),
-                    selected: flow.liabilityId == liability.id,
+        if (answered.isNotEmpty) ...[
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final step in answered)
+                ActionChip(
+                  onPressed: _sending ? null : () => _editQuickStep(flow, step),
+                  tooltip: 'Change ${_answerLabel(flow, step)}',
+                  avatar: const Icon(
+                    Icons.edit_outlined,
+                    size: 15,
+                    color: AppColors.primary,
                   ),
-                )
-                .toList(),
-          ),
-        );
-        if (flow.liabilityId == null) return Column(children: children);
-        final liability = liabilityOptions.firstWhere(
-          (item) => item.id == flow.liabilityId,
-        );
-        children.add(
-          _quickAnswer(
-            '${liability.name} · ${_money.format(_liabilityDue(flow, liability))} due',
-          ),
-        );
-      }
-    }
-
-    children.add(
-      _quickPrompt(
-        flow.isLiabilityPayment
-            ? 'Which account did you pay from?'
-            : flow.intent == 'income'
-            ? 'Which account received it?'
-            : flow.isTransfer && flow.destinationType == 'GOAL'
-            ? 'Which account is this progress associated with?'
-            : 'Which account was it from?',
-        flow.isTransfer && flow.destinationType == 'GOAL'
-            ? 'For context only. Its balance will not change.'
-            : 'Choose one of your accounts.',
-        flow.options.accounts
-            .where((account) {
-              if (!flow.isLiabilityPayment || flow.liabilityId == null) {
-                return true;
-              }
-              final liability = _liabilityPaymentOptions(flow)
-                  .firstWhere((item) => item.id == flow.liabilityId);
-              return liability.linkedAccountId == null ||
-                  account.id != liability.linkedAccountId;
-            })
-            .map(
-              (account) => _quickChoice(
-                '${account.name}${account.isDefault ? ' · Default' : ''}',
-                Icons.account_balance_wallet_outlined,
-                () => update(() {
-                  flow.sourceAccountId = account.id;
-                  if (flow.destinationId == account.id) {
-                    flow.destinationId = null;
-                  }
-                  flow.paymentMethodId = null;
-                  flow.paymentMethodChosen =
-                      account.type.toLowerCase() == 'cash';
-                  flow.date = null;
-                }),
-                selected: flow.sourceAccountId == account.id,
-              ),
-            )
-            .toList(),
-      ),
-    );
-    if (flow.sourceAccountId == null) return Column(children: children);
-    children.add(
-      _quickAnswer(_accountName(flow.options.accounts, flow.sourceAccountId)),
-    );
-
-    if (flow.isTransfer) {
-      final destinations = flow.destinationType == 'GOAL'
-          ? flow.options.goals
-          : flow.options.accounts
-                .where((account) => account.id != flow.sourceAccountId)
-                .toList();
-      children.add(
-        _quickPrompt(
-          flow.destinationType == 'GOAL'
-              ? 'Which goal do you want to update?'
-              : 'Which account should receive it?',
-          flow.destinationType == 'GOAL'
-              ? 'Choose an active savings goal. No money will move.'
-              : 'Choose a different account.',
-          destinations
-              .map(
-                (destination) => _quickChoice(
-                  destination.name,
-                  flow.destinationType == 'GOAL'
-                      ? Icons.flag_outlined
-                      : Icons.account_balance_outlined,
-                  () => update(() {
-                    flow.destinationId = destination.id;
-                    flow.date = null;
-                  }),
-                  selected: flow.destinationId == destination.id,
+                  label: Text(_answerLabel(flow, step)),
+                  labelStyle: textStyle(
+                    AppTextSizes.small,
+                    weight: FontWeight.w600,
+                    color: AppColors.primaryStrong,
+                  ),
+                  backgroundColor: AppColors.primarySoft,
+                  side: BorderSide.none,
+                  shape: RoundedRectangleBorder(borderRadius: AppRadii.card),
                 ),
-              )
-              .toList(),
-        ),
-      );
-      if (flow.destinationId == null) return Column(children: children);
-      children.add(_quickAnswer(_optionName(destinations, flow.destinationId)));
-    } else if (!flow.isLiabilityPayment) {
-      final account = _account(flow.options.accounts, flow.sourceAccountId);
-      final isCashAccount = account?.type.toLowerCase() == 'cash';
-      if (!isCashAccount) {
-        children.add(
-          _quickPrompt(
-            flow.intent == 'income'
-                ? 'How was it received?'
-                : 'How was it paid?',
-            'Use the account default or choose a method.',
-            [
-              _quickChoice(
-                'Use account default',
-                Icons.auto_awesome_outlined,
-                () => update(() {
-                  flow.paymentMethodChosen = true;
-                  flow.paymentMethodId = null;
-                  flow.date = null;
-                }),
-                selected:
-                    flow.paymentMethodChosen && flow.paymentMethodId == null,
-              ),
-              ...?account?.paymentMethods.map(
-                (method) => _quickChoice(
-                  method.name,
-                  Icons.payments_outlined,
-                  () => update(() {
-                    flow.paymentMethodChosen = true;
-                    flow.paymentMethodId = method.id;
-                    flow.date = null;
-                  }),
-                  selected: flow.paymentMethodId == method.id,
-                ),
-              ),
             ],
           ),
-        );
-        if (!flow.paymentMethodChosen) return Column(children: children);
-        children.add(
-          _quickAnswer(
-            flow.paymentMethodId == null
-                ? 'Use account default'
-                : _optionName(
-                    account?.paymentMethods ?? const [],
-                    flow.paymentMethodId,
-                  ),
-          ),
-        );
-      }
-    }
-
-    final today = DateTime.now();
-    final yesterday = today.subtract(const Duration(days: 1));
-    children.add(
-      _quickPrompt(
-        'When did it happen?',
-        'Choose a date for this transaction.',
-        [
-          _quickChoice(
-            'Today',
-            Icons.today_outlined,
-            () => update(() => flow.date = DateTime.now()),
-            selected: DateUtils.isSameDay(flow.date, today),
-          ),
-          _quickChoice(
-            'Yesterday',
-            Icons.history_rounded,
-            () => update(
-              () =>
-                  flow.date = DateTime.now().subtract(const Duration(days: 1)),
-            ),
-            selected: DateUtils.isSameDay(flow.date, yesterday),
-          ),
-          _quickChoice(
-            flow.date != null &&
-                    !DateUtils.isSameDay(flow.date, today) &&
-                    !DateUtils.isSameDay(flow.date, yesterday)
-                ? DateFormat('d MMM y').format(flow.date!)
-                : 'Another date',
-            Icons.calendar_month_outlined,
-            () => _pickQuickDate(flow),
-            selected:
-                flow.date != null &&
-                !DateUtils.isSameDay(flow.date, today) &&
-                !DateUtils.isSameDay(flow.date, yesterday),
-          ),
+          const SizedBox(height: 4),
         ],
-      ),
+        KeyedSubtree(
+          key: ValueKey(current),
+          child: _quickQuestion(flow, current),
+        ),
+      ],
     );
-    if (flow.date == null) return Column(children: children);
-    children.add(_quickAnswer(DateFormat('d MMM y').format(flow.date!)));
-    children.add(_quickDetails(flow));
-    return Column(children: children);
   }
 
-  Widget _quickAmountPrompt(
-    _QuickFlow flow,
-    void Function(VoidCallback) update,
-  ) {
+  Widget _quickQuestion(_QuickFlow flow, _QuickStep step) => switch (step) {
+    _QuickStep.amount => _quickAmountPrompt(flow),
+    _QuickStep.transferType => _quickTransferTypePrompt(flow),
+    _QuickStep.category => _quickCategoryPrompt(flow),
+    _QuickStep.liability => _quickLiabilityPrompt(flow),
+    _QuickStep.source => _quickSourcePrompt(flow),
+    _QuickStep.destination => _quickDestinationPrompt(flow),
+    _QuickStep.paymentMethod => _quickPaymentMethodPrompt(flow),
+    _QuickStep.date => _quickDatePrompt(flow),
+    _QuickStep.details => _quickDetails(flow),
+  };
+
+  Widget _quickTransferTypePrompt(_QuickFlow flow) {
+    Widget choice(String label, IconData icon, String type) => _quickChoice(
+      label,
+      icon,
+      () => _answerQuickStep(flow, () {
+        if (flow.destinationType != type) flow.destinationId = null;
+        flow.destinationType = type;
+      }),
+      selected: flow.destinationType == type,
+    );
+
+    return _quickPrompt(
+      'What would you like to record?',
+      'Choose money movement or planning progress.',
+      [
+        choice(
+          'Move money to another account',
+          Icons.account_balance_outlined,
+          'ACCOUNT',
+        ),
+        choice('Savings-goal progress', Icons.flag_outlined, 'GOAL'),
+      ],
+    );
+  }
+
+  Widget _quickLiabilityPrompt(_QuickFlow flow) => _quickPrompt(
+    'Which loan or debt are you paying?',
+    'Choose one debt. Full and partial payments are supported.',
+    [
+      for (final liability in _liabilityPaymentOptions(flow))
+        _quickChoice(
+          '${liability.name} · ${_money.format(_liabilityDue(flow, liability))} due',
+          Icons.credit_card_outlined,
+          () => _answerQuickStep(flow, () {
+            flow.liabilityId = liability.id;
+            _quickAmountController.text = _amountInputValue(
+              _liabilityDue(flow, liability),
+            );
+            if (liability.linkedAccountId != null &&
+                flow.sourceAccountId == liability.linkedAccountId) {
+              flow.sourceAccountId = null;
+            }
+          }),
+          selected: flow.liabilityId == liability.id,
+        ),
+    ],
+  );
+
+  Widget _quickSourcePrompt(_QuickFlow flow) {
+    final forGoal = flow.isTransfer && flow.destinationType == 'GOAL';
+    final linkedAccountId = flow.isLiabilityPayment
+        ? _selectedLiability(flow)?.linkedAccountId
+        : null;
+    return _quickPrompt(
+      flow.isLiabilityPayment
+          ? 'Which account did you pay from?'
+          : flow.intent == 'income'
+          ? 'Which account received it?'
+          : forGoal
+          ? 'Which account is this progress associated with?'
+          : 'Which account was it from?',
+      forGoal
+          ? 'For context only. Its balance will not change.'
+          : 'Choose one of your accounts.',
+      [
+        for (final account in flow.options.accounts)
+          if (linkedAccountId == null || account.id != linkedAccountId)
+            _quickChoice(
+              '${account.name}${account.isDefault ? ' · Default' : ''}',
+              Icons.account_balance_wallet_outlined,
+              () => _answerQuickStep(flow, () {
+                if (flow.sourceAccountId != account.id) {
+                  flow.paymentMethodId = null;
+                  flow.paymentMethodChosen = false;
+                }
+                flow.sourceAccountId = account.id;
+                if (!forGoal && flow.destinationId == account.id) {
+                  flow.destinationId = null;
+                }
+              }),
+              selected: flow.sourceAccountId == account.id,
+            ),
+      ],
+    );
+  }
+
+  Widget _quickDestinationPrompt(_QuickFlow flow) {
+    final forGoal = flow.destinationType == 'GOAL';
+    return _quickPrompt(
+      forGoal
+          ? 'Which goal do you want to update?'
+          : 'Which account should receive it?',
+      forGoal
+          ? 'Choose an active savings goal. No money will move.'
+          : 'Choose a different account.',
+      [
+        for (final destination in _destinationOptions(flow))
+          _quickChoice(
+            destination.name,
+            forGoal ? Icons.flag_outlined : Icons.account_balance_outlined,
+            () => _answerQuickStep(
+              flow,
+              () => flow.destinationId = destination.id,
+            ),
+            selected: flow.destinationId == destination.id,
+          ),
+      ],
+    );
+  }
+
+  Widget _quickPaymentMethodPrompt(_QuickFlow flow) {
+    final account = _account(flow.options.accounts, flow.sourceAccountId);
+    Widget choice(String label, IconData icon, int? id) => _quickChoice(
+      label,
+      icon,
+      () => _answerQuickStep(flow, () {
+        flow.paymentMethodChosen = true;
+        flow.paymentMethodId = id;
+      }),
+      selected: flow.paymentMethodChosen && flow.paymentMethodId == id,
+    );
+
+    return _quickPrompt(
+      flow.intent == 'income' ? 'How was it received?' : 'How was it paid?',
+      'Use the account default or choose a method.',
+      [
+        choice('Use account default', Icons.auto_awesome_outlined, null),
+        ...?account?.paymentMethods.map(
+          (method) => choice(method.name, Icons.payments_outlined, method.id),
+        ),
+      ],
+    );
+  }
+
+  Widget _quickDatePrompt(_QuickFlow flow) {
+    final today = DateTime.now();
+    final yesterday = DateTime(today.year, today.month, today.day - 1);
+    final isToday = DateUtils.isSameDay(flow.date, today);
+    final isYesterday = DateUtils.isSameDay(flow.date, yesterday);
+    final isOther = flow.date != null && !isToday && !isYesterday;
+    return _quickPrompt(
+      'When did it happen?',
+      'Choose a date for this transaction.',
+      [
+        _quickChoice(
+          'Today',
+          Icons.today_outlined,
+          () => _answerQuickStep(flow, () => flow.date = today),
+          selected: isToday,
+        ),
+        _quickChoice(
+          'Yesterday',
+          Icons.history_rounded,
+          () => _answerQuickStep(flow, () => flow.date = yesterday),
+          selected: isYesterday,
+        ),
+        _quickChoice(
+          isOther ? DateFormat('d MMM y').format(flow.date!) : 'Another date',
+          Icons.calendar_month_outlined,
+          () => _pickQuickDate(flow),
+          selected: isOther,
+        ),
+      ],
+    );
+  }
+
+  Widget _quickAmountPrompt(_QuickFlow flow) {
     void continueFlow() {
       final amount = double.tryParse(_quickAmountController.text.trim());
-      update(() {
-        if (amount == null || amount <= 0) {
-          flow.error = 'Enter an amount greater than zero.';
-          return;
-        }
-        flow.error = null;
-        flow.amountConfirmed = true;
-      });
+      if (amount == null || amount <= 0) {
+        setState(() => flow.error = 'Enter an amount greater than zero.');
+        return;
+      }
+      FocusManager.instance.primaryFocus?.unfocus();
+      _answerQuickStep(flow, () => flow.amountConfirmed = true);
     }
 
     return Align(
@@ -1138,8 +1152,8 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
               ),
             ],
             const SizedBox(height: 10),
-            Align(
-              alignment: Alignment.centerRight,
+            SizedBox(
+              width: double.infinity,
               child: FilledButton(
                 onPressed: continueFlow,
                 child: const Text('Continue'),
@@ -1154,15 +1168,12 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
   Future<void> _pickQuickDate(_QuickFlow flow) async {
     final date = await showDatePicker(
       context: context,
-      initialDate: DateTime.now(),
+      initialDate: flow.date ?? DateTime.now(),
       firstDate: DateTime(2000),
       lastDate: DateTime.now(),
     );
     if (!mounted || date == null || _quickFlow != flow) return;
-    setState(() {
-      flow.date = date;
-    });
-    _scrollToBottom();
+    _answerQuickStep(flow, () => flow.date = date);
   }
 
   ChatAccountOption? _account(List<ChatAccountOption> accounts, int? id) {
@@ -1241,17 +1252,20 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
               ],
             ),
             const SizedBox(height: 12),
-            Wrap(spacing: 8, runSpacing: 8, children: choices),
+            if (choices.isEmpty)
+              Text(
+                'Nothing to choose here yet. Exit and add one first.',
+                style: textStyle(AppTextSizes.small, color: AppColors.muted),
+              )
+            else
+              Wrap(spacing: 8, runSpacing: 8, children: choices),
           ],
         ),
       ),
     );
   }
 
-  Widget _quickCategoryPrompt(
-    _QuickFlow flow,
-    void Function(VoidCallback) update,
-  ) {
+  Widget _quickCategoryPrompt(_QuickFlow flow) {
     final query = flow.categoryQuery.trim().toLowerCase();
     final matching = query.isEmpty
         ? flow.options.categories
@@ -1295,7 +1309,7 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
             const SizedBox(height: 12),
             TextFormField(
               initialValue: flow.categoryQuery,
-              onChanged: (value) => update(() {
+              onChanged: (value) => setState(() {
                 flow.categoryQuery = value;
                 flow.showAllCategories = false;
               }),
@@ -1317,13 +1331,15 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
                       (category) => _quickChoice(
                         category.name,
                         Icons.local_offer_outlined,
-                        () => update(() {
+                        () => _answerQuickStep(flow, () {
+                          final wasDebtPayment = flow.isLiabilityPayment;
                           flow.categoryId = category.id;
-                          flow.liabilityId = null;
-                          flow.sourceAccountId = null;
-                          flow.paymentMethodId = null;
-                          flow.paymentMethodChosen = false;
-                          flow.date = null;
+                          flow.categoryQuery = '';
+                          if (wasDebtPayment && !flow.isLiabilityPayment) {
+                            // The debt's due amount was filled in for them.
+                            flow.liabilityId = null;
+                            flow.amountConfirmed = false;
+                          }
                         }),
                         selected: flow.categoryId == category.id,
                       ),
@@ -1338,14 +1354,14 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
             if (query.isEmpty && hiddenCount > 0) ...[
               const SizedBox(height: 6),
               TextButton.icon(
-                onPressed: () => update(() => flow.showAllCategories = true),
+                onPressed: () => setState(() => flow.showAllCategories = true),
                 icon: const Icon(Icons.expand_more_rounded, size: 18),
                 label: Text('See all categories ($hiddenCount more)'),
               ),
             ] else if (query.isEmpty && flow.showAllCategories) ...[
               const SizedBox(height: 6),
               TextButton.icon(
-                onPressed: () => update(() => flow.showAllCategories = false),
+                onPressed: () => setState(() => flow.showAllCategories = false),
                 icon: const Icon(Icons.expand_less_rounded, size: 18),
                 label: const Text('Show fewer categories'),
               ),
@@ -1381,81 +1397,8 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
     );
   }
 
-  Widget _quickAnswer(String text) => Align(
-    alignment: Alignment.centerRight,
-    child: Container(
-      margin: const EdgeInsets.only(left: 44, bottom: 10),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      decoration: const BoxDecoration(
-        color: AppColors.primary,
-        borderRadius: BorderRadius.only(
-          topLeft: AppRadii.cardRadius,
-          topRight: AppRadii.cardRadius,
-          bottomLeft: AppRadii.cardRadius,
-          bottomRight: AppRadii.messageTailRadius,
-        ),
-      ),
-      child: Text(
-        text,
-        style: textStyle(
-          AppTextSizes.small,
-          weight: FontWeight.w600,
-          color: Colors.white,
-        ),
-      ),
-    ),
-  );
-
-  Widget _quickEditableAnswer(
-    String text,
-    String actionLabel,
-    VoidCallback onEdit,
-  ) => Align(
-    alignment: Alignment.centerRight,
-    child: Container(
-      margin: const EdgeInsets.only(left: 44, bottom: 10),
-      padding: const EdgeInsets.fromLTRB(14, 7, 7, 7),
-      decoration: const BoxDecoration(
-        color: AppColors.primary,
-        borderRadius: BorderRadius.only(
-          topLeft: AppRadii.cardRadius,
-          topRight: AppRadii.cardRadius,
-          bottomLeft: AppRadii.cardRadius,
-          bottomRight: AppRadii.messageTailRadius,
-        ),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            text,
-            style: textStyle(
-              AppTextSizes.small,
-              weight: FontWeight.w600,
-              color: Colors.white,
-            ),
-          ),
-          const SizedBox(width: 4),
-          TextButton(
-            onPressed: onEdit,
-            style: TextButton.styleFrom(
-              foregroundColor: Colors.white,
-              visualDensity: VisualDensity.compact,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-            ),
-            child: Text(actionLabel),
-          ),
-        ],
-      ),
-    ),
-  );
-
   Widget _quickDetails(_QuickFlow flow) {
-    final liability = flow.isLiabilityPayment && flow.liabilityId != null
-        ? _liabilityPaymentOptions(flow)
-              .where((item) => item.id == flow.liabilityId)
-              .firstOrNull
-        : null;
+    final liability = flow.isLiabilityPayment ? _selectedLiability(flow) : null;
     return Align(
       alignment: Alignment.centerLeft,
       child: Container(
@@ -1533,8 +1476,8 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
               ),
             ],
             const SizedBox(height: 12),
-            Align(
-              alignment: Alignment.centerRight,
+            SizedBox(
+              width: double.infinity,
               child: FilledButton.icon(
                 onPressed: _sending ? null : _submitQuickFlow,
                 icon: const Icon(Icons.arrow_forward_rounded, size: 17),
@@ -1563,7 +1506,11 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
       alignment: user ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
         constraints: const BoxConstraints(maxWidth: 600),
-        margin: const EdgeInsets.only(bottom: 12),
+        margin: EdgeInsets.only(
+          left: user ? 44 : 0,
+          right: user ? 0 : 24,
+          bottom: 12,
+        ),
         padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 12),
         decoration: BoxDecoration(
           color: user ? AppColors.primary : AppColors.primarySoft,
@@ -1583,7 +1530,7 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
     );
   }
 
-  Widget _thinking() => Align(
+  Widget _busyBubble(String text) => Align(
     alignment: Alignment.centerLeft,
     child: Container(
       margin: const EdgeInsets.only(bottom: 12),
@@ -1592,10 +1539,7 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
         color: AppColors.primarySoft,
         borderRadius: AppRadii.card,
       ),
-      child: Text(
-        'Reading your transaction…',
-        style: GoogleFonts.dmSans(color: AppColors.bodyText),
-      ),
+      child: Text(text, style: GoogleFonts.dmSans(color: AppColors.bodyText)),
     ),
   );
 
@@ -1662,27 +1606,30 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
           if (pending) ...[
             const SizedBox(height: 12),
             Row(
-              mainAxisAlignment: MainAxisAlignment.end,
               children: [
-                TextButton(
-                  onPressed: working ? null : () => _discard(draft),
-                  child: const Text('Discard'),
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: working ? null : () => _discard(draft),
+                    child: const Text('Discard'),
+                  ),
                 ),
-                const SizedBox(width: 8),
-                FilledButton.icon(
-                  onPressed: working ? null : () => _confirm(draft),
-                  icon: working
-                      ? const SizedBox.square(
-                          dimension: 14,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
-                          ),
-                        )
-                      : const Icon(Icons.check_rounded, size: 18),
-                  label: Text(working ? 'Saving…' : 'Confirm'),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.primary,
+                const SizedBox(width: 10),
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: working ? null : () => _confirm(draft),
+                    icon: working
+                        ? const SizedBox.square(
+                            dimension: 14,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Icon(Icons.check_rounded, size: 18),
+                    label: Text(working ? 'Saving…' : 'Confirm'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.primary,
+                    ),
                   ),
                 ),
               ],
@@ -1775,80 +1722,68 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
   Widget _composer() {
     final exhausted = _usage?.enabled == true && _usage!.remaining <= 0;
     return Container(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      padding: const EdgeInsets.symmetric(vertical: 8),
       decoration: const BoxDecoration(
         color: AppColors.surfaceSubtle,
         border: Border(top: BorderSide(color: AppColors.line)),
       ),
       child: Column(
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _messageController,
-                  minLines: 1,
-                  maxLines: 4,
-                  maxLength: 1000,
-                  enabled: !_sending && !exhausted,
-                  textCapitalization: TextCapitalization.sentences,
-                  decoration: InputDecoration(
-                    hintText: exhausted
-                        ? 'AI credits unavailable'
-                        : 'Describe your transaction…',
-                    counterText: '',
-                    filled: true,
-                    fillColor: Colors.white,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 15,
-                      vertical: 13,
-                    ),
-                    border: OutlineInputBorder(
-                      borderRadius: AppRadii.card,
-                      borderSide: const BorderSide(
-                        color: AppColors.fieldBorder,
+          _quickActionRow(),
+          const SizedBox(height: 6),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _messageController,
+                    minLines: 1,
+                    maxLines: 4,
+                    maxLength: 1000,
+                    enabled: !_sending && !exhausted,
+                    textCapitalization: TextCapitalization.sentences,
+                    decoration: InputDecoration(
+                      hintText: exhausted
+                          ? 'AI credits unavailable'
+                          : 'Describe your transaction…',
+                      counterText: '',
+                      filled: true,
+                      fillColor: Colors.white,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 15,
+                        vertical: 13,
+                      ),
+                      border: OutlineInputBorder(
+                        borderRadius: AppRadii.card,
+                        borderSide: const BorderSide(
+                          color: AppColors.fieldBorder,
+                        ),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: AppRadii.card,
+                        borderSide: const BorderSide(
+                          color: AppColors.fieldBorder,
+                        ),
                       ),
                     ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: AppRadii.card,
-                      borderSide: const BorderSide(
-                        color: AppColors.fieldBorder,
-                      ),
-                    ),
+                    onSubmitted: (_) => _send(),
                   ),
-                  onSubmitted: (_) => _send(),
                 ),
-              ),
-              const SizedBox(width: 9),
-              IconButton.filled(
-                onPressed: _sending || exhausted ? null : _send,
-                tooltip: 'Send',
-                style: IconButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  disabledBackgroundColor: AppColors.primarySoft,
-                  minimumSize: const Size.square(48),
+                const SizedBox(width: 9),
+                IconButton.filled(
+                  onPressed: _sending || exhausted ? null : _send,
+                  tooltip: 'Send',
+                  style: IconButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    disabledBackgroundColor: AppColors.primarySoft,
+                    minimumSize: const Size.square(48),
+                  ),
+                  icon: const Icon(Icons.arrow_upward_rounded),
                 ),
-                icon: const Icon(Icons.arrow_upward_rounded),
-              ),
-            ],
-          ),
-          const SizedBox(height: 7),
-          Row(
-            children: [
-              const Icon(
-                Icons.shield_outlined,
-                size: 13,
-                color: AppColors.muted,
-              ),
-              const SizedBox(width: 5),
-              Expanded(
-                child: Text(
-                  'Never share OTPs, PINs, passwords, CVVs, or full account numbers.',
-                  style: textStyle(AppTextSizes.small, color: AppColors.muted),
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
         ],
       ),
