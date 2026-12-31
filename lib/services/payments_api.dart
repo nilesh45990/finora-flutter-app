@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../constants/api.dart';
 import 'auth_api.dart';
 
+const String activeSubscriptionStatus = 'active';
 const String premiumPlanCode = 'premium';
 const String monthlyBillingInterval = 'monthly';
 const String yearlyBillingInterval = 'yearly';
@@ -307,6 +308,7 @@ Future<String> startStoreCheckout({
   required String store,
   required String productId,
   required String billingInterval,
+  String? replacesPurchaseToken,
 }) async {
   final response = await apiPost(
     '${ApiConfig.apiBase}/api/v1/payments/store/checkout',
@@ -314,6 +316,7 @@ Future<String> startStoreCheckout({
       'store': store,
       'product_id': productId,
       'billing_interval': billingInterval,
+      'replaces_purchase_token': ?replacesPurchaseToken,
     },
   );
   final accountToken = _dataMap(response)['storeAccountToken']?.toString() ?? '';

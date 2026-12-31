@@ -22,6 +22,8 @@ const int _aiCreditDisplayScale = 1000000;
 const int _monthsPerYear = 12;
 const String _googleMonthlyBillingPeriod = 'P1M';
 const String _googleYearlyBillingPeriod = 'P1Y';
+const String _storeUnavailableMessage =
+    'We could not load Premium from the app store. Check your connection and try again.';
 const String _signInRequiredMessage = 'Sign in to purchase or restore Premium.';
 
 class PremiumPage extends StatefulWidget {
@@ -39,6 +41,8 @@ class _PremiumPageState extends State<PremiumPage> {
   AccessSnapshot? _access;
   List<PremiumPayment> _payments = const [];
   String _effectiveFrom = '';
+  // Set when the plan or its store price could not be loaded.
+  String? _loadError;
   String? _error;
   String? _message;
   String? _paymentsError;
@@ -62,6 +66,27 @@ class _PremiumPageState extends State<PremiumPage> {
       if (plan.billingInterval == interval) return plan;
     }
     return null;
+  }
+
+  /// The yearly plan, when this member can switch to it in Google Play.
+  SubscriptionPlan? get _switchPlan {
+    final access = _access;
+    if (access == null ||
+        !access.active ||
+        !_usesNativeStore ||
+        _storeName != storeGoogle ||
+        access.provider != storeGoogle ||
+        access.subscriptionStatus != activeSubscriptionStatus ||
+        access.billingInterval != monthlyBillingInterval ||
+        (access.subscriptionId ?? '').isEmpty) {
+      return null;
+    }
+    final plan = _planFor(yearlyBillingInterval);
+    return plan != null &&
+            plan.availableForPurchase &&
+            _storeProductFor(plan) != null
+        ? plan
+        : null;
   }
 
   ProductDetails? _storeProductFor(SubscriptionPlan? plan) {
@@ -158,6 +183,7 @@ class _PremiumPageState extends State<PremiumPage> {
     if (mounted) {
       setState(() {
         _loading = true;
+        _loadError = null;
         _error = null;
       });
     }
@@ -189,7 +215,7 @@ class _PremiumPageState extends State<PremiumPage> {
       if (_access?.active == true) await _loadPayments();
     } catch (err) {
       if (!mounted) return;
-      setState(() => _error = _errorText(err, 'Could not load Premium'));
+      setState(() => _loadError = _errorText(err, 'Could not load Premium'));
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -203,19 +229,14 @@ class _PremiumPageState extends State<PremiumPage> {
         .where((id) => id.isNotEmpty)
         .toSet();
     if (productIds.isEmpty) {
-      throw StateError('Premium is not configured for this app store');
+      throw StateError(_storeUnavailableMessage);
     }
     if (!await _store.isAvailable()) {
-      throw StateError('The app store is not available on this device');
+      throw StateError(_storeUnavailableMessage);
     }
     final response = await _store.queryProductDetails(productIds);
-    if (response.error != null) {
-      throw StateError(response.error!.message);
-    }
-    if (response.productDetails.isEmpty) {
-      throw StateError(
-        'Premium is not available from the app store. Check the store product configuration.',
-      );
+    if (response.error != null || response.productDetails.isEmpty) {
+      throw StateError(_storeUnavailableMessage);
     }
     if (!mounted) return;
     setState(() {
@@ -225,6 +246,7 @@ class _PremiumPageState extends State<PremiumPage> {
         _plans.where((plan) => _storeProductFor(plan) != null).toList(),
       );
     });
+    if (_plans.isEmpty) throw StateError(_storeUnavailableMessage);
   }
 
   Future<void> _loadPayments() async {
@@ -262,6 +284,18 @@ class _PremiumPageState extends State<PremiumPage> {
     }
     _clearNotices();
     await storePurchases.buy(product, plan.billingInterval);
+  }
+
+  Future<void> _startPlanSwitch() async {
+    final plan = _switchPlan;
+    final product = _storeProductFor(plan);
+    if (_paying || plan == null || product == null) return;
+    _clearNotices();
+    await storePurchases.buy(
+      product,
+      plan.billingInterval,
+      replacesPurchaseToken: _access?.subscriptionId,
+    );
   }
 
   Future<void> _restoreStorePurchases() async {
@@ -406,6 +440,10 @@ class _PremiumPageState extends State<PremiumPage> {
                   !{'apple', 'google'}.contains(_access?.provider)) ...[
                 const SizedBox(height: 16),
                 _paymentHistory(),
+              ],
+              if (_access?.active == true && _loadError != null) ...[
+                const SizedBox(height: 14),
+                _loadFailure(_loadError!),
               ],
               if (_message != null) ...[
                 const SizedBox(height: 14),
@@ -559,8 +597,9 @@ class _PremiumPageState extends State<PremiumPage> {
                   _billingIntervalPicker(),
                 ],
                 const SizedBox(height: 12),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.end,
+                  spacing: 6,
                   children: [
                     Text(
                       _planPrice(plan),
@@ -569,7 +608,6 @@ class _PremiumPageState extends State<PremiumPage> {
                         weight: FontWeight.w700,
                       ),
                     ),
-                    const SizedBox(width: 6),
                     Padding(
                       padding: const EdgeInsets.only(bottom: 5),
                       child: Text(
@@ -580,39 +618,49 @@ class _PremiumPageState extends State<PremiumPage> {
                   ],
                 ),
                 const SizedBox(height: 5),
-                Text(
-                  yearly
-                      ? '${savings == null ? '' : 'Save $savings% compared with monthly. '}Billed once a year. Renews automatically until you cancel.'
-                      : 'Renews automatically until you cancel.',
-                  style: muted(AppTextSizes.small),
-                ),
+                if (yearly && savings != null)
+                  Text(
+                    'Save $savings% compared with monthly.',
+                    style: muted(AppTextSizes.small),
+                  ),
                 const SizedBox(height: 16),
-                SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton.icon(
-                    onPressed:
-                        _loading ||
-                            _paying ||
-                            plan?.availableForPurchase != true
-                        ? null
-                        : _startCheckout,
-                    icon: _paying
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
-                            ),
-                          )
-                        : const Icon(Icons.arrow_forward_rounded, size: 18),
-                    label: Text(
-                      _paying
-                          ? 'Waiting for the app store…'
-                          : 'Upgrade to Premium',
+                if (_loadError != null)
+                  _loadFailure(_loadError!)
+                else ...[
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      onPressed:
+                          _loading ||
+                              _paying ||
+                              plan?.availableForPurchase != true
+                          ? null
+                          : _startCheckout,
+                      icon: _paying
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Icon(Icons.arrow_forward_rounded, size: 18),
+                      label: Text(
+                        _paying
+                            ? 'Waiting for the app store…'
+                            : 'Upgrade to Premium',
+                      ),
                     ),
                   ),
-                ),
+                  if (plan != null) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      _subscriptionTerms(plan),
+                      style: muted(AppTextSizes.small),
+                    ),
+                  ],
+                ],
                 const SizedBox(height: 10),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
@@ -636,13 +684,18 @@ class _PremiumPageState extends State<PremiumPage> {
                 ),
                 if (_usesNativeStore) ...[
                   const SizedBox(height: 4),
-                  TextButton(
-                    onPressed: _restoring ? null : _restoreStorePurchases,
-                    child: Text(
-                      _restoring ? 'Restoring purchases…' : 'Restore purchases',
+                  Center(
+                    child: TextButton(
+                      onPressed: _restoring ? null : _restoreStorePurchases,
+                      child: Text(
+                        _restoring
+                            ? 'Restoring purchases…'
+                            : 'Restore purchases',
+                      ),
                     ),
                   ),
                 ],
+                _legalLinks(),
               ],
             ),
           ),
@@ -650,6 +703,57 @@ class _PremiumPageState extends State<PremiumPage> {
           _assurance('Keep all your existing data'),
           _assurance('Cancel automatic renewal anytime'),
           _assurance('Upgrade takes effect immediately'),
+        ],
+      ),
+    );
+  }
+
+  /// Everything the customer agrees to, in one place beside the buy button.
+  String _subscriptionTerms(SubscriptionPlan plan) {
+    final period = plan.billingInterval == yearlyBillingInterval
+        ? 'year'
+        : 'month';
+    final cancelSteps = switch (_usesNativeStore ? _storeName : null) {
+      storeApple => 'in your iPhone Settings > your name > Subscriptions',
+      storeGoogle => 'in Google Play > Payments & subscriptions',
+      _ => 'from Plan & Payments',
+    };
+    return '${Branding.productName} ${plan.name} costs ${_planPrice(plan)} every $period. '
+        'It renews automatically until you cancel. Cancel anytime $cancelSteps.';
+  }
+
+  Widget _loadFailure(String text) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      _notice(text),
+      const SizedBox(height: 10),
+      OutlinedButton.icon(
+        onPressed: _loading ? null : _load,
+        icon: const Icon(Icons.refresh, size: 18),
+        label: Text(_loading ? 'Loading…' : 'Try again'),
+      ),
+    ],
+  );
+
+  Widget _legalLinks() {
+    // Tight padding keeps both links on one line on a small phone.
+    final style = TextButton.styleFrom(
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+    );
+    return Center(
+      child: Wrap(
+        alignment: WrapAlignment.center,
+        children: [
+          TextButton(
+            style: style,
+            onPressed: () => Navigator.of(context).pushNamed('/terms'),
+            child: const Text('Terms of Service'),
+          ),
+          TextButton(
+            style: style,
+            onPressed: () => Navigator.of(context).pushNamed('/privacy'),
+            child: const Text('Privacy Policy'),
+          ),
         ],
       ),
     );
@@ -751,8 +855,42 @@ class _PremiumPageState extends State<PremiumPage> {
                   ),
               ],
             ),
+          if (_switchPlan case final plan?) ...[
+            const Divider(height: 32),
+            _planSwitch(plan),
+          ],
         ],
       ),
+    );
+  }
+
+  Widget _planSwitch(SubscriptionPlan plan) {
+    final savings = _yearlySavingsPercent;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          savings == null
+              ? 'Switch to yearly'
+              : 'Switch to yearly and save $savings%',
+          style: ink(AppTextSizes.label, weight: FontWeight.w600),
+        ),
+        const SizedBox(height: 3),
+        Text(
+          'Pay ${_planPrice(plan)} today and yearly starts right away. '
+          'The unused part of your month is added as extra time.',
+          style: muted(AppTextSizes.small),
+        ),
+        const SizedBox(height: 12),
+        ElevatedButton(
+          onPressed: _loading || _paying ? null : _startPlanSwitch,
+          child: Text(
+            _paying ? 'Waiting for Google Play…' : 'Switch to yearly',
+          ),
+        ),
+        const SizedBox(height: 10),
+        Text(_subscriptionTerms(plan), style: muted(AppTextSizes.small)),
+      ],
     );
   }
 
@@ -952,9 +1090,11 @@ class _PremiumPageState extends State<PremiumPage> {
       children: [
         const Icon(Icons.check_circle, size: 15, color: AppColors.success),
         const SizedBox(width: 8),
-        Text(
-          text,
-          style: textStyle(AppTextSizes.small, color: AppColors.bodyText),
+        Expanded(
+          child: Text(
+            text,
+            style: textStyle(AppTextSizes.small, color: AppColors.bodyText),
+          ),
         ),
       ],
     ),
@@ -992,36 +1132,14 @@ class _PlanFeature {
 
 List<_PlanFeature> _features(SubscriptionPlanRules rules) => [
   _PlanFeature(
-    'Monthly transactions',
-    _formatLimit(rules.monthlyTransactions, 'transactions every month'),
-    Icons.receipt_long_outlined,
-  ),
-  _PlanFeature(
-    'Custom categories',
-    rules.customCategories == null
-        ? 'Unlimited custom categories, plus ${rules.systemCategories} system defaults'
-        : '${rules.customCategories} custom categories, plus ${rules.systemCategories} system defaults',
-    Icons.category_outlined,
-  ),
-  _PlanFeature(
-    'Accounts',
-    _formatLimit(rules.maxAccounts, 'accounts'),
-    Icons.account_balance_wallet_outlined,
-  ),
-  _PlanFeature(
     'Goals',
-    _formatLimit(rules.maxGoals, 'financial goals'),
+    _formatLimit(rules.maxGoals, 'active goals'),
     Icons.emoji_events_outlined,
   ),
   _PlanFeature(
     'Budgets',
-    _formatLimit(rules.maxBudgets, 'budgets'),
+    _formatLimit(rules.maxBudgets, 'budget categories'),
     Icons.savings_outlined,
-  ),
-  _PlanFeature(
-    'Recurring transactions',
-    _formatLimit(rules.recurringTransactions, 'recurring transactions'),
-    Icons.event_repeat_outlined,
   ),
   _PlanFeature(
     'AI processing credits',

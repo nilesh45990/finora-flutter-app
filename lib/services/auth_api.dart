@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:math';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
@@ -12,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../constants/api.dart';
 import '../constants/features.dart';
 import '../main.dart' show navigatorKey;
+import '../utils/unique_id.dart';
 import 'onboarding_progress.dart';
 
 const String _tokenKey = 'finora.token';
@@ -112,25 +112,12 @@ Future<http.Response> _withConnectionHandling(
 
 String _loginUrl() => '${ApiConfig.apiBase}/api/v1/auth/login';
 
-String _createInstallationId() {
-  final random = Random.secure();
-  final bytes = List<int>.generate(16, (_) => random.nextInt(256));
-  bytes[6] = (bytes[6] & 0x0f) | 0x40;
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  final hex = bytes
-      .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
-      .join();
-  return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-'
-      '${hex.substring(12, 16)}-${hex.substring(16, 20)}-'
-      '${hex.substring(20)}';
-}
-
 Future<String> _getInstallationId() async {
   final prefs = await SharedPreferences.getInstance();
   final existing = prefs.getString(_installationIdKey)?.trim();
   if (existing != null && existing.isNotEmpty) return existing;
 
-  final installationId = _createInstallationId();
+  final installationId = createUniqueId();
   await prefs.setString(_installationIdKey, installationId);
   return installationId;
 }

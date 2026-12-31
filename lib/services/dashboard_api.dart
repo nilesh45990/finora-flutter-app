@@ -1750,6 +1750,7 @@ Future<List<LiabilityOption>> fetchLiabilities() async {
 
 /// POST /api/v1/transactions — create a new transaction.
 Future<TransactionDetail> createTransactionApi({
+  required String clientRequestId,
   required double amount,
   required String type,
   String? note,
@@ -1776,6 +1777,7 @@ Future<TransactionDetail> createTransactionApi({
   bool excludeFromBudget = false,
 }) async {
   final body = <String, dynamic>{
+    'client_request_id': clientRequestId,
     'amount': amount,
     'type': type,
     'date': date,

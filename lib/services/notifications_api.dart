@@ -17,6 +17,10 @@ const List<String> notificationTypes = [
   'review_available',
   'transaction_auto_created',
   'data_quality_warning',
+  'subscription_update',
+  'new_device_login',
+  'failed_login_spike',
+  'password_changed',
 ];
 
 const Map<String, String> notificationLabels = {
@@ -30,6 +34,10 @@ const Map<String, String> notificationLabels = {
   'review_available': 'Financial reviews',
   'transaction_auto_created': 'Automated transactions',
   'data_quality_warning': 'Data quality warnings',
+  'subscription_update': 'Premium updates',
+  'new_device_login': 'New logins',
+  'failed_login_spike': 'Failed login attempts',
+  'password_changed': 'Password changes',
 };
 
 /// Shared unread state used by the shell, menu badges, and notifications page.
@@ -46,7 +54,9 @@ class NotificationPreferences {
         : json;
     return NotificationPreferences(
       categories: {
-        for (final type in notificationTypes) type: rawCategories[type] == true,
+        // An older server leaves out the types it cannot switch yet.
+        for (final type in notificationTypes)
+          if (rawCategories[type] is bool) type: rawCategories[type] as bool,
       },
     );
   }

@@ -13,6 +13,7 @@ import '../services/transaction_capture_preferences.dart';
 import '../theme/app_colors.dart';
 import '../utils/amount_input.dart';
 import '../utils/navigation.dart';
+import '../utils/unique_id.dart';
 import 'category_picker.dart';
 import 'dashboard_widgets.dart';
 import 'selection_controls.dart';
@@ -96,6 +97,8 @@ class TransactionEditor extends StatefulWidget {
 }
 
 class _TransactionEditorState extends State<TransactionEditor> {
+  // One ID for this form, so retrying a failed save never records it twice.
+  final String _clientRequestId = createUniqueId();
   final _formKey = GlobalKey<FormState>();
   final _scrollController = ScrollController();
   final _imagePicker = ImagePicker();
@@ -750,6 +753,7 @@ class _TransactionEditorState extends State<TransactionEditor> {
         );
       } else {
         await createTransactionApi(
+          clientRequestId: _clientRequestId,
           amount: amount,
           type: _type,
           note: _note.text.trim().isEmpty ? null : _note.text.trim(),

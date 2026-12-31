@@ -288,23 +288,6 @@ Future<LiabilityDetails> getLiability(int id) async {
   return LiabilityDetails.fromJson(data);
 }
 
-Future<Liability> adjustLiability(
-  int id,
-  double amountDelta,
-  String reason,
-) async {
-  final data = _unwrap(
-    await apiPost('${ApiConfig.apiBase}/api/v1/liabilities/$id/adjustments', {
-      'amount_delta': amountDelta,
-      'reason': reason,
-    }),
-  );
-  if (data is! Map<String, dynamic>) {
-    throw const ApiException('Liability adjustment failed', 500);
-  }
-  return Liability.fromJson(data);
-}
-
 Future<Liability> closeLiability(int id) async {
   final data = _unwrap(
     await apiPost('${ApiConfig.apiBase}/api/v1/liabilities/$id/close', null),

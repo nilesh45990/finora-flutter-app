@@ -245,6 +245,7 @@ const _privacySections = <LegalSection>[
     LegalSubheading('2.3 Information collected automatically'),
     LegalBullets([
       'Device, browser, operating-system, IP-address, and diagnostic information.',
+      'Mobile app crash reports: The screen name, app version, device and operating-system details, a random app ID, and technical error details. We remove the text you enter, amounts, balances, and account details before sending an error report.',
       'Service timestamps, security events, feature usage, and AI-credit usage.',
       'Cookies or similar storage required for authentication and service operation.',
     ]),
@@ -280,6 +281,7 @@ const _privacySections = <LegalSection>[
     LegalBullets([
       'Cloud hosting, storage, database, monitoring, and email-delivery providers.',
       'Groq and OpenAI, when you have allowed AI data sharing, for chat, receipt scanning, and AI insights.',
+      'Sentry, which receives crash reports from the mobile app so we can find and fix problems.',
       'Apple, Google Play, and our web payment processor when you start, restore, verify, or manage a subscription.',
       'Authorities or other parties when required by law or necessary to protect users, the service, or our rights.',
       'Other parties with your consent or at your direction.',

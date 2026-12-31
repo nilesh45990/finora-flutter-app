@@ -1,6 +1,8 @@
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'constants/api.dart';
 import 'constants/branding.dart';
 import 'constants/features.dart';
 import 'pages/about_legal_page.dart';
@@ -44,6 +46,7 @@ import 'pages/transactions_page.dart';
 import 'pages/verify_email_page.dart';
 import 'services/auth_api.dart';
 import 'services/categories_api.dart';
+import 'services/crash_reporting.dart';
 import 'services/dashboard_api.dart';
 import 'services/goals_api.dart';
 import 'services/liabilities_api.dart';
@@ -53,14 +56,25 @@ import 'theme/app_colors.dart';
 import 'theme/app_theme.dart';
 import 'utils/navigation.dart';
 import 'widgets/app_lock_gate.dart';
+import 'widgets/build_configuration_error.dart';
 
 final navigatorKey = GlobalKey<NavigatorState>();
 const _messageSyncChannel = MethodChannel('com.hisabniti.app/message_sync');
 String? _pendingNativeRoute;
 bool _startupResolved = false;
+final _crashScreenObserver = CrashScreenObserver();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (kReleaseMode) {
+    // Stop here so a wrongly built release never sends passwords to the wrong place.
+    final problems = ApiConfig.releaseProblems();
+    if (problems.isNotEmpty) {
+      runApp(BuildConfigurationError(problems: problems));
+      return;
+    }
+  }
+  await startCrashReporting();
   if (smsImportFeatureEnabled) await _listenForMessageSyncNavigation();
   storePurchases.followSession();
   runApp(const FinoraApp());
@@ -104,6 +118,7 @@ class FinoraApp extends StatelessWidget {
       title: Branding.productName,
       debugShowCheckedModeBanner: false,
       navigatorKey: navigatorKey,
+      navigatorObservers: [_crashScreenObserver],
       theme: AppTheme.light(),
       builder: (context, child) => MediaQuery.withClampedTextScaling(
         maxScaleFactor: AppTextSizes.maxTextScale,

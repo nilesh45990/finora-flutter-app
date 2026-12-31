@@ -29,16 +29,12 @@ class AppColors {
   static const fieldPlaceholder = Color(0xFF6E7E8F);
 
   // Showcase (right / bottom dark panel)
-  static const showcaseStart = Color(0xFF0C3E66);
   static const showcaseEnd = Color(0xFF072F50);
-  static const showcaseKicker = Color(0xFFB9DDF4);
-  static const showcaseBody = Color(0x9EFFFFFF);
 
   // Overview / insight cards inside showcase
   static const overviewBadgeBackground = Color(0xFFEAF4FB);
   static const trackBackground = Color(0xFFE8EEF3);
   static const statBackground = Color(0xFFF6F8FA);
-  static const statCaption = Color(0xFF5F6F7F);
 
   // States
   static const errorText = Color(0xFF9E3333);
@@ -56,8 +52,6 @@ class AppColors {
   static const shellBackground = pageBackground;
   static const balanceGradientStart = Color(0xFF0874C9);
   static const balanceGradientEnd = Color(0xFF07558F);
-  static const balancePositive = Color(0xFFBFF5D2);
-  static const balanceNegative = Color(0xFFFFD8D8);
   static const successInk = Color(0xFF047857);
   static const dangerInk = Color(0xFFBD3030);
   static const ink = Color(0xFF102A43);
@@ -106,9 +100,6 @@ class AppColors {
   static const signupGreen = Color(0xFF2B9B73);
   static const signupGreenSoft = Color(0xFFE2F3EC);
   static const signupGreenDark = Color(0xFF277D60);
-  static const signupShowcaseStart = Color(0xFF20443B);
-  static const signupShowcaseEnd = Color(0xFF162E2A);
-  static const signupShowcaseKicker = Color(0xFF9DE0C6);
   static const signupSuccessBorder = Color(0xFFB9DFD0);
   static const signupSuccessBackground = Color(0xFFECF8F3);
   static const signupSuccessText = Color(0xFF215F4A);

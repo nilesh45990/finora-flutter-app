@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 // Mirrors finora-web/src/constants/api.ts + VITE_* env used by Login.tsx.
 class ApiConfig {
   ApiConfig._();
@@ -19,4 +21,27 @@ class ApiConfig {
     'SUPPORT_EMAIL',
     defaultValue: '',
   );
+
+  /// Lists the build settings that are missing or unsafe for a store release.
+  /// Messages name the setting but never its value.
+  static List<String> releaseProblems() {
+    final api = Uri.tryParse(apiBase);
+    return [
+      if (api == null ||
+          api.scheme != 'https' ||
+          api.host.isEmpty ||
+          api.host == 'localhost')
+        'API_BASE must be the https:// address of the server.',
+      if (!_isBase64(authSaltBase64))
+        'AUTH_SALT must be the same value as VITE_AUTH_SALT on the website.',
+    ];
+  }
+
+  static bool _isBase64(String value) {
+    try {
+      return base64.decode(value.trim()).isNotEmpty;
+    } on FormatException {
+      return false;
+    }
+  }
 }

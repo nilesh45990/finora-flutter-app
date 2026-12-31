@@ -236,11 +236,6 @@ bool isLinkedCreditCardEmi(String liabilityType, int? linkedAccountId) =>
     linkedAccountId != null &&
     const ['CREDIT_CARD_EMI', 'NO_COST_EMI'].contains(liabilityType);
 
-double creditCardInstallmentDue({
-  required double remainingPrincipal,
-  required double? monthlyInstallment,
-}) => (monthlyInstallment ?? 0).clamp(0, remainingPrincipal).toDouble();
-
 double creditCardStatementTotalDue({
   required double revolvingBalance,
   required Iterable<double?> monthlyInstallments,

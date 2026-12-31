@@ -232,7 +232,7 @@ class _SettingsPageState extends State<SettingsPage> {
     return _settingsLinkCard(
       icon: Icons.notifications_outlined,
       title: 'Notification settings',
-      description: 'Choose the financial alerts you want to receive.',
+      description: 'Choose which notifications appear in your tray.',
       onTap: () => Navigator.of(context).pushNamed('/notification-settings'),
     );
   }

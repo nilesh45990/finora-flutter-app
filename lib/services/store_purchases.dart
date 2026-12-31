@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:in_app_purchase/in_app_purchase.dart';
+import 'package:in_app_purchase_android/billing_client_wrappers.dart';
 import 'package:in_app_purchase_android/in_app_purchase_android.dart';
 import 'package:in_app_purchase_storekit/in_app_purchase_storekit.dart';
 import 'package:in_app_purchase_storekit/store_kit_2_wrappers.dart';
@@ -29,6 +30,8 @@ const String _notActiveMessage =
     'Your purchase was verified, but Premium is not active on this account. Contact support and we will help.';
 const String _missingPurchaseMessage =
     'The app store did not send the purchase details. If you paid, use Restore purchases instead of paying again.';
+const String _switchPurchaseMissingMessage =
+    'We could not find your current subscription in Google Play on this device. Use the Google account you subscribed with and try again.';
 const String _retryLaterMessage =
     'We could not confirm your purchase yet. Do not pay again. We will try again when you reopen the app.';
 
@@ -74,6 +77,7 @@ class StorePurchases extends ChangeNotifier {
   // to a different user.
   int _session = 0;
   bool _paying = false;
+  bool _switchingPlan = false;
   bool _restoring = false;
   int? _recoveringSession;
 
@@ -116,6 +120,7 @@ class StorePurchases extends ChangeNotifier {
     _restoredPurchases = null;
     _notice = null;
     _paying = false;
+    _switchingPlan = false;
     _restoring = false;
     // The next user must not inherit this user's Premium state.
     clearPremiumAccess();
@@ -129,18 +134,38 @@ class StorePurchases extends ChangeNotifier {
     return notice;
   }
 
-  Future<void> buy(ProductDetails product, String billingInterval) async {
+  /// Opens the store checkout. Pass [replacesPurchaseToken] to switch an active
+  /// Google Play subscription instead of starting a second one.
+  Future<void> buy(
+    ProductDetails product,
+    String billingInterval, {
+    String? replacesPurchaseToken,
+  }) async {
     final store = deviceStoreName();
     if (_paying || store == null || _updates == null) return;
     final session = _session;
     _paying = true;
+    _switchingPlan = replacesPurchaseToken != null;
     notifyListeners();
     try {
+      GooglePlayPurchaseDetails? replacedPurchase;
+      if (replacesPurchaseToken != null) {
+        replacedPurchase = await _googlePurchase(replacesPurchaseToken);
+        if (session != _session) return;
+        // Without the old purchase, Google Play would bill both plans.
+        if (replacedPurchase == null) {
+          _finishPaying(
+            const StorePurchaseNotice.problem(_switchPurchaseMissingMessage),
+          );
+          return;
+        }
+      }
       // Confirm this product is mapped on the server before the store sheet opens.
       final accountToken = await startStoreCheckout(
         store: store,
         productId: product.id,
         billingInterval: billingInterval,
+        replacesPurchaseToken: replacesPurchaseToken,
       );
       if (session != _session) return;
       final started = await _store.buyNonConsumable(
@@ -149,6 +174,13 @@ class StorePurchases extends ChangeNotifier {
                 productDetails: product,
                 applicationUserName: accountToken,
                 offerToken: product.offerToken,
+                // Charge the new plan now and add the unused time to it.
+                changeSubscriptionParam: replacedPurchase == null
+                    ? null
+                    : ChangeSubscriptionParam(
+                        oldPurchaseDetails: replacedPurchase,
+                        replacementMode: ReplacementMode.chargeFullPrice,
+                      ),
               )
             : PurchaseParam(
                 productDetails: product,
@@ -169,6 +201,23 @@ class StorePurchases extends ChangeNotifier {
         ),
       );
     }
+  }
+
+  Future<GooglePlayPurchaseDetails?> _googlePurchase(
+    String purchaseToken,
+  ) async {
+    final response = await _store
+        .getPlatformAddition<InAppPurchaseAndroidPlatformAddition>()
+        .queryPastPurchases();
+    for (final purchase in response.pastPurchases) {
+      if (purchase.verificationData.serverVerificationData == purchaseToken) {
+        return purchase;
+      }
+    }
+    if (response.error != null) {
+      throw StateError('Google Play purchases could not be loaded');
+    }
+    return null;
   }
 
   Future<void> restore() async {
@@ -318,8 +367,10 @@ class StorePurchases extends ChangeNotifier {
     switch (purchase.status) {
       case PurchaseStatus.pending:
         _finishPaying(
-          const StorePurchaseNotice.success(
-            'Your payment is waiting for approval. Premium starts once the app store confirms it.',
+          StorePurchaseNotice.success(
+            _switchingPlan
+                ? 'Your payment is waiting for approval. Your current plan continues until Google Play confirms the switch.'
+                : 'Your payment is waiting for approval. Premium starts once the app store confirms it.',
           ),
         );
       case PurchaseStatus.canceled:
@@ -356,8 +407,10 @@ class StorePurchases extends ChangeNotifier {
   }
 
   StorePurchaseNotice _purchaseNotice(_Delivery result) => switch (result) {
-    _Delivery.active => const StorePurchaseNotice.success(
-      'Purchase verified. Premium is now active.',
+    _Delivery.active => StorePurchaseNotice.success(
+      _switchingPlan
+          ? 'You are now on the yearly plan.'
+          : 'Purchase verified. Premium is now active.',
     ),
     _Delivery.otherAccount => const StorePurchaseNotice.problem(
       _otherAccountMessage,
@@ -454,6 +507,7 @@ class StorePurchases extends ChangeNotifier {
 
   void _finishPaying(StorePurchaseNotice? notice) {
     _paying = false;
+    _switchingPlan = false;
     if (notice != null) _notice = notice;
     notifyListeners();
   }

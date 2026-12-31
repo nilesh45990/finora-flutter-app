@@ -24,11 +24,3 @@ List<dynamic> coerceList(
   }
   return const [];
 }
-
-List<Map<String, dynamic>> coerceRecordList(
-  dynamic payload, {
-  List<String> collectionKeys = const ['items'],
-}) => coerceList(
-  payload,
-  collectionKeys: collectionKeys,
-).whereType<Map<String, dynamic>>().toList();

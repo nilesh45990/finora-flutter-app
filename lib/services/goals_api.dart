@@ -132,16 +132,6 @@ Future<List<Goal>> getGoals() async {
       .toList();
 }
 
-Future<Goal> getGoal(int id) async {
-  final data = unwrapApiData(
-    await apiGet('${ApiConfig.apiBase}/api/v1/goals/$id'),
-  );
-  if (data is! Map<String, dynamic>) {
-    throw const ApiException('Goal not found', 404);
-  }
-  return Goal.fromJson(data);
-}
-
 Future<Goal> createGoal(Map<String, dynamic> values) async {
   final data = unwrapApiData(
     await apiPost('${ApiConfig.apiBase}/api/v1/goals', values),

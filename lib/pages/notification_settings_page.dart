@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -7,6 +9,8 @@ import '../services/notifications_api.dart';
 import '../theme/app_colors.dart';
 import '../utils/navigation.dart';
 import '../widgets/dashboard_widgets.dart';
+
+const String _allNotifications = 'all';
 
 class NotificationSettingsPage extends StatefulWidget {
   const NotificationSettingsPage({super.key});
@@ -35,6 +39,12 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
         'Confirm when recurring or imported activity creates a transaction.',
     'data_quality_warning':
         'Know when missing categories make financial totals incomplete.',
+    'subscription_update':
+        'Premium renewals, cancellations, and payment problems.',
+    'new_device_login': 'Know when your account is used on a new device.',
+    'failed_login_spike':
+        'Know when your account is locked after failed logins.',
+    'password_changed': 'Confirm when your account password changes.',
   };
 
   static const _icons = <String, IconData>{
@@ -48,7 +58,16 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
     'review_available': Icons.insights_outlined,
     'transaction_auto_created': Icons.autorenew_rounded,
     'data_quality_warning': Icons.rule_folder_outlined,
+    'subscription_update': Icons.workspace_premium_outlined,
+    'new_device_login': Icons.devices_outlined,
+    'failed_login_spike': Icons.gpp_maybe_outlined,
+    'password_changed': Icons.password_rounded,
   };
+
+  Iterable<String> get _types => _preferences?.categories.keys ?? const [];
+
+  int get _enabledCount =>
+      _preferences?.categories.values.where((enabled) => enabled).length ?? 0;
 
   @override
   void initState() {
@@ -77,19 +96,27 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
     }
   }
 
-  Future<void> _togglePreference(String type, bool enabled) async {
+  Future<void> _toggleAll(bool enabled) => _savePreferences({
+    for (final type in _types) type: enabled,
+  }, _allNotifications);
+
+  Future<void> _savePreferences(
+    Map<String, bool> changes,
+    String saving,
+  ) async {
     final previous = _preferences;
     if (previous == null || _savingType != null) return;
 
     setState(() {
-      _savingType = type;
+      _savingType = saving;
       _error = null;
       _preferences = NotificationPreferences(
-        categories: {...previous.categories, type: enabled},
+        categories: {...previous.categories, ...changes},
       );
     });
     try {
-      final updated = await updateNotificationPreferences({type: enabled});
+      final updated = await updateNotificationPreferences(changes);
+      unawaited(_refreshUnreadBadge());
       if (!mounted) return;
       setState(() => _preferences = updated);
     } catch (error) {
@@ -102,6 +129,14 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
       });
     } finally {
       if (mounted) setState(() => _savingType = null);
+    }
+  }
+
+  Future<void> _refreshUnreadBadge() async {
+    try {
+      await fetchUnreadCount();
+    } catch (_) {
+      // The switch is already saved; the badge updates on its next refresh.
     }
   }
 
@@ -164,6 +199,11 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
                       ),
                       const SizedBox(height: 10),
                       _preferencesCard(),
+                      const SizedBox(height: 12),
+                      Text(
+                        'Turning a type off also hides the ones you already have. Important security and payment emails are still sent.',
+                        style: muted(AppTextSizes.caption),
+                      ),
                     ],
                   ),
                 ),
@@ -176,8 +216,6 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
   }
 
   Widget _introCard() {
-    final enabledCount =
-        _preferences?.categories.values.where((enabled) => enabled).length ?? 0;
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -227,7 +265,7 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
                 Text(
                   _loading
                       ? 'Loading your preferences…'
-                      : '$enabledCount of ${notificationTypes.length} alerts enabled',
+                      : '$_enabledCount of ${_types.length} alerts enabled',
                   style: GoogleFonts.dmSans(
                     fontSize: AppTextSizes.small,
                     height: 1.4,
@@ -270,10 +308,18 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
       padding: EdgeInsets.zero,
       child: Column(
         children: [
-          for (var index = 0; index < notificationTypes.length; index++) ...[
-            _preferenceTile(notificationTypes[index]),
-            if (index != notificationTypes.length - 1)
-              const Divider(indent: 70, endIndent: 16),
+          _switchTile(
+            id: _allNotifications,
+            icon: Icons.notifications_outlined,
+            title: 'All notifications',
+            description: 'Turn every notification below on or off.',
+            // Stays on while any type is on, so one tap always silences them all.
+            enabled: _enabledCount > 0,
+            onChanged: _toggleAll,
+          ),
+          for (final type in _types) ...[
+            const Divider(indent: 70, endIndent: 16),
+            _preferenceTile(type),
           ],
         ],
       ),
@@ -281,8 +327,24 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
   }
 
   Widget _preferenceTile(String type) {
-    final enabled = _preferences!.categories[type] ?? false;
-    final saving = _savingType == type;
+    return _switchTile(
+      id: type,
+      icon: _icons[type] ?? Icons.notifications_outlined,
+      title: notificationLabels[type] ?? type,
+      description: _descriptions[type] ?? '',
+      enabled: _preferences!.categories[type] ?? false,
+      onChanged: (value) => _savePreferences({type: value}, type),
+    );
+  }
+
+  Widget _switchTile({
+    required String id,
+    required IconData icon,
+    required String title,
+    required String description,
+    required bool enabled,
+    required ValueChanged<bool> onChanged,
+  }) {
     return SwitchListTile(
       contentPadding: const EdgeInsets.fromLTRB(16, 8, 10, 8),
       secondary: Container(
@@ -293,19 +355,19 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
           borderRadius: AppRadii.control,
         ),
         child: Icon(
-          _icons[type] ?? Icons.notifications_outlined,
+          icon,
           size: 20,
           color: enabled ? AppColors.primary : AppColors.muted,
         ),
       ),
       title: Text(
-        notificationLabels[type] ?? type,
+        title,
         style: ink(AppTextSizes.label, weight: FontWeight.w600),
       ),
       subtitle: Padding(
         padding: const EdgeInsets.only(top: 3),
         child: Text(
-          saving ? 'Saving…' : _descriptions[type] ?? '',
+          _savingType == id ? 'Saving…' : description,
           style: muted(AppTextSizes.caption),
         ),
       ),
@@ -314,9 +376,7 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
       activeTrackColor: AppColors.primary,
       inactiveThumbColor: AppColors.muted,
       inactiveTrackColor: AppColors.line,
-      onChanged: _savingType == null
-          ? (value) => _togglePreference(type, value)
-          : null,
+      onChanged: _savingType == null ? onChanged : null,
     );
   }
 

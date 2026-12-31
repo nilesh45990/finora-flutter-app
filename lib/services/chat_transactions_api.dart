@@ -214,10 +214,6 @@ class ChatLiabilityOption extends ChatOption {
     required this.sourceTransactionId,
   });
 
-  bool get isLinkedCardEmi =>
-      linkedAccountId != null &&
-      const ['CREDIT_CARD_EMI', 'NO_COST_EMI'].contains(liabilityType);
-
   factory ChatLiabilityOption.fromJson(Map<String, dynamic> json) =>
       ChatLiabilityOption(
         id: _integer(json['id']),
