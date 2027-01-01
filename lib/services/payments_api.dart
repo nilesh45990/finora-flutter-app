@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../constants/api.dart';
+import 'ai_credits.dart';
 import 'auth_api.dart';
 
 const String activeSubscriptionStatus = 'active';
@@ -28,6 +29,7 @@ String? _premiumAccessToken;
 Future<void> _publishAccess(AccessSnapshot snapshot) async {
   _premiumAccessToken = await getToken();
   premiumAccess.value = snapshot;
+  aiCredits.value = snapshot.aiCredits;
 }
 
 Future<AccessSnapshot?> getCachedPremiumAccess() async {
@@ -40,6 +42,7 @@ Future<AccessSnapshot?> getCachedPremiumAccess() async {
 void clearPremiumAccess() {
   _premiumAccessToken = null;
   premiumAccess.value = null;
+  aiCredits.value = null;
 }
 
 Map<String, dynamic> _dataMap(dynamic response) {
@@ -204,7 +207,7 @@ class AccessSnapshot {
   final String? productId;
   final String? managementUrl;
   final String storeAccountToken;
-  final AccessFeatureUsage documentScans;
+  final AiCreditUsage aiCredits;
 
   const AccessSnapshot({
     required this.plan,
@@ -221,7 +224,7 @@ class AccessSnapshot {
     required this.productId,
     required this.managementUrl,
     required this.storeAccountToken,
-    required this.documentScans,
+    required this.aiCredits,
   });
 
   /// The store is still retrying, or has paused Premium after, a failed renewal.
@@ -243,37 +246,12 @@ class AccessSnapshot {
     productId: json['productId']?.toString(),
     managementUrl: json['managementUrl']?.toString(),
     storeAccountToken: json['storeAccountToken']?.toString() ?? '',
-    documentScans: AccessFeatureUsage.fromJson(
-      json['features'] is Map<String, dynamic> &&
-              (json['features'] as Map<String, dynamic>)['documentScans']
-                  is Map<String, dynamic>
-          ? (json['features'] as Map<String, dynamic>)['documentScans']
-                as Map<String, dynamic>
-          : const <String, dynamic>{},
+    aiCredits: AiCreditUsage.fromJson(
+      json['features'] is Map<String, dynamic>
+          ? (json['features'] as Map<String, dynamic>)['aiCredits']
+          : null,
     ),
   );
-}
-
-class AccessFeatureUsage {
-  final bool enabled;
-  final double used;
-  final double limit;
-  final double remaining;
-
-  const AccessFeatureUsage({
-    required this.enabled,
-    required this.used,
-    required this.limit,
-    required this.remaining,
-  });
-
-  factory AccessFeatureUsage.fromJson(Map<String, dynamic> json) =>
-      AccessFeatureUsage(
-        enabled: json['enabled'] == true,
-        used: (json['used'] as num?)?.toDouble() ?? 0,
-        limit: (json['limit'] as num?)?.toDouble() ?? 0,
-        remaining: (json['remaining'] as num?)?.toDouble() ?? 0,
-      );
 }
 
 Future<SubscriptionPlanMatrix> getSubscriptionPlans() async {

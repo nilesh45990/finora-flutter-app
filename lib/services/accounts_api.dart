@@ -1,4 +1,5 @@
 import '../constants/api.dart';
+import '../offline/offline_store.dart';
 import '../state/period.dart';
 import '../utils/coercion.dart';
 import '../utils/number_parsers.dart';
@@ -214,6 +215,7 @@ class AccountDetail {
 }
 
 Future<AccountsSummary> fetchAccountsSummary(PeriodSelection period) async {
+  if (await offlineStore.initialized) return _localAccountsSummary(period);
   final query = Uri(queryParameters: period.toQuery()).query;
   final payload = await apiGet(
     '${ApiConfig.apiBase}/api/v1/accounts/summary${query.isEmpty ? '' : '?$query'}',
@@ -248,7 +250,29 @@ Future<AccountsSummary> fetchAccountsSummary(PeriodSelection period) async {
   );
 }
 
+Future<List<AccountDetail>> fetchAccountsForRecovery() async {
+  if (await offlineStore.initialized) {
+    return (await offlineStore.rows('accounts'))
+        .map(AccountDetail.fromJson)
+        .toList();
+  }
+  final payload = await apiGet('${ApiConfig.apiBase}/api/v1/accounts');
+  final data = payload is Map<String, dynamic>
+      ? payload['data'] ?? payload['accounts']
+      : payload;
+  return (data is List ? data : const [])
+      .whereType<Map<String, dynamic>>()
+      .map(AccountDetail.fromJson)
+      .where((account) => (int.tryParse(account.id) ?? 0) > 0)
+      .toList();
+}
+
 Future<AccountDetail> fetchAccount(String id) async {
+  if (await offlineStore.initialized) {
+    final row = await offlineStore.record('accounts', int.parse(id));
+    if (row == null) throw const ApiException('Account not found', 404);
+    return AccountDetail.fromJson(row);
+  }
   final record = coerceRecord(
     await apiGet('${ApiConfig.apiBase}/api/v1/accounts/$id'),
   );
@@ -257,6 +281,11 @@ Future<AccountDetail> fetchAccount(String id) async {
 }
 
 Future<AccountDetail> createAccount(Map<String, dynamic> values) async {
+  if (await offlineStore.initialized) {
+    return AccountDetail.fromJson(
+      await offlineStore.mutate('accounts', 'create', values),
+    );
+  }
   final record = coerceRecord(
     await apiPost('${ApiConfig.apiBase}/api/v1/accounts', values),
   );
@@ -269,10 +298,122 @@ Future<AccountDetail> updateAccount(
   String id,
   Map<String, dynamic> values,
 ) async {
+  if (await offlineStore.initialized) {
+    return AccountDetail.fromJson(
+      await offlineStore.mutate(
+        'accounts',
+        'update',
+        values,
+        id: int.parse(id),
+      ),
+    );
+  }
   final record = coerceRecord(
     await apiPatch('${ApiConfig.apiBase}/api/v1/accounts/$id', values),
   );
   if (record == null) throw const ApiException('Account update failed', 500);
   invalidateApiGetCache('${ApiConfig.apiBase}/api/v1/accounts');
   return AccountDetail.fromJson(record);
+}
+
+// Match the server's period comparisons using the complete local transaction set.
+Future<AccountsSummary> _localAccountsSummary(PeriodSelection period) async {
+  final start = period.mode == PeriodMode.month
+      ? DateTime.parse('${period.month}-01')
+      : DateTime.parse(period.fromDate);
+  final end = period.mode == PeriodMode.month
+      ? DateTime(start.year, start.month + 1, 1)
+      : DateTime.parse(period.toDate).add(const Duration(days: 1));
+  final previousStart = period.mode == PeriodMode.month
+      ? DateTime(start.year, start.month - 1, 1)
+      : start.subtract(end.difference(start));
+  final accounts = await offlineStore.rows('accounts');
+  final transactions = await offlineStore.rows('transactions');
+  final result = <AccountSummaryRow>[];
+  for (final account in accounts) {
+    final id = '${account['id']}';
+    double currentIn = 0, currentOut = 0, previousIn = 0, previousOut = 0;
+    double afterCurrent = 0, afterPrevious = 0;
+    for (final transaction in transactions) {
+      if (transaction['type'] == 'transfer' &&
+          transaction['destination_type'] == 'GOAL') {
+        continue;
+      }
+      final date =
+          DateTime.tryParse('${transaction['local_transaction_date'] ?? ''}') ??
+          DateTime.fromMillisecondsSinceEpoch(
+            (transaction['date'] as num?)?.toInt() ?? 0,
+          );
+      final amount = parseDouble(transaction['amount']);
+      final source = '${transaction['source_account_id']}' == id;
+      final destination =
+          transaction['type'] == 'transfer' &&
+          transaction['destination_type'] == 'ACCOUNT' &&
+          '${transaction['destination_id']}' == id;
+      if (!source && !destination) continue;
+      final incoming =
+          destination || (source && transaction['type'] == 'income');
+      final delta = incoming ? amount : -amount;
+      if (!date.isBefore(end)) afterCurrent += delta;
+      if (!date.isBefore(start)) afterPrevious += delta;
+      if (!date.isBefore(start) && date.isBefore(end)) {
+        if (incoming) {
+          currentIn += amount;
+        } else {
+          currentOut += amount;
+        }
+      } else if (!date.isBefore(previousStart) && date.isBefore(start)) {
+        if (incoming) {
+          previousIn += amount;
+        } else {
+          previousOut += amount;
+        }
+      }
+    }
+    final balance = parseDouble(account['current_balance']);
+    final currentBalance = balance - afterCurrent;
+    final previousBalance = balance - afterPrevious;
+    double? percent(double now, double before) =>
+        before == 0 ? null : (now - before) / before * 100;
+    String direction(double value) => value > 0
+        ? 'up'
+        : value < 0
+        ? 'down'
+        : 'flat';
+    result.add(
+      AccountSummaryRow.fromJson({
+        ...account,
+        'current_period_balance': currentBalance,
+        'previous_period_balance': previousBalance,
+        'current_period_income': currentIn,
+        'current_period_expense': currentOut,
+        'previous_period_income': previousIn,
+        'previous_period_expense': previousOut,
+        'balance_difference': currentBalance - previousBalance,
+        'balance_change_percent': percent(currentBalance, previousBalance),
+        'balance_change_direction': direction(currentBalance - previousBalance),
+        'income_difference': currentIn - previousIn,
+        'income_change_percent': percent(currentIn, previousIn),
+        'income_change_direction': direction(currentIn - previousIn),
+        'expense_difference': currentOut - previousOut,
+        'expense_change_percent': percent(currentOut, previousOut),
+        'expense_change_direction': direction(currentOut - previousOut),
+        'updated_at_humanized': 'On this device',
+      }),
+    );
+  }
+  String day(DateTime date) => formatDateOnly(date);
+  return AccountsSummary(
+    rows: result,
+    period: AccountsPeriod(
+      current: AccountPeriodRange(
+        from: day(start),
+        to: day(end.subtract(const Duration(days: 1))),
+      ),
+      previous: AccountPeriodRange(
+        from: day(previousStart),
+        to: day(start.subtract(const Duration(days: 1))),
+      ),
+    ),
+  );
 }

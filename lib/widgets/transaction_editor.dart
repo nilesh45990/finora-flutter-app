@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -5,6 +7,9 @@ import 'package:intl/intl.dart';
 
 import '../utils/haptics.dart';
 import '../constants/liabilities.dart';
+import '../services/ai_credits.dart';
+import '../offline/offline_store.dart';
+import '../services/auth_api.dart' show ApiException;
 import '../services/dashboard_api.dart';
 import '../services/document_scans_api.dart';
 import 'ai_consent_sheet.dart';
@@ -128,14 +133,13 @@ class _TransactionEditorState extends State<TransactionEditor> {
   bool _submitted = false;
   String? _loadError;
   String? _saveError;
-  AccessFeatureUsage? _documentScanAccess;
   bool _scanMode = false;
   bool _scanReview = false;
   bool _scanning = false;
   Uint8List? _receiptBytes;
   String? _receiptFilename;
   String? _receiptMimeType;
-  DocumentScanUsage? _scanUsage;
+  AiCreditUsage? _scanUsage;
   double? _scanConfidence;
   String? _scanError;
   String? _scanMessage;
@@ -277,9 +281,26 @@ class _TransactionEditorState extends State<TransactionEditor> {
       _loadError = null;
     });
     try {
+      final localReady = await offlineStore.initialized;
+      Future<List<T>> optionalOptions<T>(Future<List<T>> request) async {
+        if (!localReady) return request;
+        try {
+          return await request.timeout(const Duration(seconds: 3));
+        } on TimeoutException {
+          return [];
+        } on ApiException catch (error) {
+          if (error.status == 0 || error.status >= 500 || error.status == 401) {
+            return [];
+          }
+          rethrow;
+        }
+      }
+
       final accessFuture = () async {
         try {
-          return await getCachedPremiumAccess() ?? await getAccessSnapshot();
+          final cached = await getCachedPremiumAccess();
+          if (cached != null || localReady) return cached;
+          return await getAccessSnapshot();
         } catch (_) {
           return null;
         }
@@ -287,8 +308,8 @@ class _TransactionEditorState extends State<TransactionEditor> {
       final results = await Future.wait([
         fetchCategories(),
         fetchAccounts(),
-        fetchGoalOptions(),
-        fetchLiabilities(),
+        optionalOptions(fetchGoalOptions()),
+        optionalOptions(fetchLiabilities()),
         accessFuture,
         loadTransactionCaptureDefaults(),
       ]);
@@ -298,7 +319,8 @@ class _TransactionEditorState extends State<TransactionEditor> {
         _accounts = results[1] as List<AccountOption>;
         _goals = results[2] as List<GoalOption>;
         _liabilities = results[3] as List<LiabilityOption>;
-        _documentScanAccess = (results[4] as AccessSnapshot?)?.documentScans;
+        // The shared balance is newer than the cached access after an AI request.
+        _scanUsage = results[4] == null ? null : aiCredits.value;
         _captureDefaults = results[5] as TransactionCaptureDefaults;
         final transaction = widget.transaction;
         if (transaction == null && widget.initialType == null) {
@@ -382,10 +404,13 @@ class _TransactionEditorState extends State<TransactionEditor> {
     return available.contains(id) ? id : null;
   }
 
-  double get _remainingScanCredits =>
-      _scanUsage?.remaining ?? _documentScanAccess?.remaining ?? 0;
+  bool get _isPremium => premiumAccess.value?.active == true;
 
-  bool get _scanEnabled => _documentScanAccess?.enabled == true;
+  double get _remainingScanCredits => _scanUsage?.remaining ?? 0;
+
+  bool get _outOfScanCredits => _scanUsage?.isOut ?? true;
+
+  bool get _scanEnabled => _scanUsage?.enabled == true;
 
   void _selectEntryMode(bool scan) {
     if (scan && !_scanEnabled) {
@@ -568,7 +593,10 @@ class _TransactionEditorState extends State<TransactionEditor> {
       });
     } catch (error) {
       if (!mounted) return;
-      setState(() => _scanError = error.toString());
+      setState(() {
+        _scanError = error.toString();
+        _scanUsage = aiCredits.value ?? _scanUsage;
+      });
     } finally {
       if (mounted) setState(() => _scanning = false);
     }
@@ -1067,7 +1095,9 @@ class _TransactionEditorState extends State<TransactionEditor> {
                   ? Icons.document_scanner_outlined
                   : Icons.lock_outline_rounded,
               title: 'Scan receipt',
-              subtitle: _scanEnabled ? 'AI powered' : 'Premium',
+              subtitle: _scanEnabled
+                  ? '${_remainingScanCredits.toStringAsFixed(1)} AI credits left'
+                  : 'Premium',
               onTap: () => _selectEntryMode(true),
             ),
           ),
@@ -1137,7 +1167,7 @@ class _TransactionEditorState extends State<TransactionEditor> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'PREMIUM · AI SCAN',
+                      'AI SCAN',
                       style: ink(
                         AppTextSizes.caption,
                         weight: FontWeight.w700,
@@ -1252,17 +1282,28 @@ class _TransactionEditorState extends State<TransactionEditor> {
               style: ink(AppTextSizes.small, color: AppColors.dangerInk),
             ),
           ],
-          if (_remainingScanCredits <= 0) ...[
+          if (_outOfScanCredits) ...[
             const SizedBox(height: 12),
             Text(
-              'Your included AI credits renew with your next billing cycle.',
+              [
+                'Not enough AI credits.',
+                ?_scanUsage?.renewalText(premium: _isPremium),
+                'You can still enter it manually.',
+              ].where((part) => part.isNotEmpty).join(' '),
               style: ink(AppTextSizes.small, color: AppColors.muted),
             ),
+            if (!_isPremium)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  onPressed: () => Navigator.of(context).pushNamed('/premium'),
+                  child: const Text('See Premium'),
+                ),
+              ),
           ],
           const SizedBox(height: 16),
           FilledButton.icon(
-            onPressed:
-                _receiptBytes == null || _scanning || _remainingScanCredits <= 0
+            onPressed: _receiptBytes == null || _scanning || _outOfScanCredits
                 ? null
                 : _scanReceipt,
             style: FilledButton.styleFrom(

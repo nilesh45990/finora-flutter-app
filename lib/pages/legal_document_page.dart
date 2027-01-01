@@ -8,23 +8,27 @@ import '../theme/app_colors.dart';
 class LegalDocumentPage extends StatelessWidget {
   final String title;
   final List<LegalSection> sections;
+  final String lastUpdated;
 
   const LegalDocumentPage({
     super.key,
     required this.title,
     required this.sections,
+    required this.lastUpdated,
   });
 
   factory LegalDocumentPage.privacy({Key? key}) => LegalDocumentPage(
     key: key,
     title: 'Privacy Policy',
     sections: _privacySections,
+    lastUpdated: '31 December 2026',
   );
 
   factory LegalDocumentPage.terms({Key? key}) => LegalDocumentPage(
     key: key,
     title: 'Terms of Service',
     sections: _termsSections,
+    lastUpdated: '1 January 2027',
   );
 
   @override
@@ -90,7 +94,7 @@ class LegalDocumentPage extends StatelessWidget {
                         borderRadius: AppRadii.control,
                       ),
                       child: Text(
-                        'Last updated: 31 December 2026',
+                        'Last updated: $lastUpdated',
                         style: textStyle(
                           AppTextSizes.small,
                           weight: FontWeight.w600,
@@ -359,7 +363,9 @@ const _termsSections = <LegalSection>[
       'Premium is a recurring subscription processed by Google Play on Android, Apple\'s App Store on iOS, or our payment provider on the web.',
       'Android and iOS subscriptions are managed in the store where they were purchased. Browser subscriptions can be cancelled from Plan & Payments. Access continues until the expiry shown in your account unless the law or payment status requires otherwise.',
       'Changing plans changes feature access and usage limits. Existing records remain associated with your account, but creating additional items may be restricted when you are over a plan limit.',
-      'AI credits and other monthly allowances reset according to the billing cycle shown by the service and do not represent stored money.',
+      'Premium AI credits and other monthly allowances reset according to the billing cycle shown by the service. Free monthly AI credits reset each month, counted from your sign-up date. Unused monthly AI credits do not carry over.',
+      'Free accounts with a verified email receive starter AI credits once per account. Starter credits do not expire and are used after your monthly credits.',
+      'AI credits do not represent stored money and cannot be exchanged for cash.',
     ]),
   ]),
   LegalSection('7. Acceptable Use', [

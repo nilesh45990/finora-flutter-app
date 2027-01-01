@@ -1,4 +1,5 @@
 import '../constants/api.dart';
+import '../offline/offline_store.dart';
 import '../utils/coercion.dart';
 import '../utils/number_parsers.dart';
 import 'auth_api.dart';
@@ -61,6 +62,12 @@ Category _categoryFromResponse(dynamic response) {
 }
 
 Future<List<Category>> getCategories({String? type}) async {
+  if (await offlineStore.initialized) {
+    return (await offlineStore.rows('categories'))
+        .where((row) => type == null || row['type'] == type)
+        .map(Category.fromJson)
+        .toList();
+  }
   final query = type == null ? '' : '?type=${Uri.encodeQueryComponent(type)}';
   final response = await apiGetCached(
     '${ApiConfig.apiBase}/api/v1/categories$query',
@@ -77,6 +84,16 @@ Future<Category> createCategory({
   required String icon,
   required String colorCode,
 }) async {
+  if (await offlineStore.initialized) {
+    return Category.fromJson(
+      await offlineStore.mutate('categories', 'create', {
+        'name': name,
+        'type': 'expense',
+        'icon': icon,
+        'color_code': colorCode,
+      }),
+    );
+  }
   final category = _categoryFromResponse(
     await apiPost('${ApiConfig.apiBase}/api/v1/categories', {
       'name': name,
@@ -95,6 +112,16 @@ Future<Category> updateCategory(
   required String icon,
   required String colorCode,
 }) async {
+  if (await offlineStore.initialized) {
+    return Category.fromJson(
+      await offlineStore.mutate('categories', 'update', {
+        'name': name,
+        'type': 'expense',
+        'icon': icon,
+        'color_code': colorCode,
+      }, id: id),
+    );
+  }
   final category = _categoryFromResponse(
     await apiPatch('${ApiConfig.apiBase}/api/v1/categories/$id', {
       'name': name,

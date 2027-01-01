@@ -3,6 +3,8 @@ import 'package:url_launcher/url_launcher_string.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../constants/ai_consent.dart';
+import '../offline/offline_store.dart';
+import 'offline_sync_page.dart';
 import '../constants/api.dart';
 import '../constants/branding.dart';
 import '../constants/features.dart';
@@ -102,6 +104,16 @@ class _SettingsPageState extends State<SettingsPage> {
         padding: const EdgeInsets.only(bottom: 24),
         children: [
           _profileSection(),
+          if (offlineStore.ready)
+            ListTile(
+              leading: const Icon(Icons.sync),
+              title: const Text('Offline sync'),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const OfflineSyncPage(),
+                ),
+              ),
+            ),
           const SizedBox(height: 16),
           _securitySection(),
           const SizedBox(height: 16),

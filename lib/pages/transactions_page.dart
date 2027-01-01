@@ -9,6 +9,7 @@ import '../services/auth_api.dart';
 import '../services/dashboard_api.dart';
 import '../services/liabilities_api.dart';
 import '../state/period.dart';
+import '../offline/offline_store.dart';
 import '../theme/app_colors.dart';
 import '../widgets/category_picker.dart';
 import '../widgets/loading_skeleton.dart';
@@ -65,9 +66,14 @@ class _TransactionsPageState extends State<TransactionsPage>
   bool _summaryLoading = true;
   int _summaryLoadGeneration = 0;
 
+  void _onOfflineRefreshed() {
+    if (mounted) _refresh();
+  }
+
   @override
   void initState() {
     super.initState();
+    offlineStore.refreshed.addListener(_onOfflineRefreshed);
     _loadFilterOptions();
     _loadSummary();
     _load(reset: true);
@@ -81,6 +87,7 @@ class _TransactionsPageState extends State<TransactionsPage>
     _searchDebounce?.cancel();
     _searchCtrl.dispose();
     _scrollCtrl.dispose();
+    offlineStore.refreshed.removeListener(_onOfflineRefreshed);
     super.dispose();
   }
 
@@ -88,8 +95,20 @@ class _TransactionsPageState extends State<TransactionsPage>
     try {
       final cats = await fetchCategories();
       final accts = await fetchAccounts();
-      final goals = await fetchGoalOptions();
-      final liabilities = await getLiabilities();
+      List<GoalOption> goals = [];
+      List<Liability> liabilities = [];
+      try {
+        goals = await fetchGoalOptions().timeout(const Duration(seconds: 3));
+      } catch (_) {
+        // Linked goals are unavailable offline.
+      }
+      try {
+        liabilities = await getLiabilities().timeout(
+          const Duration(seconds: 3),
+        );
+      } catch (_) {
+        // Linked liabilities are unavailable offline.
+      }
       if (!mounted) return;
       setState(() {
         _categories = cats;

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:intl/intl.dart';
 
 import '../constants/api.dart';
+import '../offline/offline_store.dart';
 import '../state/period.dart';
 import '../utils/coercion.dart';
 import '../utils/number_parsers.dart';
@@ -1336,6 +1337,14 @@ Future<List<TxnItem>> fetchAccountTransactions({
   required int relatedAccountId,
   int pageSize = 100,
 }) async {
+  if (await offlineStore.initialized) {
+    return (await _localTransactions(
+      null,
+      limit: 1000000,
+      offset: 0,
+      account: '$relatedAccountId',
+    )).items;
+  }
   final transactions = <TxnItem>[];
   var offset = 0;
   while (true) {
@@ -1386,6 +1395,20 @@ Future<({List<TxnItem> items, int total, bool hasMore})> _fetchTransactions(
   String? destination,
   String? search,
 }) async {
+  if (await offlineStore.initialized) {
+    return _localTransactions(
+      period,
+      limit: limit,
+      offset: offset,
+      type: type,
+      category: category,
+      account: account,
+      fromAccount: fromAccount,
+      destinationType: destinationType,
+      destination: destination,
+      search: search,
+    );
+  }
   final params = <String, String>{
     ...?period?.toQuery(),
     'offset': offset.toString(),
@@ -1433,12 +1456,115 @@ Future<({List<TxnItem> items, int total, bool hasMore})> _fetchTransactions(
   return (items: items, total: resolvedTotal, hasMore: resolvedHasMore);
 }
 
+Future<({List<TxnItem> items, int total, bool hasMore})> _localTransactions(
+  PeriodSelection? period, {
+  required int limit,
+  required int offset,
+  String? type,
+  String? category,
+  String? account,
+  String? fromAccount,
+  String? destinationType,
+  String? destination,
+  String? search,
+}) async {
+  final rows =
+      (await offlineStore.rows('transactions')).where((row) {
+        final date =
+            (row['local_transaction_date'] ??
+                    (row['date'] is num
+                        ? formatDateOnly(
+                            DateTime.fromMillisecondsSinceEpoch(
+                              (row['date'] as num).toInt(),
+                            ),
+                          )
+                        : ''))
+                .toString();
+        final businessDate = date.length >= 10 ? date.substring(0, 10) : date;
+        if (period != null) {
+          if (period.mode == PeriodMode.month &&
+              !businessDate.startsWith(period.month)) {
+            return false;
+          }
+          if (period.mode == PeriodMode.range &&
+              (businessDate.compareTo(period.fromDate) < 0 ||
+                  businessDate.compareTo(period.toDate) > 0)) {
+            return false;
+          }
+        }
+        if (type != null && type != 'all' && row['type'] != type) return false;
+        if (category != null &&
+            category.isNotEmpty &&
+            '${row['category_id']}' != category) {
+          return false;
+        }
+        final source = '${row['source_account_id']}';
+        final dest = '${row['destination_id']}';
+        if (account != null &&
+            account.isNotEmpty &&
+            source != account &&
+            !(row['destination_type'] == 'ACCOUNT' && dest == account)) {
+          return false;
+        }
+        if (fromAccount != null &&
+            fromAccount.isNotEmpty &&
+            source != fromAccount) {
+          return false;
+        }
+        if (destinationType != null &&
+            destinationType.isNotEmpty &&
+            row['destination_type'] != destinationType) {
+          return false;
+        }
+        if (destination != null &&
+            destination.isNotEmpty &&
+            dest != destination) {
+          return false;
+        }
+        if (search != null &&
+            search.trim().isNotEmpty &&
+            !('${row['note'] ?? ''}').toLowerCase().startsWith(
+              search.trim().toLowerCase(),
+            )) {
+          return false;
+        }
+        return true;
+      }).toList()..sort((a, b) {
+        final dateA = int.tryParse('${a['date']}') ?? 0;
+        final dateB = int.tryParse('${b['date']}') ?? 0;
+        return dateB != dateA
+            ? dateB.compareTo(dateA)
+            : '${b['id']}'.compareTo('${a['id']}');
+      });
+  final items = rows.skip(offset).take(limit).map(TxnItem.fromJson).toList();
+  return (
+    items: items,
+    total: rows.length,
+    hasMore: offset + items.length < rows.length,
+  );
+}
+
 /// GET /api/v1/transactions/:id — full transaction detail.
 Future<TransactionDetail> fetchTransaction(String id) async {
-  final body = await apiGet('${ApiConfig.apiBase}/api/v1/transactions/$id');
-  final data = _unwrap(body);
-  if (data is Map<String, dynamic>) return TransactionDetail.fromJson(data);
-  throw ApiException('Invalid transaction response', 200);
+  Json? local;
+  if (await offlineStore.initialized) {
+    local = await offlineStore.record('transactions', int.parse(id));
+    if (local == null) throw const ApiException('Transaction not found', 404);
+    if (local['_offline_editable'] == true) {
+      return TransactionDetail.fromJson(local);
+    }
+  }
+  try {
+    final body = await apiGet('${ApiConfig.apiBase}/api/v1/transactions/$id');
+    final data = _unwrap(body);
+    if (data is Map<String, dynamic>) return TransactionDetail.fromJson(data);
+    throw ApiException('Invalid transaction response', 200);
+  } on ApiException catch (error) {
+    if (local != null && (error.status == 0 || error.status >= 500)) {
+      return TransactionDetail.fromJson(local);
+    }
+    rethrow;
+  }
 }
 
 /// PATCH /api/v1/transactions/:id — update a transaction.
@@ -1498,6 +1624,22 @@ Future<TransactionDetail> updateTransaction(
   if (paymentMethodId != null) {
     body['payment_method_id'] = paymentMethodId;
   }
+  if (await offlineStore.initialized) {
+    final row = await offlineStore.record('transactions', int.parse(id));
+    if (row?['_offline_editable'] == true &&
+        (editScope == null || editScope == 'current_only') &&
+        isRecurring != true &&
+        (destinationType == null || destinationType == 'ACCOUNT')) {
+      return TransactionDetail.fromJson(
+        await offlineStore.mutate(
+          'transactions',
+          'update',
+          body,
+          id: int.parse(id),
+        ),
+      );
+    }
+  }
   final resp = await apiPatch(
     '${ApiConfig.apiBase}/api/v1/transactions/$id',
     body,
@@ -1506,12 +1648,22 @@ Future<TransactionDetail> updateTransaction(
   invalidateApiGetCache('${ApiConfig.apiBase}/api/v1/transactions');
   invalidateApiGetCache('${ApiConfig.apiBase}/api/v1/dashboard/upcoming-bills');
   final data = _unwrap(resp);
+  offlineStore.onLocalChange?.call();
   if (data is Map<String, dynamic>) return TransactionDetail.fromJson(data);
   throw ApiException('Invalid update response', 200);
 }
 
 /// DELETE /api/v1/transactions/:id — soft-delete a transaction.
 Future<void> deleteTransaction(String id, {String? reason}) async {
+  if (await offlineStore.initialized) {
+    final row = await offlineStore.record('transactions', int.parse(id));
+    if (row?['_offline_editable'] == true) {
+      await offlineStore.mutate('transactions', 'delete', {
+        if (reason != null && reason.isNotEmpty) 'reason': reason,
+      }, id: int.parse(id));
+      return;
+    }
+  }
   final body = <String, dynamic>{};
   if (reason != null && reason.isNotEmpty) body['reason'] = reason;
   await apiDelete(
@@ -1519,11 +1671,17 @@ Future<void> deleteTransaction(String id, {String? reason}) async {
     jsonBody: body.isNotEmpty ? body : null,
   );
   invalidateApiGetCache('${ApiConfig.apiBase}/api/v1/accounts');
+  offlineStore.onLocalChange?.call();
 }
 
 /// POST /api/v1/transactions/:id/restore — undo a recent soft-delete.
 Future<void> restoreTransaction(String id) async {
+  if (await offlineStore.initialized &&
+      await offlineStore.undoDeletion(int.parse(id))) {
+    return;
+  }
   await apiPost('${ApiConfig.apiBase}/api/v1/transactions/$id/restore', null);
+  offlineStore.onLocalChange?.call();
   invalidateApiGetCache('${ApiConfig.apiBase}/api/v1/accounts');
 }
 
@@ -1649,6 +1807,18 @@ class GoalOption {
 }
 
 Future<List<CategoryOption>> fetchCategories({String? type}) async {
+  if (await offlineStore.initialized) {
+    final rows = (await offlineStore.rows('categories'))
+        .where((row) => type == null || row['type'] == type);
+    final categories = rows.map(CategoryOption.fromJson).toList();
+    final byId = {for (final category in categories) category.id: category};
+    return categories
+        .map(
+          (category) =>
+              category.withParentName(byId[category.parentCategoryId]?.name),
+        )
+        .toList();
+  }
   final extra = type != null ? '?type=$type' : '';
   final body = await apiGetCached(
     '${ApiConfig.apiBase}/api/v1/categories$extra',
@@ -1672,6 +1842,11 @@ Future<List<CategoryOption>> fetchCategories({String? type}) async {
 }
 
 Future<List<AccountOption>> fetchAccounts() async {
+  if (await offlineStore.initialized) {
+    return (await offlineStore.rows('accounts'))
+        .map(AccountOption.fromJson)
+        .toList();
+  }
   final body = await apiGetCached('${ApiConfig.apiBase}/api/v1/accounts');
   final data = _unwrap(body);
   final list = data is List ? data : _asList(data);
@@ -1810,9 +1985,26 @@ Future<TransactionDetail> createTransactionApi({
     body['create_mode'] = createMode;
     body['reminder_enabled'] = reminderEnabled;
   }
+  final simpleDestination =
+      destinationType == null || destinationType == 'ACCOUNT';
+  if (await offlineStore.initialized &&
+      sourceAccountId != null &&
+      !isRecurring &&
+      recurringTemplateId == null &&
+      !(type == 'expense' && categoryId == 10) &&
+      emiPlan == null &&
+      interestAmount == null &&
+      feeAmount == null &&
+      splitSource == null &&
+      simpleDestination) {
+    return TransactionDetail.fromJson(
+      await offlineStore.mutate('transactions', 'create', body),
+    );
+  }
   final resp = await apiPost('${ApiConfig.apiBase}/api/v1/transactions', body);
   invalidateApiGetCache('${ApiConfig.apiBase}/api/v1/accounts');
   final data = _unwrap(resp);
+  offlineStore.onLocalChange?.call();
   if (data is Map<String, dynamic>) return TransactionDetail.fromJson(data);
   throw ApiException('Invalid create response', 201);
 }

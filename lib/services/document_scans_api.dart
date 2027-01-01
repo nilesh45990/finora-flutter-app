@@ -2,40 +2,10 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import '../constants/api.dart';
+import 'ai_credits.dart';
 import 'auth_api.dart';
 
 const int documentScanMaxFileBytes = 5 * 1024 * 1024;
-
-class DocumentScanUsage {
-  final bool enabled;
-  final double used;
-  final double limit;
-  final double remaining;
-  final double reserved;
-  final double? charged;
-  final String? resetAt;
-
-  const DocumentScanUsage({
-    required this.enabled,
-    required this.used,
-    required this.limit,
-    required this.remaining,
-    required this.reserved,
-    this.charged,
-    this.resetAt,
-  });
-
-  factory DocumentScanUsage.fromJson(Map<String, dynamic> json) =>
-      DocumentScanUsage(
-        enabled: json['enabled'] == true,
-        used: (json['used'] as num?)?.toDouble() ?? 0,
-        limit: (json['limit'] as num?)?.toDouble() ?? 0,
-        remaining: (json['remaining'] as num?)?.toDouble() ?? 0,
-        reserved: (json['reserved'] as num?)?.toDouble() ?? 0,
-        charged: (json['charged'] as num?)?.toDouble(),
-        resetAt: json['reset_at']?.toString(),
-      );
-}
 
 class ScannedTransaction {
   final double amount;
@@ -81,7 +51,7 @@ class ScannedTransaction {
 
 class DocumentScanResult {
   final ScannedTransaction transaction;
-  final DocumentScanUsage usage;
+  final AiCreditUsage usage;
   final bool cached;
 
   const DocumentScanResult({
@@ -96,22 +66,30 @@ Future<DocumentScanResult> scanTransactionDocument({
   required String mimeType,
   required Uint8List bytes,
 }) async {
-  final response = await apiPost('${ApiConfig.apiBase}/api/v1/document-scans', {
-    'filename': filename,
-    'mime_type': mimeType,
-    'file_base64': base64Encode(bytes),
-  }, timeout: slowRequestTimeout);
+  final dynamic response;
+  try {
+    response = await apiPost('${ApiConfig.apiBase}/api/v1/document-scans', {
+      'filename': filename,
+      'mime_type': mimeType,
+      'file_base64': base64Encode(bytes),
+    }, timeout: slowRequestTimeout);
+  } on ApiException catch (error) {
+    // A failed AI request can still use credits.
+    publishAiCredits(error.details?['usage']);
+    rethrow;
+  }
   final data = response is Map<String, dynamic> ? response['data'] : null;
   if (data is! Map<String, dynamic> ||
       data['transaction'] is! Map<String, dynamic> ||
       data['usage'] is! Map<String, dynamic>) {
     throw const FormatException('The server returned an invalid scan response');
   }
+  publishAiCredits(data['usage']);
   return DocumentScanResult(
     transaction: ScannedTransaction.fromJson(
       data['transaction'] as Map<String, dynamic>,
     ),
-    usage: DocumentScanUsage.fromJson(data['usage'] as Map<String, dynamic>),
+    usage: AiCreditUsage.fromJson(data['usage']),
     cached: data['cached'] == true,
   );
 }

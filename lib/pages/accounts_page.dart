@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 
 import '../services/accounts_api.dart';
 import '../state/period.dart';
+import '../offline/offline_store.dart';
 import '../theme/app_colors.dart';
 import '../widgets/app_shell.dart';
 import '../widgets/dashboard_widgets.dart';
@@ -147,9 +148,14 @@ class _AccountsPageState extends State<AccountsPage> {
   final _presetController = PageController();
   int _presetIndex = 0;
 
+  void _onOfflineRefreshed() {
+    if (mounted) _load();
+  }
+
   @override
   void initState() {
     super.initState();
+    offlineStore.refreshed.addListener(_onOfflineRefreshed);
     periodStore.addListener(_onPeriodChanged);
     _load();
   }
@@ -158,6 +164,7 @@ class _AccountsPageState extends State<AccountsPage> {
   void dispose() {
     periodStore.removeListener(_onPeriodChanged);
     _presetController.dispose();
+    offlineStore.refreshed.removeListener(_onOfflineRefreshed);
     super.dispose();
   }
 

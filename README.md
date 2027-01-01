@@ -1,5 +1,8 @@
 # finora_app
 
+- [Offline-first ownership and feature inventory](docs/offline-first-ownership.md)
+- [Offline setup and verification](docs/offline-first-implementation.md)
+
 A new Flutter project.
 
 ## Getting Started

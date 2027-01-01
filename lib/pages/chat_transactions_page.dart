@@ -4,11 +4,14 @@ import 'package:intl/intl.dart';
 
 import '../utils/haptics.dart';
 import '../services/ai_consent_api.dart';
+import '../services/ai_credits.dart';
 import '../services/auth_api.dart';
 import '../services/chat_transactions_api.dart';
+import '../services/payments_api.dart';
 import '../theme/app_colors.dart';
 import '../widgets/ai_consent_sheet.dart';
 import '../widgets/app_shell.dart';
+import '../widgets/chat_account_recovery.dart';
 
 const int _historyPageSize = 10;
 const int _liabilityPaymentCategoryId = 10;
@@ -29,7 +32,7 @@ enum _QuickStep {
   details,
 }
 
-enum _MessageKind { user, assistant, transaction }
+enum _MessageKind { user, assistant, transaction, recovery }
 
 class _QuickFlow {
   final ChatQuickOptions options;
@@ -62,6 +65,7 @@ class _ChatMessage {
   final _MessageKind kind;
   final String text;
   final ChatDraft? draft;
+  final ChatAccountRecovery? recovery;
   final String? status;
 
   const _ChatMessage({
@@ -69,6 +73,7 @@ class _ChatMessage {
     required this.kind,
     this.text = '',
     this.draft,
+    this.recovery,
     this.status,
   });
 
@@ -77,6 +82,7 @@ class _ChatMessage {
     kind: kind,
     text: text,
     draft: draft,
+    recovery: recovery,
     status: status ?? this.status,
   );
 }
@@ -95,7 +101,8 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
   final _scrollController = ScrollController();
   final _quickFlowKey = GlobalKey();
   final List<_ChatMessage> _messages = [];
-  ChatUsage? _usage;
+  AiCreditUsage? _usage;
+  AiCreditNotice? _creditNotice;
   bool _loading = true;
   bool _loadingOlder = false;
   bool _hasOlder = false;
@@ -112,10 +119,13 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
     super.initState();
     _loadHistory();
     _loadSuggestions();
+    _loadCredits();
+    aiCredits.addListener(_refreshCreditNotice);
   }
 
   @override
   void dispose() {
+    aiCredits.removeListener(_refreshCreditNotice);
     _messageController.dispose();
     _quickAmountController.dispose();
     _quickNoteController.dispose();
@@ -146,6 +156,39 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
           ),
         );
       });
+    }
+  }
+
+  bool get _isPremium => premiumAccess.value?.active == true;
+
+  Future<void> _refreshCreditNotice() async {
+    final usage = aiCredits.value;
+    final notice = usage?.enabled == true
+        ? usage!.notice(premium: _isPremium)
+        : null;
+    final seen =
+        notice == null || await hasSeenAiCreditNotice(notice.kind, usage!);
+    // Ignore this result when a newer balance arrived while storage was read.
+    if (!mounted || usage != aiCredits.value) return;
+    setState(() => _creditNotice = seen ? null : notice);
+  }
+
+  Future<void> _closeCreditNotice() async {
+    final notice = _creditNotice;
+    final usage = aiCredits.value;
+    setState(() => _creditNotice = null);
+    if (notice != null && usage != null) {
+      await markAiCreditNoticeSeen(notice.kind, usage);
+    }
+  }
+
+  Future<void> _loadCredits() async {
+    try {
+      final access = await getAccessSnapshot();
+      // A reply that arrived first already carries a newer balance.
+      if (mounted) setState(() => _usage ??= access.aiCredits);
+    } catch (_) {
+      // The balance is optional here because the server checks it on every request.
     }
   }
 
@@ -223,7 +266,7 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
           id: item.id,
           transactions: item.transactions,
           expiresAt: item.expiresAt,
-          usage: const ChatUsage(
+          usage: const AiCreditUsage(
             enabled: true,
             used: 0,
             limit: 0,
@@ -351,6 +394,29 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
       });
     } catch (error) {
       if (!mounted) return;
+      final recovery = ChatAccountRecovery.fromError(error);
+      if (recovery != null) {
+        final usage = (error as ApiException).details?['usage'];
+        setState(() {
+          if (usage is Map<String, dynamic>) {
+            _usage = AiCreditUsage.fromJson(usage);
+          }
+          if (!_messages.any(
+            (message) => message.recovery?.id == recovery.id,
+          )) {
+            _messages.add(
+              _ChatMessage(
+                id: recovery.id,
+                kind: _MessageKind.recovery,
+                recovery: recovery,
+              ),
+            );
+          }
+        });
+        return;
+      }
+      // A failed request can still use credits, so show the latest balance.
+      setState(() => _usage = aiCredits.value ?? _usage);
       // Nothing was sent, so give the message back for another try.
       if (error is ApiException && error.code == aiConsentRequiredCode) {
         _messageController.text = text;
@@ -1498,6 +1564,40 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
   }
 
   Widget _message(_ChatMessage message) {
+    if (message.kind == _MessageKind.recovery && message.recovery != null) {
+      return ChatAccountRecoveryCard(
+        key: ValueKey(message.id),
+        recovery: message.recovery!,
+        onRecovered: (draft) {
+          if (!mounted) return;
+          setState(() {
+            _usage = draft.usage;
+            final index = _messages.indexWhere((item) => item.id == message.id);
+            if (index >= 0) {
+              _messages[index] = _ChatMessage(
+                id: draft.id,
+                kind: _MessageKind.transaction,
+                draft: draft,
+                status: 'pending',
+              );
+            }
+          });
+          _scrollToBottom();
+        },
+        onCancel: () {
+          setState(() {
+            final index = _messages.indexWhere((item) => item.id == message.id);
+            if (index >= 0) {
+              _messages[index] = _ChatMessage(
+                id: message.id,
+                kind: _MessageKind.assistant,
+                text: 'Transaction recovery cancelled.',
+              );
+            }
+          });
+        },
+      );
+    }
     if (message.kind == _MessageKind.transaction && message.draft != null) {
       return _draftCard(message);
     }
@@ -1719,8 +1819,79 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
     );
   }
 
+  Widget _creditNoticeCard(AiCreditNotice notice) => Container(
+    margin: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+    padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: AppRadii.card,
+      border: Border.all(color: AppColors.cardBorder),
+    ),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SizedBox(height: 4),
+              Text(
+                notice.text,
+                style: GoogleFonts.dmSans(
+                  fontSize: AppTextSizes.small,
+                  height: 1.35,
+                  color: AppColors.ink,
+                ),
+              ),
+              if (notice.offerPremium)
+                TextButton(
+                  onPressed: () => Navigator.of(context).pushNamed('/premium'),
+                  style: TextButton.styleFrom(
+                    padding: EdgeInsets.zero,
+                    foregroundColor: AppColors.primary,
+                  ),
+                  child: const Text('See Premium'),
+                ),
+            ],
+          ),
+        ),
+        IconButton(
+          onPressed: _closeCreditNotice,
+          tooltip: 'Close',
+          icon: const Icon(Icons.close_rounded, size: 18),
+          color: AppColors.muted,
+        ),
+      ],
+    ),
+  );
+
+  Widget _creditBalance(AiCreditUsage usage) {
+    // The notice already says when credits return, so do not repeat it here.
+    final detail = !usage.isOut
+        ? usage.breakdown
+        : _creditNotice == null
+        ? usage.renewalText(premium: _isPremium)
+        : null;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Text(
+          [
+            '${usage.remaining.toStringAsFixed(1)} AI credits left',
+            ?detail,
+          ].join(' · '),
+          style: GoogleFonts.dmSans(
+            fontSize: AppTextSizes.caption,
+            color: AppColors.muted,
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _composer() {
-    final exhausted = _usage?.enabled == true && _usage!.remaining <= 0;
+    final exhausted = _usage?.enabled == true && _usage!.isOut;
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 8),
       decoration: const BoxDecoration(
@@ -1731,6 +1902,8 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
         children: [
           _quickActionRow(),
           const SizedBox(height: 6),
+          if (_creditNotice != null) _creditNoticeCard(_creditNotice!),
+          if (_usage?.enabled == true) _creditBalance(_usage!),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 14),
             child: Row(
@@ -1746,7 +1919,7 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
                     textCapitalization: TextCapitalization.sentences,
                     decoration: InputDecoration(
                       hintText: exhausted
-                          ? 'AI credits unavailable'
+                          ? 'Not enough AI credits'
                           : 'Describe your transaction…',
                       counterText: '',
                       filled: true,

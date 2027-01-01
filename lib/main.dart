@@ -3,6 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'constants/api.dart';
+import 'offline/offline_sync.dart';
+
+import 'dart:async';
+
 import 'constants/branding.dart';
 import 'constants/features.dart';
 import 'pages/about_legal_page.dart';
@@ -64,6 +68,27 @@ String? _pendingNativeRoute;
 bool _startupResolved = false;
 final _crashScreenObserver = CrashScreenObserver();
 
+const _verificationLinkHost = 'hisabniti.com';
+const _verificationPath = '/verify-email';
+
+String? _verificationTokenFromLink(String? name) {
+  if (name == null) return null;
+  try {
+    final uri = Uri.parse(name);
+    final isVerifiedHost = uri.scheme == 'https' &&
+        uri.host == _verificationLinkHost &&
+        (!uri.hasPort || uri.port == 443);
+    final isLocalPath = !uri.hasScheme && !uri.hasAuthority;
+    if ((!isVerifiedHost && !isLocalPath) || uri.path != _verificationPath) {
+      return null;
+    }
+    final token = uri.queryParameters['token'];
+    return token == null || token.isEmpty ? null : token;
+  } on FormatException {
+    return null;
+  }
+}
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   if (kReleaseMode) {
@@ -77,7 +102,7 @@ Future<void> main() async {
   await startCrashReporting();
   if (smsImportFeatureEnabled) await _listenForMessageSyncNavigation();
   storePurchases.followSession();
-  runApp(const FinoraApp());
+  runApp(const OfflineSyncLifecycle(child: FinoraApp()));
 }
 
 Future<void> _listenForMessageSyncNavigation() async {
@@ -119,6 +144,22 @@ class FinoraApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       navigatorKey: navigatorKey,
       navigatorObservers: [_crashScreenObserver],
+      onGenerateInitialRoutes: (name) => [
+        MaterialPageRoute<void>(
+          settings: const RouteSettings(name: '/'),
+          builder: (_) => _StartupGate(
+            verificationToken: _verificationTokenFromLink(name),
+          ),
+        ),
+      ],
+      onGenerateRoute: (settings) {
+        final token = _verificationTokenFromLink(settings.name);
+        if (token == null) return null;
+        return MaterialPageRoute<void>(
+          settings: const RouteSettings(name: _verificationPath),
+          builder: (_) => VerifyEmailPage(email: '', token: token),
+        );
+      },
       theme: AppTheme.light(),
       builder: (context, child) => MediaQuery.withClampedTextScaling(
         maxScaleFactor: AppTextSizes.maxTextScale,
@@ -255,7 +296,9 @@ class FinoraApp extends StatelessWidget {
 /// dashboard when authenticated or login otherwise (like the web's
 /// protected routes + `isAuthenticated()` check).
 class _StartupGate extends StatefulWidget {
-  const _StartupGate();
+  final String? verificationToken;
+
+  const _StartupGate({this.verificationToken});
 
   @override
   State<_StartupGate> createState() => _StartupGateState();
@@ -272,11 +315,24 @@ class _StartupGateState extends State<_StartupGate> {
     await periodStore.load();
     final authed = await isAuthenticated();
     signedIn.value = authed;
+    if (authed) unawaited(startOfflineSession());
     final pendingOnboarding = authed && await hasPendingOnboarding();
     if (!mounted) return;
     final pendingRoute = _pendingNativeRoute;
     _pendingNativeRoute = null;
     _startupResolved = true;
+    final route = ModalRoute.of(context);
+    if (route != null && !route.isCurrent) {
+      Navigator.of(context).removeRoute(route);
+      return;
+    }
+    if (widget.verificationToken != null) {
+      Navigator.of(context).pushReplacementNamed(
+        _verificationPath,
+        arguments: {'token': widget.verificationToken},
+      );
+      return;
+    }
     Navigator.of(context).pushReplacementNamed(
       authed && pendingRoute == '/message-imports'
           ? pendingRoute!

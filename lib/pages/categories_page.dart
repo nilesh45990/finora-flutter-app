@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../services/categories_api.dart';
+import '../offline/offline_store.dart';
 import '../services/dashboard_api.dart';
 import '../state/period.dart';
 import '../theme/app_colors.dart';
@@ -79,9 +80,14 @@ class _CategoriesPageState extends State<CategoriesPage> {
   List<BudgetRow> _budgets = const [];
   int _generation = 0;
 
+  void _onOfflineRefreshed() {
+    if (mounted) _load();
+  }
+
   @override
   void initState() {
     super.initState();
+    offlineStore.refreshed.addListener(_onOfflineRefreshed);
     periodStore.addListener(_periodChanged);
     _load();
   }
@@ -89,6 +95,7 @@ class _CategoriesPageState extends State<CategoriesPage> {
   @override
   void dispose() {
     periodStore.removeListener(_periodChanged);
+    offlineStore.refreshed.removeListener(_onOfflineRefreshed);
     super.dispose();
   }
 
@@ -110,6 +117,8 @@ class _CategoriesPageState extends State<CategoriesPage> {
   }
 
   Future<List<BudgetRow>> _loadBudgets(PeriodSelection period) async {
+    // Budgets are outside the first offline milestone.
+    if (await offlineStore.initialized) return [];
     final items = <BudgetRow>[];
     while (true) {
       final page = await fetchBudgetPage(

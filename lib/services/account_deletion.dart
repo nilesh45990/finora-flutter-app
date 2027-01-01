@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../constants/api.dart';
+import '../offline/offline_store.dart';
 import '../constants/features.dart';
 import '../state/period.dart';
 import 'app_lock_service.dart';
@@ -40,6 +41,8 @@ Future<void> deleteAccount(String password) async {
 }
 
 Future<void> _clearDeviceData() async {
+  final owner = offlineStore.owner;
+  if (owner != null) await offlineStore.purge(owner);
   final steps = <Future<void> Function()>[
     if (smsImportFeatureEnabled &&
         defaultTargetPlatform == TargetPlatform.android &&

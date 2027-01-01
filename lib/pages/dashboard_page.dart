@@ -6,6 +6,7 @@ import '../constants/branding.dart';
 import '../services/auth_api.dart';
 import '../services/dashboard_api.dart';
 import '../state/period.dart';
+import '../offline/offline_store.dart';
 import '../theme/app_colors.dart';
 import '../widgets/loading_skeleton.dart';
 import '../widgets/app_detail_dialog.dart';
@@ -88,9 +89,14 @@ class _DashboardPageState extends State<DashboardPage> {
 
   bool _alive = true;
 
+  void _onOfflineRefreshed() {
+    if (mounted) _load();
+  }
+
   @override
   void initState() {
     super.initState();
+    offlineStore.refreshed.addListener(_onOfflineRefreshed);
     periodStore.addListener(_onPeriodChanged);
     _load();
   }
@@ -99,6 +105,7 @@ class _DashboardPageState extends State<DashboardPage> {
   void dispose() {
     _alive = false;
     periodStore.removeListener(_onPeriodChanged);
+    offlineStore.refreshed.removeListener(_onOfflineRefreshed);
     super.dispose();
   }
 

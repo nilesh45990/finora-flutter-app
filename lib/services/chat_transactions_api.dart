@@ -1,6 +1,7 @@
 import '../constants/api.dart';
 import '../utils/coercion.dart';
 import '../utils/number_parsers.dart';
+import 'ai_credits.dart';
 import 'auth_api.dart';
 
 dynamic _unwrap(dynamic payload) => unwrapApiData(payload);
@@ -8,38 +9,6 @@ dynamic _unwrap(dynamic payload) => unwrapApiData(payload);
 int _integer(dynamic value) => parseInt(value);
 
 double _number(dynamic value) => parseDouble(value);
-
-class ChatUsage {
-  final bool enabled;
-  final double used;
-  final double limit;
-  final double remaining;
-  final double? charged;
-  final String? resetAt;
-
-  const ChatUsage({
-    required this.enabled,
-    required this.used,
-    required this.limit,
-    required this.remaining,
-    this.charged,
-    this.resetAt,
-  });
-
-  factory ChatUsage.fromJson(dynamic value) {
-    final json = value is Map<String, dynamic>
-        ? value
-        : const <String, dynamic>{};
-    return ChatUsage(
-      enabled: json['enabled'] == true,
-      used: _number(json['used']),
-      limit: _number(json['limit']),
-      remaining: _number(json['remaining']),
-      charged: json['charged'] == null ? null : _number(json['charged']),
-      resetAt: json['reset_at']?.toString(),
-    );
-  }
-}
 
 class ParsedChatTransaction {
   final double amount;
@@ -103,7 +72,7 @@ class ChatDraft {
   final String id;
   final List<ParsedChatTransaction> transactions;
   final String expiresAt;
-  final ChatUsage usage;
+  final AiCreditUsage usage;
 
   const ChatDraft({
     required this.id,
@@ -119,8 +88,94 @@ class ChatDraft {
         .map(ParsedChatTransaction.fromJson)
         .toList(),
     expiresAt: json['expires_at']?.toString() ?? '',
-    usage: ChatUsage.fromJson(json['usage']),
+    usage: AiCreditUsage.fromJson(json['usage']),
   );
+}
+
+class ChatRecoveryIssue {
+  final int transactionIndex;
+  final int paymentMethodId;
+  final String paymentMethodName;
+  final String? suggestedAccountType;
+  final String? suggestedAccountName;
+  final List<int> compatibleAccountIds;
+  final String note;
+  final double amount;
+
+  const ChatRecoveryIssue({
+    required this.transactionIndex,
+    required this.paymentMethodId,
+    required this.paymentMethodName,
+    required this.suggestedAccountType,
+    required this.suggestedAccountName,
+    required this.compatibleAccountIds,
+    required this.note,
+    required this.amount,
+  });
+
+  factory ChatRecoveryIssue.fromJson(Map<String, dynamic> json) {
+    final transaction = json['transaction'] is Map<String, dynamic>
+        ? json['transaction'] as Map<String, dynamic>
+        : const <String, dynamic>{};
+    return ChatRecoveryIssue(
+      transactionIndex: _integer(json['transaction_index']),
+      paymentMethodId: _integer(json['payment_method_id']),
+      paymentMethodName: json['payment_method_name']?.toString() ?? '',
+      suggestedAccountType: json['suggested_account_type']?.toString(),
+      suggestedAccountName: json['suggested_account_name']?.toString(),
+      compatibleAccountIds:
+          (json['compatible_account_ids'] as List? ?? const [])
+              .map(_integer)
+              .where((id) => id > 0)
+              .toList(),
+      note: transaction['note']?.toString() ?? 'Transaction',
+      amount: _number(transaction['amount']),
+    );
+  }
+}
+
+class ChatAccountRecovery {
+  final String id;
+  final List<ChatRecoveryIssue> issues;
+
+  const ChatAccountRecovery({required this.id, required this.issues});
+
+  static ChatAccountRecovery? fromError(Object error) {
+    if (error is! ApiException || error.code != 'CHAT_ACCOUNT_REQUIRED') {
+      return null;
+    }
+    final details = error.details;
+    final id = details?['recovery_id']?.toString() ?? '';
+    final issues = (details?['issues'] as List? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(ChatRecoveryIssue.fromJson)
+        .toList();
+    return id.isEmpty || issues.isEmpty
+        ? null
+        : ChatAccountRecovery(id: id, issues: issues);
+  }
+}
+
+Future<ChatDraft> recoverChatTransactions(
+  String recoveryId,
+  Map<int, int> accounts,
+) async {
+  final data = _unwrap(
+    await apiPost('$_chatUrl/recover/${Uri.encodeComponent(recoveryId)}', {
+      'accounts': accounts.entries
+          .map(
+            (entry) => {
+              'transaction_index': entry.key,
+              'source_account_id': entry.value,
+            },
+          )
+          .toList(),
+    }),
+  );
+  if (data is! Map<String, dynamic>) {
+    throw const ApiException('Could not prepare transaction', 500);
+  }
+  return ChatDraft.fromJson(data);
 }
 
 class ChatHistoryItem {
@@ -333,14 +388,22 @@ Future<ChatDraft> parseChatTransactions(
   String message, {
   String? intent,
 }) async {
-  final payload = await apiPost('$_chatUrl/parse', {
-    'message': message,
-    'intent': ?intent,
-  }, timeout: slowRequestTimeout);
+  final dynamic payload;
+  try {
+    payload = await apiPost('$_chatUrl/parse', {
+      'message': message,
+      'intent': ?intent,
+    }, timeout: slowRequestTimeout);
+  } on ApiException catch (error) {
+    // A failed AI request can still use credits.
+    publishAiCredits(error.details?['usage']);
+    rethrow;
+  }
   final data = _unwrap(payload);
   if (data is! Map<String, dynamic>) {
     throw const ApiException('Invalid chat response', 500);
   }
+  publishAiCredits(data['usage']);
   return ChatDraft.fromJson(data);
 }
 

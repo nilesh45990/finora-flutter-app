@@ -9,6 +9,8 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../constants/api.dart';
+import '../offline/offline_store.dart';
+import '../offline/offline_sync.dart';
 import '../constants/features.dart';
 import '../main.dart' show navigatorKey;
 import '../utils/unique_id.dart';
@@ -81,6 +83,8 @@ class ApiDownload {
 /// Centralized 401 handler: clears stored auth and redirects to /login.
 /// Uses [navigatorKey] so it works without a BuildContext.
 Future<void> handleUnauthorized() async {
+  // A server session can expire while the local vault remains available.
+  if (offlineStore.ready) return;
   await clearAuth();
   final navigator = navigatorKey.currentState;
   if (navigator != null) {
@@ -269,6 +273,7 @@ Future<Map<String, dynamic>?> getStoredUser() async {
 }
 
 Future<void> clearAuth() async {
+  await offlineStore.close();
   signedIn.value = false;
   _getCache.clear();
   try {
@@ -344,6 +349,16 @@ Map<String, dynamic>? _parseJwt(String? token) {
 /// when the refresh fails for a temporary reason, so pages can offer a retry.
 Future<bool> isAuthenticated() async {
   final token = await getToken();
+  final user = await getStoredUser();
+  final owner = (user?['id'] ?? user?['user_id'])?.toString();
+  if (token != null && token.isNotEmpty && owner != null) {
+    try {
+      await offlineStore.open(owner);
+      if (await offlineStore.initialized) return true;
+    } catch (error) {
+      offlineSyncStatus.value = 'Could not open the local vault: $error';
+    }
+  }
   if (token == null || token.isEmpty) {
     if ((await _getRefreshToken())?.isEmpty ?? true) return false;
     return _refreshAuthentication();
@@ -726,6 +741,7 @@ Future<Map<String, dynamic>> login({
         ? body!['user'] as Map<String, dynamic>
         : null;
     await setToken(token, user, body?['refreshToken']?.toString());
+    unawaited(startOfflineSession());
   }
 
   return body ?? <String, dynamic>{'ok': true};
