@@ -195,6 +195,36 @@ class AppTheme {
           shape: RoundedRectangleBorder(borderRadius: AppRadii.compact),
         ),
       ),
+      // Selected and resting colours match the chips below.
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: ButtonStyle(
+          // A disabled control still shows which segment is chosen.
+          backgroundColor: WidgetStateProperty.resolveWith((states) {
+            if (!states.contains(WidgetState.selected)) return AppColors.card;
+            return states.contains(WidgetState.disabled)
+                ? AppColors.primary.withValues(alpha: .6)
+                : AppColors.primary;
+          }),
+          foregroundColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.selected)) return Colors.white;
+            return states.contains(WidgetState.disabled)
+                ? AppColors.muted
+                : AppColors.bodyText;
+          }),
+          side: const WidgetStatePropertyAll(
+            BorderSide(color: AppColors.cardBorder),
+          ),
+          shape: const WidgetStatePropertyAll(
+            RoundedRectangleBorder(borderRadius: AppRadii.card),
+          ),
+          textStyle: WidgetStatePropertyAll(
+            GoogleFonts.dmSans(
+              fontSize: AppTextSizes.small,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      ),
       chipTheme: base.chipTheme.copyWith(
         backgroundColor: AppColors.primarySoft,
         selectedColor: AppColors.primary,

@@ -171,7 +171,6 @@ class FinoraApp extends StatelessWidget {
           ),
         ),
       ),
-      home: const _StartupGate(),
       routes: {
         '/login': (_) => const LoginPage(),
         '/signup': (_) => const SignupPage(),

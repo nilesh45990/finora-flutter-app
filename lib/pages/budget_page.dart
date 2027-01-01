@@ -933,6 +933,7 @@ class _BudgetPageState extends State<BudgetPage>
                       ),
                       const SizedBox(height: 12),
                       SegmentedButton<String>(
+                        showSelectedIcon: false,
                         segments: const [
                           ButtonSegment(
                             value: 'expense',

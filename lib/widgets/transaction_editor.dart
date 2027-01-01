@@ -26,19 +26,30 @@ import 'selection_controls.dart';
 const _expense = 'expense';
 const _income = 'income';
 const _transfer = 'transfer';
+
+/// An expense that pays a loan; a choice in the type tabs, not a stored type.
+const _debtPayment = 'debt_payment';
 const _accountDestination = 'ACCOUNT';
 const _goalDestination = 'GOAL';
 const _liabilityDestination = 'LIABILITY';
 const _liabilityPaymentCategoryId = 10;
 const _editorWidth = 560.0;
+const _minTouchHeight = 44.0;
+const _chipMaxWidth = 200.0;
+const _amountBadgeSize = 52.0;
+const _categoryColumns = 4;
+const _categoryGap = 8.0;
+const _compactCategoryWidth = 74.0;
+const _fallbackCategoryPrefixes = ['Other', 'Miscellaneous'];
 const _firstTransactionYear = 2020;
 const _autoCreate = 'AUTO_CREATE';
 const _reminder = 'REMINDER';
+const _monthlyFrequencyId = 3;
 const _recurringFrequencies = [
-  (id: 1, name: 'Daily'),
-  (id: 2, name: 'Weekly'),
-  (id: 3, name: 'Monthly'),
-  (id: 4, name: 'Yearly'),
+  (id: 1, name: 'Daily', unit: 'day'),
+  (id: 2, name: 'Weekly', unit: 'week'),
+  (id: 3, name: 'Monthly', unit: 'month'),
+  (id: 4, name: 'Yearly', unit: 'year'),
 ];
 const _paymentMethods = [
   (id: 1, name: 'UPI'),
@@ -60,6 +71,9 @@ const _types = [
   (value: _income, label: 'Income', icon: Icons.south_west_rounded),
   (value: _transfer, label: 'Transfer', icon: Icons.swap_horiz_rounded),
 ];
+
+/// Applies a change to the editor and to the open options sheet together.
+typedef _OptionsUpdate = void Function(VoidCallback change);
 
 /// Shared add/edit experience; routes retain their existing names and return
 /// true after a successful save so their callers can refresh activity.
@@ -106,6 +120,7 @@ class _TransactionEditorState extends State<TransactionEditor> {
   final String _clientRequestId = createUniqueId();
   final _formKey = GlobalKey<FormState>();
   final _scrollController = ScrollController();
+  final _amountFocus = FocusNode();
   final _imagePicker = ImagePicker();
   late final TextEditingController _amount;
   late final TextEditingController _note;
@@ -153,8 +168,8 @@ class _TransactionEditorState extends State<TransactionEditor> {
       _isTransfer && _destinationType == _goalDestination;
   bool get _isDebtPayment =>
       _type == _expense && _categoryId == _liabilityPaymentCategoryId;
-  Color get _accent =>
-      _type == _income ? AppColors.successInk : AppColors.primary;
+
+  bool get _choosingReceipt => _scanMode && !_scanReview;
   List<CategoryOption> get _typeCategories =>
       _categories.where((c) => c.type == _type && c.isSelectable).toList();
   LiabilityOption? get _selectedLiability =>
@@ -246,7 +261,8 @@ class _TransactionEditorState extends State<TransactionEditor> {
         ? recurringTemplate != null
         : widget.initialRecurring && _type != _transfer;
     _excludeFromBudget = transaction?.excludeFromBudget ?? false;
-    _recurringFrequencyId = recurringTemplate?.recurringFrequencyId;
+    _recurringFrequencyId =
+        recurringTemplate?.recurringFrequencyId ?? _monthlyFrequencyId;
     _recurringStartDate =
         DateTime.tryParse(recurringTemplate?.startDate ?? '') ?? DateTime.now();
     _recurringEndDate = DateTime.tryParse(recurringTemplate?.endDate ?? '');
@@ -267,6 +283,7 @@ class _TransactionEditorState extends State<TransactionEditor> {
 
   @override
   void dispose() {
+    _amountFocus.dispose();
     _amount.dispose();
     _note.dispose();
     _description.dispose();
@@ -340,7 +357,7 @@ class _TransactionEditorState extends State<TransactionEditor> {
               widget.initialCategoryId?.toString() ??
               (requestedDestinationType == _liabilityDestination
                   ? '$_liabilityPaymentCategoryId'
-                  : _captureDefaults.categoryIdFor(_type)?.toString()),
+                  : null),
         );
         _accountId = transaction == null
             ? _knownId(
@@ -423,7 +440,11 @@ class _TransactionEditorState extends State<TransactionEditor> {
       _scanMode = scan;
       _saveError = null;
       _submitted = false;
-      if (!scan) _resetScan();
+      if (!scan) {
+        _resetScan();
+        _scannedPaymentMethodId = _captureDefaults.paymentMethodIdFor(_type);
+        _reconcilePaymentMethod();
+      }
     });
   }
 
@@ -586,10 +607,10 @@ class _TransactionEditorState extends State<TransactionEditor> {
         _scanReview = true;
         _submitted = false;
         _scanMessage = result.cached
-            ? 'A recent result for this image was reused without another charge.'
+            ? 'Check every field before saving. Reused a recent scan at no charge.'
             : result.usage.charged == null
-            ? 'Receipt scanned. Check every field before saving.'
-            : 'Receipt scanned using ${result.usage.charged!.toStringAsFixed(3)} AI credits.';
+            ? 'Check every field before saving.'
+            : 'Check every field before saving. Used ${result.usage.charged!.toStringAsFixed(3)} AI credits.';
       });
     } catch (error) {
       if (!mounted) return;
@@ -604,13 +625,12 @@ class _TransactionEditorState extends State<TransactionEditor> {
 
   void _changeType(String type) {
     if (_type == type && !_isDebtPayment) return;
-    FocusScope.of(context).unfocus();
     setState(() {
       _type = type;
-      _categoryId = _knownId(
-        _typeCategories.map((category) => category.id),
-        _captureDefaults.categoryIdFor(type)?.toString(),
-      );
+      _categoryId = null;
+      if (_destinationType == _liabilityDestination) {
+        _destinationType = _accountDestination;
+      }
       _accountId =
           _knownId(
             _accounts.map((account) => account.id),
@@ -620,7 +640,7 @@ class _TransactionEditorState extends State<TransactionEditor> {
       _destinationId = null;
       _liabilityId = null;
       _scannedPaymentMethodId = _captureDefaults.paymentMethodIdFor(type);
-      _reconcilePaymentMethod(preserveCurrent: false);
+      _reconcilePaymentMethod();
       if (type == _transfer) _recurring = false;
       _submitted = false;
       _saveError = null;
@@ -628,58 +648,36 @@ class _TransactionEditorState extends State<TransactionEditor> {
   }
 
   void _activateDebtPayment() {
-    FocusScope.of(context).unfocus();
+    if (_isDebtPayment) return;
     setState(() {
       _type = _expense;
       _categoryId = _liabilityPaymentCategoryId;
       _destinationType = _liabilityDestination;
       _destinationId = null;
       _liabilityId = null;
-      _scannedPaymentMethodId = null;
+      _scannedPaymentMethodId = _captureDefaults.paymentMethodIdFor(_expense);
+      _reconcilePaymentMethod();
       _recurring = false;
+      _excludeFromBudget = false;
       _submitted = false;
       _saveError = null;
     });
   }
 
-  Future<void> _pickDate() async {
+  Future<void> _pickDateTime() async {
     FocusScope.of(context).unfocus();
-    final earliest = DateTime(_firstTransactionYear);
-    final latest = DateTime.now().add(const Duration(days: 1));
-    final picked = await showDatePicker(
+    final picked = await showModalBottomSheet<DateTime>(
       context: context,
-      initialDate: _date,
-      firstDate: _date.isBefore(earliest) ? _date : earliest,
-      lastDate: _date.isAfter(latest) ? _date : latest,
-    );
-    if (picked == null || !mounted) return;
-    setState(
-      () => _date = DateTime(
-        picked.year,
-        picked.month,
-        picked.day,
-        _date.hour,
-        _date.minute,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: AppColors.card,
+      showDragHandle: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: AppRadii.sheetRadius),
       ),
+      builder: (_) => _DateTimeSheet(initial: _date),
     );
-  }
-
-  Future<void> _pickTime() async {
-    FocusScope.of(context).unfocus();
-    final picked = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay.fromDateTime(_date),
-    );
-    if (picked == null || !mounted) return;
-    setState(
-      () => _date = DateTime(
-        _date.year,
-        _date.month,
-        _date.day,
-        picked.hour,
-        picked.minute,
-      ),
-    );
+    if (picked != null && mounted) setState(() => _date = picked);
   }
 
   Future<void> _pick({
@@ -862,8 +860,11 @@ class _TransactionEditorState extends State<TransactionEditor> {
         backgroundColor: AppColors.pageBackground,
         appBar: AppBar(
           backgroundColor: AppColors.pageBackground,
+          foregroundColor: AppColors.ink,
           surfaceTintColor: Colors.transparent,
           elevation: 0,
+          scrolledUnderElevation: 0,
+          shape: const Border(),
           centerTitle: true,
           systemOverlayStyle: SystemUiOverlayStyle.dark.copyWith(
             statusBarColor: Colors.transparent,
@@ -880,13 +881,14 @@ class _TransactionEditorState extends State<TransactionEditor> {
           title: Text(
             _editing
                 ? 'Edit transaction'
-                : _scanMode && _scanReview
-                ? 'Review scanned transaction'
+                : _scanMode
+                ? (_scanReview ? 'Review receipt' : 'Scan receipt')
                 : _isDebtPayment
                 ? 'Record debt payment'
                 : 'New transaction',
             style: ink(AppTextSizes.title, weight: FontWeight.w600),
           ),
+          actions: [if (ready && !_editing) _entryModeAction()],
         ),
         body: SafeArea(
           top: false,
@@ -919,130 +921,47 @@ class _TransactionEditorState extends State<TransactionEditor> {
           child: SingleChildScrollView(
             controller: _scrollController,
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: _editorWidth),
-                child: AbsorbPointer(
-                  absorbing: _saving,
-                  child: Form(
-                    key: _formKey,
-                    autovalidateMode: _submitted
-                        ? AutovalidateMode.onUserInteraction
-                        : AutovalidateMode.disabled,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (!_editing) ...[
-                          _entryModeSelector(),
-                          const SizedBox(height: 16),
+            child: AbsorbPointer(
+              absorbing: _saving,
+              child: Form(
+                key: _formKey,
+                autovalidateMode: _submitted
+                    ? AutovalidateMode.onUserInteraction
+                    : AutovalidateMode.disabled,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _centered(
+                      padding: EdgeInsets.fromLTRB(20, 4, 20, 6),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (_choosingReceipt)
+                            _receiptScanner()
+                          else ...[
+                            if (_scanMode) ...[
+                              _scanReviewBanner(),
+                              const SizedBox(height: 12),
+                            ],
+                            _typeSelector(compact: keyboardOpen),
+                            SizedBox(height: keyboardOpen ? 8 : 12),
+                            _amountCard(compact: keyboardOpen),
+                            SizedBox(height: keyboardOpen ? 8 : 12),
+                            if (_isTransfer || _isDebtPayment)
+                              _movementFields()
+                            else
+                              _categoryTiles(compact: keyboardOpen),
+                            SizedBox(height: keyboardOpen ? 8 : 12),
+                            _detailsCard(),
+                            SizedBox(height: keyboardOpen ? 8 : 12),
+                            _noteField(),
+                            const SizedBox(height: 12),
+                            _moreOptionsRow(),
+                          ],
                         ],
-                        if (_scanMode && !_scanReview)
-                          _receiptScanner()
-                        else ...[
-                          if (_scanMode) ...[
-                            _scanReviewBanner(),
-                            const SizedBox(height: 16),
-                          ],
-                          _typeSelector(),
-                          const SizedBox(height: 16),
-                          _dateTimeCard(),
-                          const SizedBox(height: 20),
-                          _sectionLabel(
-                            _isDebtPayment
-                                ? 'PAYMENT DETAILS'
-                                : _isTransfer
-                                ? _isGoalProgress
-                                      ? 'GOAL PROGRESS'
-                                      : 'TRANSFER DETAILS'
-                                : 'TRANSACTION DETAILS',
-                          ),
-                          const SizedBox(height: 10),
-                          _whiteCard(
-                            Column(
-                              children: [
-                                _accountField(),
-                                if (_allowedPaymentMethods.length > 1 &&
-                                    !_isGoalProgress) ...[
-                                  const Divider(
-                                    height: 1,
-                                    indent: 62,
-                                    color: AppColors.line,
-                                  ),
-                                  _paymentMethodField(),
-                                ],
-                                const Divider(
-                                  height: 1,
-                                  indent: 62,
-                                  color: AppColors.line,
-                                ),
-                                if (_isTransfer && !_isDebtPayment)
-                                  _destinationFields()
-                                else if (!_isDebtPayment)
-                                  _categoryField(),
-                                if (_isDebtPayment) _buildLiabilityField(),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 20),
-                          _amountCard(),
-                          if (_type == _expense && !_isDebtPayment) ...[
-                            const SizedBox(height: 16),
-                            _budgetExclusionCard(),
-                          ],
-                          if ((!_editing ||
-                                  widget.transaction!.recurringTemplate !=
-                                      null) &&
-                              !_isTransfer &&
-                              !_isDebtPayment) ...[
-                            const SizedBox(height: 16),
-                            _recurringCard(),
-                          ],
-                          const SizedBox(height: 24),
-                          _sectionLabel('A LITTLE CONTEXT'),
-                          const SizedBox(height: 10),
-                          _whiteCard(
-                            Padding(
-                              padding: const EdgeInsets.all(18),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  TextFormField(
-                                    controller: _note,
-                                    textCapitalization:
-                                        TextCapitalization.sentences,
-                                    textInputAction: TextInputAction.next,
-                                    style: ink(AppTextSizes.body),
-                                    decoration: _decoration(
-                                      'Note (optional)',
-                                      _isTransfer
-                                          ? 'e.g. Monthly savings'
-                                          : _type == _income
-                                          ? 'e.g. September salary'
-                                          : 'e.g. Lunch with the team',
-                                    ),
-                                  ),
-                                  const SizedBox(height: 18),
-                                  TextFormField(
-                                    controller: _description,
-                                    textCapitalization:
-                                        TextCapitalization.sentences,
-                                    minLines: 2,
-                                    maxLines: 4,
-                                    style: ink(AppTextSizes.body),
-                                    decoration: _decoration(
-                                      'Description (optional)',
-                                      'Anything else you’d like to remember',
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
+                      ),
                     ),
-                  ),
+                  ],
                 ),
               ),
             ),
@@ -1053,102 +972,41 @@ class _TransactionEditorState extends State<TransactionEditor> {
     );
   }
 
-  Widget _budgetExclusionCard() => _whiteCard(
-    SwitchListTile.adaptive(
-      value: _excludeFromBudget,
-      onChanged: (value) => setState(() => _excludeFromBudget = value),
-      secondary: const Icon(
-        Icons.pie_chart_outline_rounded,
-        color: AppColors.primary,
-      ),
-      title: Text(
-        'Exclude from budget spending',
-        style: ink(AppTextSizes.body, weight: FontWeight.w600),
-      ),
-      subtitle: Text(
-        'The expense still changes your account balance and reports.',
-        style: ink(AppTextSizes.small, color: AppColors.muted),
-      ),
-      activeTrackColor: AppColors.primary,
-    ),
-  );
-
-  Widget _entryModeSelector() => _whiteCard(
-    Padding(
-      padding: const EdgeInsets.all(5),
-      child: Row(
-        children: [
-          Expanded(
-            child: _entryModeButton(
-              selected: !_scanMode,
-              icon: Icons.edit_outlined,
-              title: 'Enter manually',
-              subtitle: 'Fill transaction details',
-              onTap: () => _selectEntryMode(false),
-            ),
-          ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: _entryModeButton(
-              selected: _scanMode,
-              icon: _scanEnabled
-                  ? Icons.document_scanner_outlined
-                  : Icons.lock_outline_rounded,
-              title: 'Scan receipt',
-              subtitle: _scanEnabled
-                  ? '${_remainingScanCredits.toStringAsFixed(1)} AI credits left'
-                  : 'Premium',
-              onTap: () => _selectEntryMode(true),
-            ),
-          ),
-        ],
+  Widget _centered({
+    required EdgeInsetsGeometry padding,
+    required Widget child,
+  }) => Padding(
+    padding: padding,
+    child: Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: _editorWidth),
+        child: child,
       ),
     ),
   );
 
-  Widget _entryModeButton({
-    required bool selected,
-    required IconData icon,
-    required String title,
-    required String subtitle,
-    required VoidCallback onTap,
-  }) => Material(
-    color: selected ? AppColors.primarySoft : Colors.transparent,
-    borderRadius: AppRadii.card,
-    child: InkWell(
-      onTap: onTap,
-      borderRadius: AppRadii.card,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
-        child: Row(
-          children: [
-            Icon(
-              icon,
-              size: 20,
-              color: selected ? AppColors.primary : AppColors.muted,
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: ink(AppTextSizes.small, weight: FontWeight.w600),
-                  ),
-                  Text(
-                    subtitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: ink(AppTextSizes.small, color: AppColors.muted),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
+  /// Switches between typing a transaction and scanning a receipt.
+  Widget _entryModeAction() => Padding(
+    padding: const EdgeInsets.only(right: 8),
+    child: TextButton.icon(
+      onPressed: _saving || _scanning
+          ? null
+          : () => _selectEntryMode(!_scanMode),
+      icon: Icon(
+        _scanMode
+            ? Icons.edit_outlined
+            : _scanEnabled
+            ? Icons.document_scanner_outlined
+            : Icons.lock_outline_rounded,
+        size: 18,
+      ),
+      label: Text(
+        _scanMode ? 'Type' : 'Scan',
+        semanticsLabel: _scanMode
+            ? 'Enter manually'
+            : _scanEnabled
+            ? 'Scan receipt'
+            : 'Scan receipt, Premium',
       ),
     ),
   );
@@ -1339,349 +1197,481 @@ class _TransactionEditorState extends State<TransactionEditor> {
         ? 'Medium confidence'
         : 'Low confidence';
     return Container(
-      padding: const EdgeInsets.all(15),
+      padding: const EdgeInsets.fromLTRB(14, 8, 6, 8),
       decoration: BoxDecoration(
         color: AppColors.primarySoft,
         borderRadius: AppRadii.card,
         border: Border.all(color: AppColors.primary.withValues(alpha: .18)),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: Row(
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          const Icon(
+            Icons.auto_awesome_outlined,
+            size: 20,
+            color: AppColors.primary,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  ['AI draft', ?confidenceLabel].join(' · '),
+                  style: ink(AppTextSizes.label, weight: FontWeight.w600),
+                ),
+                Text(
+                  _scanMessage ?? 'Check every field before saving.',
+                  style: ink(AppTextSizes.caption, color: AppColors.bodyText),
+                ),
+              ],
+            ),
+          ),
+          TextButton(
+            onPressed: _scanning
+                ? null
+                : () => setState(() {
+                    _scanReview = false;
+                    _scanError = null;
+                  }),
+            child: const Text('Change', semanticsLabel: 'Change receipt'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _typeSelector({required bool compact}) => AppTypeTabs(
+    compact: compact,
+    selected: _isDebtPayment ? _debtPayment : _type,
+    onSelected: (value) =>
+        value == _debtPayment ? _activateDebtPayment() : _changeType(value),
+    tabs: [
+      for (final type in _types)
+        AppTypeTab(
+          value: type.value,
+          label: type.label,
+          icon: type.icon,
+          color: type.value == _income
+              ? AppColors.successInk
+              : AppColors.primary,
+        ),
+      const AppTypeTab(
+        value: _debtPayment,
+        label: 'Debt',
+        semanticsLabel: 'Debt payment',
+        icon: Icons.receipt_long_rounded,
+      ),
+    ],
+  );
+
+  /// The one value every transaction needs typed, beside a badge that takes
+  /// the chosen category's icon and colour.
+  Widget _amountCard({required bool compact}) => _whiteCard(
+    InkWell(
+      onTap: _amountFocus.requestFocus,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          18,
+          compact ? 8 : 12,
+          16,
+          compact ? 8 : 10,
+        ),
+        child: _validated(
+          valid: () => parseAmountInput(_amount.text) != null,
+          message: 'Enter an amount greater than zero.',
+          child: Row(
             children: [
-              const Icon(
-                Icons.auto_awesome_outlined,
-                size: 21,
-                color: AppColors.primary,
-              ),
-              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      'AI-generated draft — please review',
-                      style: ink(AppTextSizes.label, weight: FontWeight.w600),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      'Check the amount, category, account, date, and note before saving.',
-                      style: ink(AppTextSizes.small, color: AppColors.bodyText),
-                    ),
+                    if (!compact)
+                      Text(
+                        _isDebtPayment
+                            ? 'You paid'
+                            : _isGoalProgress
+                            ? 'Goal progress'
+                            : _isTransfer
+                            ? 'You moved'
+                            : _type == _income
+                            ? 'You received'
+                            : 'You spent',
+                        style: ink(
+                          AppTextSizes.small,
+                          weight: FontWeight.w500,
+                          color: AppColors.bodyText,
+                        ),
+                      ),
+                    _amountField(),
                   ],
                 ),
               ),
-              if (confidenceLabel != null)
-                Text(
-                  confidenceLabel,
-                  style: ink(
-                    AppTextSizes.caption,
-                    weight: FontWeight.w600,
-                    color: AppColors.primary,
-                  ),
-                ),
+              const SizedBox(width: 12),
+              _amountBadge(),
             ],
           ),
-          if (_scanMessage != null) ...[
-            const SizedBox(height: 8),
-            Text(
-              _scanMessage!,
-              style: ink(AppTextSizes.small, color: AppColors.muted),
-            ),
-          ],
-          const SizedBox(height: 8),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(
-              onPressed: _scanning
-                  ? null
-                  : () => setState(() {
-                      _scanReview = false;
-                      _scanError = null;
-                    }),
-              icon: const Icon(Icons.refresh_rounded, size: 17),
-              label: const Text('Change receipt'),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _typeSelector() {
-    final modes = [
-      ..._types,
-      (
-        value: 'debt_payment',
-        label: 'Debt payment',
-        icon: Icons.receipt_long_rounded,
-      ),
-    ];
-    return _whiteCard(
-      Padding(
-        padding: const EdgeInsets.all(5),
-        child: Row(
-          children: [
-            for (final type in modes)
-              Expanded(
-                child: Builder(
-                  builder: (context) {
-                    final selected = type.value == 'debt_payment'
-                        ? _isDebtPayment
-                        : _type == type.value && !_isDebtPayment;
-                    return Semantics(
-                      selected: selected,
-                      child: Material(
-                        color: selected ? _accent : Colors.transparent,
-                        borderRadius: AppRadii.card,
-                        child: InkWell(
-                          onTap: () => type.value == 'debt_payment'
-                              ? _activateDebtPayment()
-                              : _changeType(type.value),
-                          borderRadius: AppRadii.card,
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              vertical: 14,
-                              horizontal: 2,
-                            ),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  type.icon,
-                                  size: 20,
-                                  color: selected
-                                      ? Colors.white
-                                      : AppColors.bodyText,
-                                ),
-                                const SizedBox(height: 6),
-                                Text(
-                                  type.label,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  textAlign: TextAlign.center,
-                                  style: ink(
-                                    AppTextSizes.caption,
-                                    weight: FontWeight.w600,
-                                    color: selected
-                                        ? Colors.white
-                                        : AppColors.bodyText,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-          ],
         ),
       ),
-    );
-  }
-
-  Widget _amountCard() => Container(
-    padding: const EdgeInsets.fromLTRB(24, 24, 24, 20),
-    decoration: BoxDecoration(
-      color: _type == _income
-          ? AppColors.successSoft
-          : AppColors.primarySoft.withValues(alpha: .6),
-      borderRadius: AppRadii.pagePanel,
     ),
-    child: Column(
-      children: [
-        Text(
-          _isDebtPayment
-              ? 'Amount paid'
-              : _isTransfer
-              ? 'Amount to transfer'
-              : _type == _income
-              ? 'Amount received'
-              : 'How much did you spend?',
-          style: ink(
-            AppTextSizes.label,
-            weight: FontWeight.w500,
-            color: AppColors.bodyText,
+  );
+
+  Widget _amountBadge() {
+    final category = _isTransfer
+        ? null
+        : _categories.where((item) => item.id == _categoryId).firstOrNull;
+    final color = category == null
+        ? (_type == _income ? AppColors.successInk : AppColors.primary)
+        : Color(category.colorValue ?? defaultCategoryColors.last);
+    final icon = category == null
+        ? _types.firstWhere((type) => type.value == _type).icon
+        : categoryIcon(category.icon);
+    return ExcludeSemantics(
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        width: _amountBadgeSize,
+        height: _amountBadgeSize,
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: .14),
+          borderRadius: BorderRadius.circular(_amountBadgeSize * .34),
+        ),
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 200),
+          transitionBuilder: (child, animation) =>
+              ScaleTransition(scale: animation, child: child),
+          child: Icon(
+            icon,
+            key: ValueKey((icon, color)),
+            size: 26,
+            color: _readableCategoryColor(color),
           ),
         ),
-        const SizedBox(height: 8),
-        TextFormField(
-          controller: _amount,
-          onChanged: (_) {
-            if (_isDebtPayment) setState(() {});
-          },
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          inputFormatters: const [AmountInputFormatter()],
-          textInputAction: TextInputAction.done,
-          textAlign: TextAlign.center,
+      ),
+    );
+  }
+
+  Widget _amountField() => Row(
+    children: [
+      ExcludeSemantics(
+        child: Text(
+          '₹',
           style: ink(
-            AppTextSizes.hero,
-            weight: FontWeight.w600,
-            color: _accent,
-          ).copyWith(letterSpacing: -1),
-          cursorColor: _accent,
-          validator: (value) {
-            return parseAmountInput(value ?? '') == null
-                ? 'Enter an amount greater than zero.'
-                : null;
-          },
-          decoration: InputDecoration(
-            prefixIcon: Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: Text(
-                '₹',
-                style: ink(
-                  AppTextSizes.displayLarge,
-                  weight: FontWeight.w500,
-                  color: _accent,
-                ),
-              ),
-            ),
-            prefixIconConstraints: const BoxConstraints(minWidth: 32),
-            hintText: '0.00',
-            hintStyle: ink(
+            AppTextSizes.display,
+            weight: FontWeight.w500,
+            color: AppColors.muted,
+          ),
+        ),
+      ),
+      const SizedBox(width: 6),
+      Expanded(
+        child: Semantics(
+          label: 'Amount in rupees',
+          child: TextField(
+            controller: _amount,
+            focusNode: _amountFocus,
+            autofocus: !_editing && !_scanMode && _amount.text.isEmpty,
+            onChanged: (_) => setState(() {}),
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            inputFormatters: const [AmountInputFormatter()],
+            textInputAction: TextInputAction.done,
+            style: ink(
               AppTextSizes.hero,
               weight: FontWeight.w600,
-              color: _accent.withValues(alpha: .35),
+            ).copyWith(letterSpacing: -1),
+            cursorColor: AppColors.primary,
+            cursorHeight: AppTextSizes.hero,
+            decoration: InputDecoration(
+              hintText: '0',
+              hintStyle: ink(
+                AppTextSizes.hero,
+                weight: FontWeight.w600,
+                color: AppColors.muted.withValues(alpha: .45),
+              ),
+              filled: false,
+              border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
+              isDense: true,
+              contentPadding: const EdgeInsets.symmetric(vertical: 2),
             ),
-            filled: false,
-            border: InputBorder.none,
-            enabledBorder: InputBorder.none,
-            focusedBorder: InputBorder.none,
-            errorBorder: InputBorder.none,
-            focusedErrorBorder: InputBorder.none,
-            contentPadding: const EdgeInsets.symmetric(vertical: 8),
-            errorMaxLines: 2,
           ),
         ),
-        const SizedBox(height: 2),
-        Text(
-          'INR · Indian rupee',
-          style: ink(AppTextSizes.small, color: AppColors.bodyText),
-        ),
+      ),
+    ],
+  );
+
+  /// Form validation for controls that are not text fields. The value is read
+  /// from editor state, so the control needs no copy of it.
+  Widget _validated({
+    required bool Function() valid,
+    required String message,
+    required Widget child,
+  }) => FormField<void>(
+    validator: (_) => valid() ? null : message,
+    builder: (_) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        child,
+        if (_submitted && !valid())
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                message,
+                style: ink(
+                  AppTextSizes.small,
+                  weight: FontWeight.w600,
+                  color: AppColors.dangerInk,
+                ),
+              ),
+            ),
+          ),
       ],
     ),
   );
 
-  Widget _recurringCard() => _whiteCard(
-    Padding(
-      padding: const EdgeInsets.all(18),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (_editing)
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.update_rounded),
-              title: Text(
-                'Recurring schedule',
-                style: ink(AppTextSizes.body, weight: FontWeight.w600),
+  bool get _canExcludeFromBudget => _type == _expense && !_isDebtPayment;
+
+  bool get _canRepeat =>
+      (!_editing || widget.transaction!.recurringTemplate != null) &&
+      !_isTransfer &&
+      !_isDebtPayment;
+
+  /// Options that are switched on stay visible here, so a saved transaction
+  /// never carries a setting the user could not see.
+  Widget _moreOptionsRow() {
+    final description = _description.text.trim();
+    final activeOptions = [
+      if (_canRepeat && _recurring)
+        _recurringIntervalLabel(int.tryParse(_recurringInterval.text) ?? 1),
+      if (_canExcludeFromBudget && _excludeFromBudget) 'Not in budget',
+      if (description.isNotEmpty) description,
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _whiteCard(
+          ListTile(
+            onTap: _openMoreOptions,
+            visualDensity: VisualDensity.compact,
+            contentPadding: const EdgeInsets.symmetric(horizontal: 14),
+            leading: const AppOptionIcon(
+              fallbackIcon: Icons.tune_rounded,
+              size: 36,
+              iconSize: 18,
+            ),
+            title: Text(
+              'More options',
+              style: ink(AppTextSizes.label, weight: FontWeight.w600),
+            ),
+            subtitle: Text(
+              (activeOptions.isNotEmpty
+                      ? activeOptions
+                      : [
+                          if (_canRepeat) 'Repeat',
+                          if (_canExcludeFromBudget) 'Budget',
+                          'Description',
+                        ])
+                  .join(' · '),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: ink(
+                AppTextSizes.small,
+                weight: activeOptions.isEmpty
+                    ? FontWeight.w400
+                    : FontWeight.w600,
+                color: activeOptions.isEmpty
+                    ? AppColors.muted
+                    : AppColors.primary,
               ),
-              subtitle: Text(
-                'Changes here apply to this payment and all future payments.',
-                style: ink(AppTextSizes.small, color: AppColors.muted),
-              ),
-            )
-          else
-            SwitchListTile.adaptive(
-              contentPadding: EdgeInsets.zero,
-              title: Text(
-                'Recurring payment',
-                style: ink(AppTextSizes.body, weight: FontWeight.w600),
-              ),
-              subtitle: Text(
-                'Repeat this payment automatically or receive a reminder.',
-                style: ink(AppTextSizes.small, color: AppColors.muted),
-              ),
-              value: _recurring,
-              onChanged: (value) => setState(() => _recurring = value),
             ),
-          if (_recurring) ...[
-            const SizedBox(height: 14),
-            DropdownButtonFormField<int>(
-              initialValue: _recurringFrequencyId,
-              decoration: const InputDecoration(labelText: 'Frequency'),
-              items: [
-                for (final frequency in _recurringFrequencies)
-                  DropdownMenuItem(
-                    value: frequency.id,
-                    child: Text(frequency.name),
-                  ),
-              ],
-              onChanged: (value) =>
-                  setState(() => _recurringFrequencyId = value),
-              validator: (value) => _recurring && value == null
-                  ? 'Choose how often this payment repeats.'
-                  : null,
+            trailing: const Icon(
+              Icons.chevron_right_rounded,
+              size: 20,
+              color: AppColors.muted,
             ),
-            const SizedBox(height: 14),
-            DropdownButtonFormField<int>(
-              key: ValueKey(
-                'recurring-interval-$_recurringFrequencyId-${_recurringInterval.text}',
-              ),
-              initialValue: int.tryParse(_recurringInterval.text) ?? 1,
-              decoration: const InputDecoration(labelText: 'Repeat schedule'),
-              items: [
-                for (final interval in _recurringIntervalOptions)
-                  DropdownMenuItem(
-                    value: interval,
-                    child: Text(_recurringIntervalLabel(interval)),
-                  ),
-              ],
-              onChanged: (value) {
-                if (value != null) {
-                  setState(() => _recurringInterval.text = '$value');
-                }
-              },
+          ),
+        ),
+        if (_editing && _canRepeat)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 4, 4, 0),
+            child: Text(
+              'Changes apply to this and all future payments.',
+              style: ink(AppTextSizes.small, color: AppColors.bodyText),
             ),
-            const SizedBox(height: 14),
-            _recurringDateField(
-              label: 'Start date',
-              value: _recurringStartDate,
-              onTap: _pickRecurringStartDate,
-            ),
-            const SizedBox(height: 14),
-            _recurringDateField(
-              label: 'End date (optional)',
-              value: _recurringEndDate,
-              onTap: _pickRecurringEndDate,
-              onClear: _recurringEndDate == null
-                  ? null
-                  : () => setState(() => _recurringEndDate = null),
-            ),
-            const SizedBox(height: 14),
-            DropdownButtonFormField<String>(
-              initialValue: _recurringCreateMode,
-              decoration: const InputDecoration(labelText: 'Create mode'),
-              items: const [
-                DropdownMenuItem(
-                  value: _autoCreate,
-                  child: Text('Auto create'),
-                ),
-                DropdownMenuItem(value: _reminder, child: Text('Reminder')),
-              ],
-              onChanged: (value) {
-                if (value != null) {
-                  setState(() => _recurringCreateMode = value);
-                }
-              },
-            ),
-          ],
-        ],
+          ),
+      ],
+    );
+  }
+
+  Future<void> _openMoreOptions() async {
+    FocusScope.of(context).unfocus();
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: AppColors.card,
+      showDragHandle: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: AppRadii.sheetRadius),
       ),
-    ),
-  );
+      builder: (_) => StatefulBuilder(
+        builder: (sheetContext, setSheetState) {
+          void update(VoidCallback change) {
+            setState(change);
+            if (sheetContext.mounted) setSheetState(() {});
+          }
+
+          return SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(
+              20,
+              0,
+              20,
+              20 + MediaQuery.viewInsetsOf(sheetContext).bottom,
+            ),
+            child: SafeArea(
+              top: false,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'More options',
+                    style: ink(
+                      AppTextSizes.titleLarge,
+                      weight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  if (_canRepeat) ..._recurringFields(update),
+                  if (_canExcludeFromBudget)
+                    SwitchListTile.adaptive(
+                      contentPadding: EdgeInsets.zero,
+                      value: _excludeFromBudget,
+                      onChanged: (value) =>
+                          update(() => _excludeFromBudget = value),
+                      title: Text(
+                        'Exclude from budget',
+                        style: ink(AppTextSizes.body, weight: FontWeight.w600),
+                      ),
+                      subtitle: Text(
+                        'Still changes your account balance and reports.',
+                        style: ink(AppTextSizes.small, color: AppColors.muted),
+                      ),
+                      activeTrackColor: AppColors.primary,
+                    ),
+                  const SizedBox(height: 16),
+                  TextField(
+                    controller: _description,
+                    textCapitalization: TextCapitalization.sentences,
+                    minLines: 2,
+                    maxLines: 4,
+                    style: ink(AppTextSizes.body),
+                    decoration: _decoration(
+                      'Description (optional)',
+                      'Anything else you’d like to remember',
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  FilledButton(
+                    onPressed: () => Navigator.of(sheetContext).pop(),
+                    style: _primaryButtonStyle(),
+                    child: const Text('Done'),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    // Show the edited description on the main screen.
+    if (mounted) setState(() {});
+  }
+
+  List<Widget> _recurringFields(_OptionsUpdate update) => [
+    if (!_editing)
+      SwitchListTile.adaptive(
+        contentPadding: EdgeInsets.zero,
+        title: Text(
+          _type == _income ? 'Recurring income' : 'Recurring payment',
+          style: ink(AppTextSizes.body, weight: FontWeight.w600),
+        ),
+        subtitle: Text(
+          'Repeat automatically or receive a reminder.',
+          style: ink(AppTextSizes.small, color: AppColors.muted),
+        ),
+        value: _recurring,
+        onChanged: (value) => update(() => _recurring = value),
+        activeTrackColor: AppColors.primary,
+      ),
+    if (_recurring) ...[
+      const SizedBox(height: 14),
+      DropdownButtonFormField<int>(
+        initialValue: _recurringFrequencyId,
+        decoration: const InputDecoration(labelText: 'Frequency'),
+        items: [
+          for (final frequency in _recurringFrequencies)
+            DropdownMenuItem(value: frequency.id, child: Text(frequency.name)),
+        ],
+        onChanged: (value) {
+          if (value != null) update(() => _recurringFrequencyId = value);
+        },
+      ),
+      const SizedBox(height: 14),
+      DropdownButtonFormField<int>(
+        key: ValueKey(
+          'recurring-interval-$_recurringFrequencyId-${_recurringInterval.text}',
+        ),
+        initialValue: int.tryParse(_recurringInterval.text) ?? 1,
+        decoration: const InputDecoration(labelText: 'Repeat schedule'),
+        items: [
+          for (final interval in _recurringIntervalOptions)
+            DropdownMenuItem(
+              value: interval,
+              child: Text(_recurringIntervalLabel(interval)),
+            ),
+        ],
+        onChanged: (value) {
+          if (value != null) update(() => _recurringInterval.text = '$value');
+        },
+      ),
+      const SizedBox(height: 14),
+      _recurringDateField(
+        label: 'Start date',
+        value: _recurringStartDate,
+        onTap: () => _pickRecurringStartDate(update),
+      ),
+      const SizedBox(height: 14),
+      _recurringDateField(
+        label: 'End date (optional)',
+        value: _recurringEndDate,
+        onTap: () => _pickRecurringEndDate(update),
+        onClear: _recurringEndDate == null
+            ? null
+            : () => update(() => _recurringEndDate = null),
+      ),
+      const SizedBox(height: 14),
+      DropdownButtonFormField<String>(
+        initialValue: _recurringCreateMode,
+        decoration: const InputDecoration(labelText: 'Create mode'),
+        items: const [
+          DropdownMenuItem(value: _autoCreate, child: Text('Auto create')),
+          DropdownMenuItem(value: _reminder, child: Text('Reminder')),
+        ],
+        onChanged: (value) {
+          if (value != null) update(() => _recurringCreateMode = value);
+        },
+      ),
+      const SizedBox(height: 8),
+    ],
+  ];
 
   String _recurringIntervalLabel(int interval) {
     final frequency = _recurringFrequencies
         .where((item) => item.id == _recurringFrequencyId)
         .firstOrNull;
-    final unit = (frequency?.name ?? 'period').toLowerCase();
+    final unit = frequency?.unit ?? 'period';
     if (interval == 1) return 'Every $unit';
     return 'Every $interval ${unit}s';
   }
@@ -1725,7 +1715,7 @@ class _TransactionEditorState extends State<TransactionEditor> {
     ),
   );
 
-  Future<void> _pickRecurringStartDate() async {
+  Future<void> _pickRecurringStartDate(_OptionsUpdate update) async {
     final picked = await showDatePicker(
       context: context,
       initialDate: _recurringStartDate,
@@ -1733,7 +1723,7 @@ class _TransactionEditorState extends State<TransactionEditor> {
       lastDate: DateTime.now().add(const Duration(days: 3650)),
     );
     if (picked == null || !mounted) return;
-    setState(() {
+    update(() {
       _recurringStartDate = picked;
       if (_recurringEndDate?.isBefore(picked) == true) {
         _recurringEndDate = null;
@@ -1741,7 +1731,7 @@ class _TransactionEditorState extends State<TransactionEditor> {
     });
   }
 
-  Future<void> _pickRecurringEndDate() async {
+  Future<void> _pickRecurringEndDate(_OptionsUpdate update) async {
     final picked = await showDatePicker(
       context: context,
       initialDate: _recurringEndDate ?? _recurringStartDate,
@@ -1749,233 +1739,287 @@ class _TransactionEditorState extends State<TransactionEditor> {
       lastDate: DateTime.now().add(const Duration(days: 3650)),
     );
     if (picked != null && mounted) {
-      setState(() => _recurringEndDate = picked);
+      update(() => _recurringEndDate = picked);
     }
   }
 
-  Widget _accountField() {
-    final account = _accounts.where((a) => a.id == _accountId).firstOrNull;
-    final title = _isDebtPayment
-        ? 'Paid from'
-        : _isGoalProgress
-        ? 'Reference account'
-        : _type == _income
-        ? 'To account'
-        : 'From account';
-    return _selectionField(
-      fieldKey: '$_type-source-$_accountId',
-      title: title,
-      value: account?.name,
-      subtitle: _isGoalProgress
-          ? 'For context only · balance will not change'
-          : account == null
-          ? 'Choose an account'
-          : _accountBalanceLabel(account),
-      icon: Icons.account_balance_wallet_outlined,
-      glyph: account?.icon,
-      id: _accountId,
-      missingMessage: 'Choose an account to continue.',
-      onTap: () => _pick(
-        title: title,
-        options: _accountOptions(),
-        selected: _accountId,
-        emptyMessage: 'No accounts available. Add an account before recording a transaction.',
-        onSelected: (id) {
-          _accountId = id;
-          _reconcilePaymentMethod(preserveCurrent: false);
-          if (_destinationType == _accountDestination && _destinationId == id) {
-            _destinationId = null;
-          }
-        },
-      ),
-    );
+  /// Recent categories first. New users get one everyday category from each
+  /// group, so the choices cover food, transport, home and so on.
+  List<CategoryOption> get _quickCategories {
+    final choices = _typeCategories
+        .where((category) => category.id != _liabilityPaymentCategoryId)
+        .toList();
+    final everyday = choices
+        .where(
+          (category) =>
+              !_fallbackCategoryPrefixes.any(category.name.startsWith),
+        )
+        .toList();
+    final groups = <int>{};
+    final onePerGroup = everyday
+        .where(
+          (category) => groups.add(category.parentCategoryId ?? category.id),
+        )
+        .toList();
+    final ranked = <CategoryOption>{
+      for (final id in _captureDefaults.recentCategoryIdsFor(_type))
+        ?choices.where((category) => category.id == id).firstOrNull,
+      ...onePerGroup,
+      ...everyday,
+      ...choices,
+    }.toList();
+    final quick = ranked.take(maxRecentCategories).toList();
+    final selected = choices
+        .where((category) => category.id == _categoryId)
+        .firstOrNull;
+    if (selected != null && !quick.contains(selected)) {
+      quick
+        ..removeLast()
+        ..insert(0, selected);
+    }
+    return quick;
   }
 
-  Widget _categoryField() {
-    final category = _typeCategories
-        .where((c) => c.id == _categoryId)
-        .firstOrNull;
-    return _selectionField(
-      fieldKey: '$_type-category-$_categoryId',
-      title: 'Category',
-      value: category?.displayName,
-      subtitle: _type == _income
-          ? 'Choose an income category'
-          : 'Choose a spending category',
-      icon: categoryIcon(category?.icon),
-      id: _categoryId,
-      missingMessage: 'Choose a category to continue.',
-      onTap: () async {
-        FocusScope.of(context).unfocus();
-        final value = await showAppCategoryPicker(
-          context: context,
-          selected: _categoryId?.toString(),
-          categories: [
-            for (final c in _typeCategories)
-              AppCategoryOption(
-                id: '${c.id}',
-                name: c.name,
-                type: c.type,
-                group: c.parentName,
-                subtitle:
-                    c.name.startsWith('Other ') ||
-                        c.name.startsWith('Miscellaneous')
-                    ? 'Use when no category fits'
-                    : null,
-                icon: categoryIcon(c.icon),
-              ),
-          ],
-        );
-        final id = int.tryParse(value ?? '');
-        if (id == null || !mounted) return;
-        setState(() {
-          _categoryId = id;
-          if (id != _liabilityPaymentCategoryId) _liabilityId = null;
-        });
+  Widget _categoryTiles({required bool compact}) {
+    Widget tile(CategoryOption category) => _CategoryTile(
+      icon: categoryIcon(category.icon),
+      label: category.name,
+      color: Color(category.colorValue ?? defaultCategoryColors.last),
+      selected: category.id == _categoryId,
+      compact: compact,
+      onTap: () {
+        AppHaptics.selection();
+        setState(() => _categoryId = category.id);
       },
     );
+    final all = _CategoryTile(
+      icon: Icons.grid_view_rounded,
+      label: 'All',
+      semanticsLabel: 'All categories',
+      color: AppColors.primary,
+      compact: compact,
+      onTap: _pickCategory,
+    );
+    return _validated(
+      valid: () => _categoryId != null,
+      message: 'Choose a category to continue.',
+      child: _whiteCard(
+        Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: 8,
+            vertical: compact ? 4 : 10,
+          ),
+          child: compact
+              ? Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: SingleChildScrollView(
+                        key: ValueKey('categories-$_type'),
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            for (final category in _quickCategories)
+                              SizedBox(
+                                width: _compactCategoryWidth,
+                                child: tile(category),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    SizedBox(width: _compactCategoryWidth, child: all),
+                  ],
+                )
+              : LayoutBuilder(
+                  builder: (context, constraints) {
+                    final width =
+                        (constraints.maxWidth -
+                            _categoryGap * (_categoryColumns - 1)) /
+                        _categoryColumns;
+                    return Wrap(
+                      spacing: _categoryGap,
+                      runSpacing: 6,
+                      children: [
+                        for (final category in _quickCategories)
+                          SizedBox(width: width, child: tile(category)),
+                        SizedBox(width: width, child: all),
+                      ],
+                    );
+                  },
+                ),
+        ),
+      ),
+    );
   }
 
-  Widget _paymentMethodField() {
-    final selectedMethod = _allowedPaymentMethods
+  Future<void> _pickCategory() async {
+    FocusScope.of(context).unfocus();
+    final value = await showAppCategoryPicker(
+      context: context,
+      selected: _categoryId?.toString(),
+      categories: [
+        for (final c in _typeCategories)
+          AppCategoryOption(
+            id: '${c.id}',
+            name: c.name,
+            type: c.type,
+            group: c.parentName,
+            subtitle:
+                c.name.startsWith('Other ') ||
+                    c.name.startsWith('Miscellaneous')
+                ? 'Use when no category fits'
+                : null,
+            icon: categoryIcon(c.icon),
+          ),
+      ],
+    );
+    final id = int.tryParse(value ?? '');
+    if (id == null || !mounted) return;
+    if (id == _liabilityPaymentCategoryId) {
+      _activateDebtPayment();
+      return;
+    }
+    setState(() => _categoryId = id);
+  }
+
+  /// Prefilled values that rarely change.
+  Widget _detailsCard() {
+    final account = _selectedAccount;
+    final method = _allowedPaymentMethods
         .where((method) => method.id == _scannedPaymentMethodId)
         .firstOrNull;
-    final title = _type == _income ? 'Received via' : 'Payment method';
-    return _selectionField(
-      fieldKey: '$_type-payment-method-$_accountId-$_scannedPaymentMethodId',
-      title: title,
-      value: selectedMethod?.name,
-      subtitle: _type == _income
-          ? 'Choose how the money was received'
-          : 'Choose a payment method',
-      icon: Icons.payments_outlined,
-      id: _scannedPaymentMethodId,
-      missingMessage: 'Choose a payment method to continue.',
-      requiredValue: _type == _expense,
-      onTap: () => _pick(
-        title: title,
-        options: [
-          for (final method in _allowedPaymentMethods)
-            _Option(method.id, method.name, icon: Icons.payments_outlined),
-        ],
-        selected: _scannedPaymentMethodId,
-        emptyMessage: 'No payment methods are available for this account.',
-        onSelected: (id) => _scannedPaymentMethodId = id,
+    final showMethod = _allowedPaymentMethods.length > 1 && !_isGoalProgress;
+    final showAccount = !_isTransfer && !_isDebtPayment;
+    final missingAccount = showAccount && account == null;
+    bool methodValid() => !showMethod || _type != _expense || method != null;
+    final time = TimeOfDay.fromDateTime(_date).format(context);
+    final values = [
+      if (showAccount)
+        _DetailValue(
+          icon: Icons.account_balance_wallet_outlined,
+          title: _type == _income ? 'To' : 'From',
+          value: account?.name,
+          onTap: _pickAccount,
+        ),
+      if (showMethod)
+        _DetailValue(
+          icon: Icons.payments_outlined,
+          title: _type == _income ? 'Via' : 'Paid by',
+          value: method?.name,
+          onTap: _pickPaymentMethod,
+        ),
+      _DetailValue(
+        icon: Icons.calendar_today_outlined,
+        title: _editing ? time : 'Date',
+        value: _dateLabel(),
+        semanticsValue: '${DateFormat('EEE, d MMM yyyy').format(_date)}, $time',
+        onTap: _pickDateTime,
       ),
-    );
-  }
-
-  Widget _buildLiabilityField() {
-    final liability = _liabilities
-        .where((l) => l.id == _liabilityId)
-        .firstOrNull;
-    final liabilityIcon = liability == null
-        ? null
-        : liabilityTypeFor(liability.liabilityType).icon;
-    return FormField<int>(
-      key: const ValueKey('_liability'),
-      initialValue: _liabilityId,
-      autovalidateMode: _submitted
-          ? AutovalidateMode.always
-          : AutovalidateMode.disabled,
-      validator: (value) =>
-          _categoryId == _liabilityPaymentCategoryId && value == null
-          ? 'Select the loan or debt you are paying.'
-          : null,
-      builder: (field) => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _sectionLabel('PAYMENT COMMITMENT'),
-          const SizedBox(height: 10),
-          _SelectionRow(
-            title: 'Commitment',
-            value: liability?.name ?? 'Select a commitment',
-            subtitle: liability != null
-                ? '${formatCurrency(liability.regularPaymentAmount ?? 0)} expected payment'
-                : null,
-            icon: Icons.credit_card_rounded,
-            glyph: liabilityIcon,
-            selected: _liabilityId != null,
-            onTap: () => _pick(
-              title: 'Which commitment are you paying?',
-              options: [
-                for (final l in _liabilityPaymentOptions)
-                  _Option(
-                    l.id,
-                    l.name,
-                    subtitle:
-                        '${formatCurrency(l.regularPaymentAmount ?? 0)} expected payment',
-                    icon: Icons.credit_card_rounded,
-                    glyph: liabilityTypeFor(l.liabilityType).icon,
+    ];
+    return _validated(
+      valid: () => !missingAccount && methodValid(),
+      message: missingAccount
+          ? 'Choose an account to continue.'
+          : 'Choose a payment method to continue.',
+      child: _whiteCard(
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final (index, value) in values.indexed) ...[
+                if (index > 0)
+                  const VerticalDivider(
+                    width: 1,
+                    indent: 12,
+                    endIndent: 12,
+                    color: AppColors.line,
                   ),
+                Expanded(child: value),
               ],
-              selected: _liabilityId,
-              emptyMessage: 'No active commitments found. Add one first.',
-              onSelected: (id) {
-                _liabilityId = id;
-                final selected = _liabilityPaymentOptions
-                    .where((item) => item.id == id)
-                    .firstOrNull;
-                if (selected?.regularPaymentAmount != null) {
-                  _amount.text = selected!.regularPaymentAmount!
-                      .toStringAsFixed(2);
-                }
-                field.didChange(id);
-              },
-            ),
+            ],
           ),
-          if (field.hasError)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
-              child: Text(
-                field.errorText!,
-                style: ink(AppTextSizes.small, color: AppColors.dangerInk),
-              ),
-            ),
-        ],
+        ),
       ),
     );
   }
 
-  Widget _destinationFields() {
-    final goal = _destinationType == _goalDestination;
-    final selectedAccount = goal
-        ? null
-        : _accounts.where((a) => a.id == _destinationId).firstOrNull;
-    final name = goal
-        ? _goals.where((g) => g.id == _destinationId).firstOrNull?.name
-        : selectedAccount?.name;
+  String _dateLabel() {
+    final now = DateTime.now();
+    if (DateUtils.isSameDay(_date, now)) return 'Today';
+    if (DateUtils.isSameDay(_date, DateUtils.addDaysToDate(now, -1))) {
+      return 'Yesterday';
+    }
+    return DateFormat(_date.year == now.year ? 'd MMM' : 'd MMM yy')
+        .format(_date);
+  }
+
+  String get _accountTitle => _isDebtPayment
+      ? 'Paid from'
+      : _isGoalProgress
+      ? 'Reference account'
+      : _type == _income
+      ? 'To account'
+      : 'From account';
+
+  String get _paymentMethodTitle =>
+      _type == _income ? 'Received via' : 'Payment method';
+
+  Future<void> _pickAccount() => _pick(
+    title: _accountTitle,
+    options: _accountOptions(),
+    selected: _accountId,
+    emptyMessage:
+        'No accounts available. Add an account before recording a transaction.',
+    onSelected: (id) {
+      _accountId = id;
+      _reconcilePaymentMethod(preserveCurrent: false);
+      if (_destinationType == _accountDestination && _destinationId == id) {
+        _destinationId = null;
+      }
+    },
+  );
+
+  Future<void> _pickPaymentMethod() => _pick(
+    title: _paymentMethodTitle,
+    options: [
+      for (final method in _allowedPaymentMethods)
+        _Option(method.id, method.name, icon: Icons.payments_outlined),
+    ],
+    selected: _scannedPaymentMethodId,
+    emptyMessage: 'No payment methods are available for this account.',
+    onSelected: (id) => _scannedPaymentMethodId = id,
+  );
+
+  /// Transfers, goal progress, and debt payments: where money leaves and lands.
+  Widget _movementFields() {
+    final goal = _isGoalProgress;
+    final account = _selectedAccount;
+    final destination = _selectedDestinationAccount;
+    final liability = _selectedLiability;
+    final hint = goal
+        ? 'Planning progress only · no money moves'
+        : _isCreditCardPayment
+        ? 'Card payment · not counted as another expense'
+        : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(18, 18, 18, 4),
-          child: Wrap(
+        if (_isTransfer) ...[
+          Wrap(
             spacing: 8,
             children: [
               for (final type in [_accountDestination, _goalDestination])
-                ChoiceChip(
-                  label: Text(
-                    type == _accountDestination
-                        ? 'To an account'
-                        : 'Goal progress',
-                  ),
+                _DetailChip(
+                  icon: type == _accountDestination
+                      ? Icons.account_balance_outlined
+                      : Icons.flag_outlined,
+                  label: type == _accountDestination
+                      ? 'To an account'
+                      : 'Goal progress',
                   selected: _destinationType == type,
-                  selectedColor: AppColors.primarySoft,
-                  backgroundColor: AppColors.card,
-                  labelStyle: ink(
-                    AppTextSizes.small,
-                    weight: FontWeight.w600,
-                    color: _destinationType == type
-                        ? AppColors.primaryStrong
-                        : AppColors.bodyText,
-                  ),
-                  side: BorderSide(
-                    color: _destinationType == type
-                        ? AppColors.primarySoft
-                        : AppColors.line,
-                  ),
-                  onSelected: (_) {
+                  onTap: () {
                     if (_destinationType == type) return;
                     setState(() {
                       _destinationType = type;
@@ -1985,109 +2029,138 @@ class _TransactionEditorState extends State<TransactionEditor> {
                 ),
             ],
           ),
-        ),
-        _selectionField(
-          fieldKey: '$_destinationType-destination-$_destinationId',
-          title: goal ? 'Goal' : 'To account',
-          value: name,
-          subtitle: goal
-              ? 'Planning progress only · no money moves'
-              : selectedAccount?.type == 'credit_card'
-              ? 'Card payment · not counted as another expense'
-              : 'Choose the receiving account',
-          icon: goal ? Icons.flag_outlined : Icons.account_balance_outlined,
-          glyph: selectedAccount?.icon,
-          id: _destinationId,
-          missingMessage: 'Choose a destination to continue.',
-          onTap: () => _pick(
-            title: goal ? 'Choose goal' : 'To account',
-            selected: _destinationId,
-            options: goal
-                ? [
-                    for (final g in _goals)
-                      _Option(
-                        g.id,
-                        g.name,
-                        subtitle:
-                            '${formatCurrency(g.contributedAmount)} of ${formatCurrency(g.targetAmount)}',
-                        icon: Icons.flag_outlined,
+          const SizedBox(height: 10),
+        ],
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: _validated(
+                valid: () => _accountId != null,
+                message: 'Choose an account.',
+                child: _MovementTile(
+                  title: _accountTitle,
+                  value: account?.name,
+                  icon: Icons.account_balance_wallet_outlined,
+                  glyph: account?.icon,
+                  onTap: _pickAccount,
+                ),
+              ),
+            ),
+            const Padding(
+              padding: EdgeInsets.fromLTRB(6, 22, 6, 0),
+              child: Icon(
+                Icons.arrow_forward_rounded,
+                size: 18,
+                color: AppColors.muted,
+              ),
+            ),
+            Expanded(
+              child: _isDebtPayment
+                  ? _validated(
+                      valid: () => _liabilityId != null,
+                      message: 'Select the loan or debt you are paying.',
+                      child: _MovementTile(
+                        title: 'Commitment',
+                        value: liability?.name,
+                        icon: Icons.credit_card_rounded,
+                        glyph: liability == null
+                            ? null
+                            : liabilityTypeFor(liability.liabilityType).icon,
+                        onTap: _pickLiability,
                       ),
-                  ]
-                : _accountOptions(destination: true),
-            emptyMessage: goal
-                ? 'No active goals available.'
-                : 'Choose a different account to receive the transfer.',
-            onSelected: (id) => _destinationId = id,
-          ),
+                    )
+                  : _validated(
+                      valid: () => _destinationId != null,
+                      message: 'Choose a destination.',
+                      child: _MovementTile(
+                        title: goal ? 'Goal' : 'To account',
+                        value: goal
+                            ? _goals
+                                  .where((g) => g.id == _destinationId)
+                                  .firstOrNull
+                                  ?.name
+                            : destination?.name,
+                        icon: goal
+                            ? Icons.flag_outlined
+                            : Icons.account_balance_outlined,
+                        glyph: destination?.icon,
+                        onTap: _pickDestination,
+                      ),
+                    ),
+            ),
+          ],
         ),
+        if (hint != null) ...[
+          const SizedBox(height: 6),
+          Text(hint, style: ink(AppTextSizes.small, color: AppColors.bodyText)),
+        ],
       ],
     );
   }
 
-  Widget _selectionField({
-    required String fieldKey,
-    required String title,
-    required String? value,
-    required String subtitle,
-    required IconData icon,
-    String? glyph,
-    required int? id,
-    required String missingMessage,
-    required VoidCallback onTap,
-    bool requiredValue = true,
-  }) => FormField<int>(
-    key: ValueKey(fieldKey),
-    initialValue: id,
-    autovalidateMode: _submitted
-        ? AutovalidateMode.always
-        : AutovalidateMode.disabled,
-    validator: (value) =>
-        requiredValue && value == null ? missingMessage : null,
-    builder: (field) => Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _SelectionRow(
-          title: title,
-          value: value ?? subtitle,
-          subtitle: value != null && title.contains('account')
-              ? subtitle
-              : null,
-          icon: icon,
-          glyph: glyph,
-          selected: value != null,
-          onTap: onTap,
+  Future<void> _pickDestination() {
+    final goal = _isGoalProgress;
+    return _pick(
+      title: goal ? 'Choose goal' : 'To account',
+      selected: _destinationId,
+      options: goal
+          ? [
+              for (final g in _goals)
+                _Option(
+                  g.id,
+                  g.name,
+                  subtitle:
+                      '${formatCurrency(g.contributedAmount)} of ${formatCurrency(g.targetAmount)}',
+                  icon: Icons.flag_outlined,
+                ),
+            ]
+          : _accountOptions(destination: true),
+      emptyMessage: goal
+          ? 'No active goals available.'
+          : 'Choose a different account to receive the transfer.',
+      onSelected: (id) => _destinationId = id,
+    );
+  }
+
+  Future<void> _pickLiability() => _pick(
+    title: 'Which commitment are you paying?',
+    options: [
+      for (final l in _liabilityPaymentOptions)
+        _Option(
+          l.id,
+          l.name,
+          subtitle:
+              '${formatCurrency(l.regularPaymentAmount ?? 0)} expected payment',
+          icon: Icons.credit_card_rounded,
+          glyph: liabilityTypeFor(l.liabilityType).icon,
         ),
-        if (field.hasError)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
-            child: Text(
-              field.errorText!,
-              style: ink(AppTextSizes.small, color: AppColors.dangerInk),
-            ),
-          ),
-      ],
-    ),
+    ],
+    selected: _liabilityId,
+    emptyMessage: 'No active commitments found. Add one first.',
+    onSelected: (id) {
+      _liabilityId = id;
+      final expected = _selectedLiability?.regularPaymentAmount;
+      if (expected != null) _amount.text = expected.toStringAsFixed(2);
+    },
   );
 
-  Widget _dateTimeCard() => _whiteCard(
-    Column(
-      children: [
-        _SelectionRow(
-          title: 'Date',
-          value: DateFormat('EEE, d MMM yyyy').format(_date),
-          icon: Icons.calendar_today_outlined,
-          selected: true,
-          onTap: _pickDate,
-        ),
-        const Divider(height: 1, indent: 62, color: AppColors.line),
-        _SelectionRow(
-          title: 'Time',
-          value: TimeOfDay.fromDateTime(_date).format(context),
-          icon: Icons.schedule_rounded,
-          selected: true,
-          onTap: _pickTime,
-        ),
-      ],
+  Widget _noteField() => TextField(
+    controller: _note,
+    textCapitalization: TextCapitalization.sentences,
+    textInputAction: TextInputAction.done,
+    style: ink(AppTextSizes.body),
+    decoration: InputDecoration(
+      hintText: 'Add a note (optional)',
+      hintStyle: ink(AppTextSizes.label, color: AppColors.muted),
+      prefixIcon: const Icon(
+        Icons.edit_note_rounded,
+        size: 20,
+        color: AppColors.muted,
+      ),
+      fillColor: AppColors.fieldBackground,
+      isDense: true,
+      contentPadding: const EdgeInsets.symmetric(vertical: 12),
     ),
   );
 
@@ -2215,18 +2288,6 @@ Widget _whiteCard(Widget child) => Material(
   child: child,
 );
 
-Widget _sectionLabel(String label) => Padding(
-  padding: const EdgeInsets.symmetric(horizontal: 4),
-  child: Text(
-    label,
-    style: ink(
-      AppTextSizes.caption,
-      weight: FontWeight.w600,
-      color: AppColors.bodyText,
-    ).copyWith(letterSpacing: 1.2),
-  ),
-);
-
 InputDecoration _decoration(String label, String hint) => InputDecoration(
   labelText: label,
   hintText: hint,
@@ -2242,75 +2303,374 @@ InputDecoration _decoration(String label, String hint) => InputDecoration(
   errorMaxLines: 2,
 );
 
-class _SelectionRow extends StatelessWidget {
-  final String title;
-  final String value;
-  final String? subtitle;
+ButtonStyle _primaryButtonStyle() => FilledButton.styleFrom(
+  backgroundColor: AppColors.primary,
+  minimumSize: const Size.fromHeight(50),
+  shape: RoundedRectangleBorder(borderRadius: AppRadii.card),
+);
+
+/// Small tappable choice.
+class _DetailChip extends StatelessWidget {
   final IconData icon;
-  final String? glyph;
+  final String label;
   final bool selected;
   final VoidCallback onTap;
-  const _SelectionRow({
-    required this.title,
-    required this.value,
-    this.subtitle,
+  const _DetailChip({
     required this.icon,
-    this.glyph,
-    required this.selected,
+    required this.label,
+    this.selected = false,
     required this.onTap,
   });
 
   @override
-  Widget build(BuildContext context) => InkWell(
-    onTap: onTap,
-    child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 17),
-      child: Row(
-        children: [
-          AppOptionIcon(
-            glyph: glyph,
-            fallbackIcon: icon,
-            size: 36,
-            backgroundColor: AppColors.primarySoft.withValues(alpha: .6),
+  Widget build(BuildContext context) {
+    final foreground = selected ? AppColors.primaryStrong : AppColors.bodyText;
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: Material(
+        color: selected ? AppColors.primarySoft : AppColors.card,
+        shape: RoundedRectangleBorder(
+          borderRadius: AppRadii.pill,
+          side: BorderSide(
+            color: selected ? AppColors.primary : AppColors.line,
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: ink(AppTextSizes.small, color: AppColors.bodyText),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  value,
-                  style: ink(
-                    AppTextSizes.body,
-                    weight: selected ? FontWeight.w600 : FontWeight.w400,
-                    color: selected ? AppColors.ink : AppColors.bodyText,
-                  ),
-                ),
-                if (subtitle != null) ...[
-                  const SizedBox(height: 3),
-                  Text(
-                    subtitle!,
-                    style: ink(AppTextSizes.small, color: AppColors.bodyText),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              minHeight: _minTouchHeight,
+              maxWidth: _chipMaxWidth,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icon, size: 17, color: foreground),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: ink(
+                        AppTextSizes.small,
+                        weight: FontWeight.w600,
+                        color: selected ? foreground : AppColors.ink,
+                      ),
+                    ),
                   ),
                 ],
-              ],
+              ),
             ),
           ),
-          const SizedBox(width: 8),
-          const Icon(
-            Icons.chevron_right_rounded,
-            size: 20,
-            color: AppColors.muted,
+        ),
+      ),
+    );
+  }
+}
+
+/// Light category colours need depth to read on white and under white.
+Color _readableCategoryColor(Color color) =>
+    Color.lerp(color, AppColors.ink, .18)!;
+
+/// One-tap category in the category's own colour.
+class _CategoryTile extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final String? semanticsLabel;
+  final Color color;
+  final bool selected;
+  final bool compact;
+  final VoidCallback onTap;
+  const _CategoryTile({
+    required this.icon,
+    required this.label,
+    this.semanticsLabel,
+    required this.color,
+    this.selected = false,
+    required this.compact,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final strong = _readableCategoryColor(color);
+    final size = compact ? 40.0 : 46.0;
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: AppRadii.card,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 160),
+                width: size,
+                height: size,
+                decoration: BoxDecoration(
+                  color: selected ? strong : color.withValues(alpha: .14),
+                  borderRadius: BorderRadius.circular(size * .36),
+                  boxShadow: [
+                    if (selected)
+                      BoxShadow(
+                        color: color.withValues(alpha: .4),
+                        blurRadius: 10,
+                        offset: const Offset(0, 4),
+                      ),
+                  ],
+                ),
+                child: Icon(
+                  icon,
+                  size: compact ? 20 : 23,
+                  color: selected ? Colors.white : strong,
+                ),
+              ),
+              const SizedBox(height: 5),
+              Text(
+                label,
+                textScaler: MediaQuery.textScalerOf(context)
+                    .clamp(maxScaleFactor: AppTextSizes.maxTabLabelTextScale),
+                semanticsLabel: semanticsLabel,
+                maxLines: compact ? 1 : 2,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: ink(
+                  AppTextSizes.caption,
+                  weight: selected ? FontWeight.w700 : FontWeight.w500,
+                  color: selected ? strong : AppColors.ink,
+                ).copyWith(height: 1.15),
+              ),
+            ],
           ),
-        ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A prefilled detail: small caption above its current value.
+class _DetailValue extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String? value;
+  final String? semanticsValue;
+  final VoidCallback onTap;
+  const _DetailValue({
+    required this.icon,
+    required this.title,
+    required this.value,
+    this.semanticsValue,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    child: InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(icon, size: 14, color: AppColors.primary),
+                const SizedBox(width: 5),
+                Flexible(
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: ink(AppTextSizes.caption, color: AppColors.bodyText),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 3),
+            Row(
+              children: [
+                Flexible(
+                  child: Text(
+                    value ?? 'Choose',
+                    semanticsLabel: semanticsValue,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: ink(
+                      AppTextSizes.label,
+                      weight: FontWeight.w600,
+                      color: value == null ? AppColors.primary : AppColors.ink,
+                    ),
+                  ),
+                ),
+                const Icon(
+                  Icons.expand_more_rounded,
+                  size: 17,
+                  color: AppColors.muted,
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     ),
   );
+}
+
+/// One side of a transfer or debt payment.
+class _MovementTile extends StatelessWidget {
+  final String title;
+  final String? value;
+  final IconData icon;
+  final String? glyph;
+  final VoidCallback onTap;
+  const _MovementTile({
+    required this.title,
+    required this.value,
+    required this.icon,
+    this.glyph,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    child: _whiteCard(
+      InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(10),
+          child: Row(
+            children: [
+              AppOptionIcon(
+                glyph: glyph,
+                fallbackIcon: icon,
+                size: 32,
+                iconSize: 17,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: ink(
+                        AppTextSizes.caption,
+                        color: AppColors.bodyText,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      value ?? 'Choose',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: ink(
+                        AppTextSizes.label,
+                        weight: FontWeight.w600,
+                        color: value == null
+                            ? AppColors.primary
+                            : AppColors.ink,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// Date and time chosen together; pops with the combined value.
+class _DateTimeSheet extends StatefulWidget {
+  final DateTime initial;
+  const _DateTimeSheet({required this.initial});
+
+  @override
+  State<_DateTimeSheet> createState() => _DateTimeSheetState();
+}
+
+class _DateTimeSheetState extends State<_DateTimeSheet> {
+  late DateTime _value = widget.initial;
+
+  Future<void> _pickTime() async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(_value),
+    );
+    if (picked == null || !mounted) return;
+    setState(
+      () => _value = DateTime(
+        _value.year,
+        _value.month,
+        _value.day,
+        picked.hour,
+        picked.minute,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final earliest = DateTime(_firstTransactionYear);
+    final latest = DateTime.now().add(const Duration(days: 1));
+    final initial = widget.initial;
+    return SafeArea(
+      top: false,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            CalendarDatePicker(
+              initialDate: initial,
+              firstDate: initial.isBefore(earliest) ? initial : earliest,
+              lastDate: initial.isAfter(latest) ? initial : latest,
+              onDateChanged: (day) => setState(
+                () => _value = DateTime(
+                  day.year,
+                  day.month,
+                  day.day,
+                  _value.hour,
+                  _value.minute,
+                ),
+              ),
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.schedule_rounded),
+              title: const Text('Time'),
+              trailing: Text(
+                TimeOfDay.fromDateTime(_value).format(context),
+                style: ink(AppTextSizes.body, weight: FontWeight.w600),
+              ),
+              onTap: _pickTime,
+            ),
+            const SizedBox(height: 8),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(_value),
+              style: _primaryButtonStyle(),
+              child: const Text('Done'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _Option {

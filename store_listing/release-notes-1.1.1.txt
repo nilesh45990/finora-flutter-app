@@ -1,0 +1,6 @@
+<en-US>
+• Manage accounts, categories and manual transactions offline.
+• Sync pending changes when you reconnect and review sync issues in Settings.
+• View AI credit usage and get help resolving account issues in chat.
+• Open email verification links directly in the app.
+</en-US>

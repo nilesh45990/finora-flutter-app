@@ -43,6 +43,7 @@ IconData categoryIcon(String? name) {
 }
 
 const Map<String, IconData> _iconMap = {
+  'utensils': Icons.restaurant,
   'utensils-crossed': Icons.restaurant_menu,
   'more-horizontal': Icons.more_horiz,
   'shopping-bag': Icons.shopping_bag,

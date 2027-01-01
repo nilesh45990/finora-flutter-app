@@ -2,22 +2,30 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 const _preferencePrefix = 'transaction_capture';
 const _lastTypeKey = '$_preferencePrefix.last_type';
+const _recentCategoriesField = 'recent_categories';
+const _captureTypes = ['expense', 'income', 'transfer'];
+
+/// How many recent categories are offered as one-tap choices.
+const maxRecentCategories = 7;
 
 class TransactionCaptureDefaults {
   final String? type;
   final Map<String, int> accountIds;
-  final Map<String, int> categoryIds;
+
+  /// Most recently used first.
+  final Map<String, List<int>> recentCategoryIds;
   final Map<String, int> paymentMethodIds;
 
   const TransactionCaptureDefaults({
     this.type,
     this.accountIds = const {},
-    this.categoryIds = const {},
+    this.recentCategoryIds = const {},
     this.paymentMethodIds = const {},
   });
 
   int? accountIdFor(String type) => accountIds[type];
-  int? categoryIdFor(String type) => categoryIds[type];
+  List<int> recentCategoryIdsFor(String type) =>
+      recentCategoryIds[type] ?? const [];
   int? paymentMethodIdFor(String type) => paymentMethodIds[type];
 }
 
@@ -25,14 +33,22 @@ String _selectionKey(String field, String type) =>
     '$_preferencePrefix.$field.$type';
 
 Map<String, int> _readSelections(SharedPreferences preferences, String field) {
-  const types = ['expense', 'income', 'transfer'];
   final selections = <String, int>{};
-  for (final type in types) {
+  for (final type in _captureTypes) {
     final id = preferences.getInt(_selectionKey(field, type));
     if (id != null) selections[type] = id;
   }
   return selections;
 }
+
+List<int> _readRecentCategories(SharedPreferences preferences, String type) => [
+  for (final id
+      in preferences.getStringList(
+            _selectionKey(_recentCategoriesField, type),
+          ) ??
+          const <String>[])
+    ?int.tryParse(id),
+];
 
 Future<TransactionCaptureDefaults> loadTransactionCaptureDefaults() async {
   try {
@@ -40,7 +56,10 @@ Future<TransactionCaptureDefaults> loadTransactionCaptureDefaults() async {
     return TransactionCaptureDefaults(
       type: preferences.getString(_lastTypeKey),
       accountIds: _readSelections(preferences, 'account'),
-      categoryIds: _readSelections(preferences, 'category'),
+      recentCategoryIds: {
+        for (final type in _captureTypes)
+          type: _readRecentCategories(preferences, type),
+      },
       paymentMethodIds: _readSelections(preferences, 'payment_method'),
     );
   } catch (_) {
@@ -59,7 +78,17 @@ Future<void> saveTransactionCaptureDefaults({
     await preferences.setString(_lastTypeKey, type);
     await preferences.setInt(_selectionKey('account', type), accountId);
     if (categoryId != null) {
-      await preferences.setInt(_selectionKey('category', type), categoryId);
+      final recent = [
+        categoryId,
+        ..._readRecentCategories(
+          preferences,
+          type,
+        ).where((id) => id != categoryId),
+      ].take(maxRecentCategories);
+      await preferences.setStringList(
+        _selectionKey(_recentCategoriesField, type),
+        [for (final id in recent) '$id'],
+      );
     }
     if (paymentMethodId != null) {
       await preferences.setInt(

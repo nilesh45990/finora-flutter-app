@@ -1697,6 +1697,7 @@ class CategoryOption {
   final int? parentCategoryId;
   final String? parentName;
   final bool isSelectable;
+  final int? colorValue;
   const CategoryOption({
     required this.id,
     required this.name,
@@ -1705,6 +1706,7 @@ class CategoryOption {
     this.parentCategoryId,
     this.parentName,
     this.isSelectable = true,
+    this.colorValue,
   });
   String get displayName => parentName == null ? name : '$parentName · $name';
 
@@ -1716,6 +1718,7 @@ class CategoryOption {
     parentCategoryId: parentCategoryId,
     parentName: value,
     isSelectable: isSelectable,
+    colorValue: colorValue,
   );
 
   factory CategoryOption.fromJson(Map<String, dynamic> json) => CategoryOption(
@@ -1729,6 +1732,12 @@ class CategoryOption {
     isSelectable:
         json['is_selectable'] == null ||
         parseOptionalBool(json['is_selectable']) == true,
+    colorValue: json['color_code'] == null
+        ? null
+        : _parseColor(
+            json['color_code'].toString(),
+            defaultCategoryColors.last,
+          ),
   );
 }
 

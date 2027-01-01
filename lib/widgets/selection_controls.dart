@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_colors.dart';
 
+/// Emoji that were stored without Unicode support come back as question marks.
+final _unreadableGlyph = RegExp(r'^[?\uFFFD]+$');
+
 /// Standard icon treatment for selectable domain objects.
 ///
 /// Emoji/text glyphs take precedence over [fallbackIcon]. This allows accounts
@@ -30,6 +33,9 @@ class AppOptionIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final visibleGlyph = glyph?.trim();
+    final showGlyph =
+        visibleGlyph?.isNotEmpty == true &&
+        !_unreadableGlyph.hasMatch(visibleGlyph!);
     return ExcludeSemantics(
       child: Container(
         width: size,
@@ -39,9 +45,9 @@ class AppOptionIcon extends StatelessWidget {
           color: backgroundColor,
           borderRadius: BorderRadius.circular(borderRadius),
         ),
-        child: visibleGlyph?.isNotEmpty == true
+        child: showGlyph
             ? Text(
-                visibleGlyph!,
+                visibleGlyph,
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: iconSize - 1, height: 1),
               )
@@ -130,6 +136,102 @@ class AppSelectionOptionTile extends StatelessWidget {
           ? const Icon(Icons.check_circle_rounded, color: AppColors.primary)
           : null,
       onTap: onTap,
+    );
+  }
+}
+
+class AppTypeTab {
+  final String value;
+  final String label;
+  final String? semanticsLabel;
+  final IconData icon;
+
+  /// Fill of the tab while it is selected.
+  final Color color;
+
+  const AppTypeTab({
+    required this.value,
+    required this.label,
+    this.semanticsLabel,
+    required this.icon,
+    this.color = AppColors.primary,
+  });
+}
+
+/// Tabs that choose what kind of record a form creates.
+class AppTypeTabs extends StatelessWidget {
+  final List<AppTypeTab> tabs;
+  final String selected;
+  final ValueChanged<String> onSelected;
+
+  /// Hides the icons when the keyboard leaves little room.
+  final bool compact;
+
+  const AppTypeTabs({
+    super.key,
+    required this.tabs,
+    required this.selected,
+    required this.onSelected,
+    this.compact = false,
+  });
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: AppColors.card,
+    borderRadius: AppRadii.card,
+    clipBehavior: Clip.antiAlias,
+    child: Padding(
+      padding: EdgeInsets.all(compact ? 3 : 5),
+      child: Row(children: [for (final tab in tabs) _tab(context, tab)]),
+    ),
+  );
+
+  Widget _tab(BuildContext context, AppTypeTab tab) {
+    final isSelected = tab.value == selected;
+    final foreground = isSelected ? Colors.white : AppColors.bodyText;
+    return Expanded(
+      child: Semantics(
+        button: true,
+        selected: isSelected,
+        child: Material(
+          color: isSelected ? tab.color : Colors.transparent,
+          borderRadius: AppRadii.card,
+          child: InkWell(
+            onTap: () => onSelected(tab.value),
+            borderRadius: AppRadii.card,
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                vertical: compact ? 11 : 14,
+                horizontal: 4,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (!compact) ...[
+                    Icon(tab.icon, size: 20, color: foreground),
+                    const SizedBox(height: 6),
+                  ],
+                  Text(
+                    tab.label,
+                    semanticsLabel: tab.semanticsLabel,
+                    textAlign: TextAlign.center,
+                    textScaler: MediaQuery.textScalerOf(
+                      context,
+                    ).clamp(maxScaleFactor: AppTextSizes.maxTabLabelTextScale),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: textStyle(
+                      AppTextSizes.small,
+                      weight: FontWeight.w600,
+                      color: foreground,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

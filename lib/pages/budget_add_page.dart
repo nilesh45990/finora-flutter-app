@@ -435,69 +435,23 @@ class _BudgetEditorPageState extends State<BudgetEditorPage> {
     );
   }
 
-  Widget _typeSelector() => _whiteCard(
-    Padding(
-      padding: const EdgeInsets.all(5),
-      child: Row(
-        children: [
-          _typeOption(
-            value: 'expense',
-            label: 'Spending limit',
-            icon: Icons.trending_down_rounded,
-          ),
-          _typeOption(
-            value: 'income',
-            label: 'Income target',
-            icon: Icons.trending_up_rounded,
-          ),
-        ],
+  Widget _typeSelector() => AppTypeTabs(
+    selected: _type,
+    onSelected: _changeType,
+    tabs: const [
+      AppTypeTab(
+        value: 'expense',
+        label: 'Spending limit',
+        icon: Icons.trending_down_rounded,
       ),
-    ),
+      AppTypeTab(
+        value: 'income',
+        label: 'Income target',
+        icon: Icons.trending_up_rounded,
+        color: AppColors.successInk,
+      ),
+    ],
   );
-
-  Widget _typeOption({
-    required String value,
-    required String label,
-    required IconData icon,
-  }) {
-    final selected = _type == value;
-    return Expanded(
-      child: Semantics(
-        selected: selected,
-        child: Material(
-          color: selected ? _accent : Colors.transparent,
-          borderRadius: AppRadii.card,
-          child: InkWell(
-            onTap: () => _changeType(value),
-            borderRadius: AppRadii.card,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 4),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    icon,
-                    size: 20,
-                    color: selected ? Colors.white : AppColors.bodyText,
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    label,
-                    textAlign: TextAlign.center,
-                    style: ink(
-                      AppTextSizes.small,
-                      weight: FontWeight.w600,
-                      color: selected ? Colors.white : AppColors.bodyText,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 
   Widget _amountCard() => Container(
     padding: const EdgeInsets.fromLTRB(24, 24, 24, 20),
