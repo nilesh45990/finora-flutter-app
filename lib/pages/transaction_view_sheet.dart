@@ -166,9 +166,9 @@ class _TransactionSheetState extends State<_TransactionSheet> {
         ? transferSubject
         : detailCategory.isNotEmpty && detailCategory.toUpperCase() != 'N/A'
         ? detailCategory
-        : listCategory.isNotEmpty && listCategory.toUpperCase() != 'N/A'
+        : listCategory.isNotEmpty
         ? listCategory
-        : typeLabel;
+        : 'Uncategorized';
 
     return ConstrainedBox(
       constraints: BoxConstraints(
@@ -288,6 +288,17 @@ class _TransactionSheetState extends State<_TransactionSheet> {
             else if (_error != null)
               _TransactionErrorCard(error: _error!, onRetry: _load)
             else ...[
+              if (_detail!.isHeld) ...[
+                Text(
+                  'Saved on this device only. Add an account to include it in your balance and cloud sync.',
+                  style: textStyle(
+                    AppTextSizes.small,
+                    weight: FontWeight.w600,
+                    color: AppColors.warningInk,
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
               _TransactionDetailsCard(
                 detail: _detail!,
                 destinationName: widget.txn.destinationName,

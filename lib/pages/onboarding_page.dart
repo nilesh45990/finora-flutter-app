@@ -306,6 +306,10 @@ class _OnboardingPageState extends State<OnboardingPage> {
           onPressed: _saving ? null : _createMainAccount,
           child: Text(_saving ? 'Creating account…' : 'Continue'),
         ),
+        TextButton(
+          onPressed: _saving ? null : _skipForNow,
+          child: const Text('Skip for now'),
+        ),
       ],
     ),
   );

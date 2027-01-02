@@ -1,4 +1,6 @@
 import '../constants/api.dart';
+import '../offline/offline_store.dart';
+import '../offline/planning_sync.dart';
 import '../utils/coercion.dart';
 import '../utils/number_parsers.dart';
 import 'auth_api.dart';
@@ -118,6 +120,12 @@ class GoalContributionsResult {
 }
 
 Future<List<Goal>> getGoals() async {
+  if (await useLocalPlanning()) {
+    return (await localPlanningRows('goals'))
+        .map(Goal.fromJson)
+        .where((goal) => goal.id > 0)
+        .toList();
+  }
   final payload = await apiGet('${ApiConfig.apiBase}/api/v1/goals');
   final data = unwrapApiData(payload);
   final rows = data is List
@@ -133,6 +141,16 @@ Future<List<Goal>> getGoals() async {
 }
 
 Future<Goal> createGoal(Map<String, dynamic> values) async {
+  if (await vaultReady()) {
+    return Goal.fromJson(
+      await writePlanning('goals', 'create', {
+        ...values,
+        'contributed_amount': values['contributed_amount'] ?? 0,
+        'status': values['status'] ?? 'ACTIVE',
+        'priority': values['priority'] ?? 'MEDIUM',
+      }),
+    );
+  }
   final data = unwrapApiData(
     await apiPost('${ApiConfig.apiBase}/api/v1/goals', values),
   );
@@ -143,6 +161,11 @@ Future<Goal> createGoal(Map<String, dynamic> values) async {
 }
 
 Future<Goal> updateGoal(int id, Map<String, dynamic> values) async {
+  if (await vaultReady()) {
+    return Goal.fromJson(
+      await writePlanning('goals', 'update', values, id: id),
+    );
+  }
   final data = unwrapApiData(
     await apiPatch('${ApiConfig.apiBase}/api/v1/goals/$id', values),
   );
@@ -153,6 +176,10 @@ Future<Goal> updateGoal(int id, Map<String, dynamic> values) async {
 }
 
 Future<void> deleteGoal(int id) async {
+  if (await vaultReady()) {
+    await writePlanning('goals', 'delete', const {}, id: id);
+    return;
+  }
   await apiDelete('${ApiConfig.apiBase}/api/v1/goals/$id');
 }
 
@@ -161,6 +188,32 @@ Future<GoalContributionsResult> getGoalContributions(
   int limit = 20,
   int offset = 0,
 }) async {
+  if (await vaultReady()) {
+    final rows =
+        (await offlineStore.rows('transactions'))
+            .where(
+              (row) =>
+                  row['type'] == 'transfer' &&
+                  '${row['destination_type']}' == goalDestination &&
+                  '${row['destination_id']}' == '$id',
+            )
+            .toList()
+          ..sort((a, b) {
+            final dateA = int.tryParse('${a['date']}') ?? 0;
+            final dateB = int.tryParse('${b['date']}') ?? 0;
+            return dateB != dateA
+                ? dateB.compareTo(dateA)
+                : '${b['id']}'.compareTo('${a['id']}');
+          });
+    return GoalContributionsResult(
+      items: rows
+          .skip(offset)
+          .take(limit)
+          .map(GoalContribution.fromJson)
+          .toList(),
+      total: rows.length,
+    );
+  }
   final query = Uri(queryParameters: {'limit': '$limit', 'offset': '$offset'})
       .query;
   final payload = await apiGet(

@@ -325,7 +325,7 @@ class _AccountSheetState extends State<_AccountSheet> {
     final category = txn.categoryName.trim();
     final subtitle = [
       formatDateTime(txn.date),
-      if (category.isNotEmpty && category.toUpperCase() != 'N/A') category,
+      if (category.isNotEmpty) category,
     ].join('  ·  ');
     return InkWell(
       onTap: () => _viewTxn(txn),

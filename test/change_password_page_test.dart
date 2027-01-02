@@ -1,4 +1,4 @@
-import 'package:finora_app/pages/change_password_page.dart';
+import 'package:hisabniti_app/pages/change_password_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

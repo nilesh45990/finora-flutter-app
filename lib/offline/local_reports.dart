@@ -633,7 +633,9 @@ Future<Json> localDashboardSummary(PeriodSelection period) async {
   final savedSummary = coerceRecord(
     await offlineStore.savedResponse(currentSummaryPath()),
   );
-  final savedBudgets = await offlineStore.savedResponse(currentBudgetsPath());
+  final savedBudgets = await offlineStore.initialized
+      ? await offlineStore.rows('budgets')
+      : await offlineStore.savedResponse(currentBudgetsPath());
   return ledger.summary(
     period,
     safeToSpend: ledger.safeToSpend(

@@ -2,8 +2,9 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
-const _stageKey = 'finora.onboarding.stage';
-const _draftKey = 'finora.onboarding.accountDraft';
+const _stageKey = 'hisabniti.onboarding.stage';
+const _draftKey = 'hisabniti.onboarding.accountDraft';
+const _setupChecklistDismissedKey = 'hisabniti.dashboard.setupChecklist.dismissed';
 
 class OnboardingAccountDraft {
   final String name;
@@ -67,4 +68,17 @@ Future<void> completeOnboarding() async {
   final prefs = await SharedPreferences.getInstance();
   await prefs.remove(_stageKey);
   await prefs.remove(_draftKey);
+}
+
+Future<bool> isSetupChecklistDismissed() async =>
+    (await SharedPreferences.getInstance()).getBool(
+      _setupChecklistDismissedKey,
+    ) ??
+    false;
+
+Future<void> dismissSetupChecklist() async {
+  await (await SharedPreferences.getInstance()).setBool(
+    _setupChecklistDismissedKey,
+    true,
+  );
 }

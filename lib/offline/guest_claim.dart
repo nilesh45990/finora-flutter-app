@@ -24,7 +24,8 @@ Future<void> claimGuestDataAfterSignIn(BuildContext context) async {
     guestHasData = await offlineStore.hasUserCreatedData();
     if (guestHasData) guestLedger = await offlineStore.exportLedger();
   } catch (error) {
-    offlineSyncStatus.value = 'Could not read guest data: $error';
+    await _keepGuestData('Could not read guest data', error);
+    return;
   }
 
   await startOfflineSession(sync: false);
@@ -76,18 +77,32 @@ Future<void> claimGuestDataAfterSignIn(BuildContext context) async {
   }
 
   if (choice == GuestClaimChoice.merge) {
-    if (!await offlineStore.initialized) {
-      await syncOfflineData();
-    }
-    if (!await offlineStore.initialized) {
-      await offlineStore.initializeGuestVault();
-    }
-    if (await offlineStore.initialized) {
+    try {
+      final owner = offlineStore.owner;
+      if (owner == null || isGuestOwner(owner)) {
+        throw StateError('The account database is not open.');
+      }
+      if (!await offlineStore.initialized) {
+        await syncOfflineData();
+      }
+      if (!await offlineStore.initialized) {
+        await offlineStore.initializeGuestVault();
+      }
       await offlineStore.importClaimedRecords(guestLedger);
+    } catch (error) {
+      await _keepGuestData('Could not merge guest data', error);
+      return;
     }
   }
 
   await _finishClaim(guestUserId);
+}
+
+/// Leaves the guest vault and its ID in place, so the next sign-in can retry.
+Future<void> _keepGuestData(String problem, Object error) async {
+  await startOfflineSession();
+  offlineSyncStatus.value =
+      '$problem. It is still saved on this device: $error';
 }
 
 Future<void> _finishClaim(String guestUserId) async {

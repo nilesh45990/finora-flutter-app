@@ -1,6 +1,6 @@
-import 'package:finora_app/services/accounts_api.dart';
-import 'package:finora_app/services/chat_transactions_api.dart';
-import 'package:finora_app/services/dashboard_api.dart';
+import 'package:hisabniti_app/services/accounts_api.dart';
+import 'package:hisabniti_app/services/chat_transactions_api.dart';
+import 'package:hisabniti_app/services/dashboard_api.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

@@ -1,11 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/material.dart';
 
-import 'package:finora_app/constants/branding.dart';
-import 'package:finora_app/pages/login_page.dart';
-import 'package:finora_app/pages/legal_document_page.dart';
-import 'package:finora_app/pages/signup_page.dart';
-import 'package:finora_app/theme/app_theme.dart';
+import 'package:hisabniti_app/constants/branding.dart';
+import 'package:hisabniti_app/pages/login_page.dart';
+import 'package:hisabniti_app/pages/legal_document_page.dart';
+import 'package:hisabniti_app/pages/signup_page.dart';
+import 'package:hisabniti_app/theme/app_theme.dart';
 
 void main() {
   testWidgets('Login page shows focused auth controls', (

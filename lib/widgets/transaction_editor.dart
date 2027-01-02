@@ -144,6 +144,7 @@ class _TransactionEditorState extends State<TransactionEditor> {
   DateTime? _recurringEndDate;
   String _recurringCreateMode = _autoCreate;
   bool _loading = true;
+  bool _canHold = false;
   bool _saving = false;
   bool _submitted = false;
   String? _loadError;
@@ -163,6 +164,29 @@ class _TransactionEditorState extends State<TransactionEditor> {
       const TransactionCaptureDefaults();
 
   bool get _editing => widget.transaction != null;
+  bool get _editingHeld => widget.transaction?.isHeld == true;
+
+  /// Plain income and expenses can be saved now and completed later.
+  bool get _quickEntry =>
+      !_isTransfer &&
+      !_isDebtPayment &&
+      !_recurring &&
+      widget.recurringTemplateId == null;
+
+  // An update cannot clear a saved value, so only a value that was already
+  // missing may stay missing while editing.
+  bool get _categoryOptional =>
+      _quickEntry &&
+      (!_editing || _editingHeld || widget.transaction!.categoryId == null);
+  bool get _paymentMethodOptional =>
+      _quickEntry &&
+      (!_editing ||
+          _editingHeld ||
+          widget.transaction!.paymentMethodId == null);
+
+  /// Entries without an account need the local store to hold them.
+  bool get _accountOptional =>
+      _quickEntry && _canHold && (!_editing || _editingHeld);
   bool get _isTransfer => _type == _transfer;
   bool get _isGoalProgress =>
       _isTransfer && _destinationType == _goalDestination;
@@ -332,6 +356,7 @@ class _TransactionEditorState extends State<TransactionEditor> {
       ]);
       if (!mounted) return;
       setState(() {
+        _canHold = localReady;
         _categories = results[0] as List<CategoryOption>;
         _accounts = results[1] as List<AccountOption>;
         _goals = results[2] as List<GoalOption>;
@@ -741,7 +766,8 @@ class _TransactionEditorState extends State<TransactionEditor> {
     setState(() => _saving = true);
     try {
       final hasLiability = _liabilityId != null && _isDebtPayment;
-      if (_editing) {
+      // A held entry is not a transaction yet, so saving it creates one.
+      if (_editing && !_editingHeld) {
         final editingRecurring = widget.transaction!.recurringTemplate != null;
         await updateTransaction(
           widget.transaction!.id,
@@ -817,10 +843,11 @@ class _TransactionEditorState extends State<TransactionEditor> {
           recurringTemplateId: widget.recurringTemplateId,
           recurringDueDate: widget.recurringDueDate,
           excludeFromBudget: _type == _expense && _excludeFromBudget,
+          heldId: _editingHeld ? int.parse(widget.transaction!.id) : null,
         );
         await saveTransactionCaptureDefaults(
           type: _type,
-          accountId: _accountId!,
+          accountId: _accountId,
           categoryId: _isTransfer || _isDebtPayment ? null : _categoryId,
           paymentMethodId: _scannedPaymentMethodId,
         );
@@ -832,10 +859,14 @@ class _TransactionEditorState extends State<TransactionEditor> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            _editing
+            _accountId == null
+                ? 'Saved on this device. Add an account to include it in your balance.'
+                : _editing
                 ? 'Transaction updated'
                 : hasLiability
                 ? 'Payment recorded'
+                : !_isTransfer && _categoryId == null
+                ? 'Transaction added. You can add a category later.'
                 : 'Transaction added',
           ),
         ),
@@ -1789,7 +1820,8 @@ class _TransactionEditorState extends State<TransactionEditor> {
       compact: compact,
       onTap: () {
         AppHaptics.selection();
-        setState(() => _categoryId = category.id);
+        final clear = _categoryOptional && category.id == _categoryId;
+        setState(() => _categoryId = clear ? null : category.id);
       },
     );
     final all = _CategoryTile(
@@ -1800,8 +1832,8 @@ class _TransactionEditorState extends State<TransactionEditor> {
       compact: compact,
       onTap: _pickCategory,
     );
-    return _validated(
-      valid: () => _categoryId != null,
+    final tiles = _validated(
+      valid: () => _categoryOptional || _categoryId != null,
       message: 'Choose a category to continue.',
       child: _whiteCard(
         Padding(
@@ -1852,6 +1884,18 @@ class _TransactionEditorState extends State<TransactionEditor> {
         ),
       ),
     );
+    if (compact || !_categoryOptional || _categoryId != null) return tiles;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        tiles,
+        const SizedBox(height: 6),
+        Text(
+          'Category is optional. You can add it later.',
+          style: ink(AppTextSizes.small, color: AppColors.bodyText),
+        ),
+      ],
+    );
   }
 
   Future<void> _pickCategory() async {
@@ -1892,8 +1936,12 @@ class _TransactionEditorState extends State<TransactionEditor> {
         .firstOrNull;
     final showMethod = _allowedPaymentMethods.length > 1 && !_isGoalProgress;
     final showAccount = !_isTransfer && !_isDebtPayment;
-    final missingAccount = showAccount && account == null;
-    bool methodValid() => !showMethod || _type != _expense || method != null;
+    final missingAccount = showAccount && account == null && !_accountOptional;
+    bool methodValid() =>
+        !showMethod ||
+        _type != _expense ||
+        method != null ||
+        _paymentMethodOptional;
     final time = TimeOfDay.fromDateTime(_date).format(context);
     final values = [
       if (showAccount)
@@ -1970,8 +2018,9 @@ class _TransactionEditorState extends State<TransactionEditor> {
     title: _accountTitle,
     options: _accountOptions(),
     selected: _accountId,
-    emptyMessage:
-        'No accounts available. Add an account before recording a transaction.',
+    emptyMessage: _accountOptional
+        ? 'No accounts yet. You can save this entry now and add an account later.'
+        : 'No accounts available. Add an account before recording a transaction.',
     onSelected: (id) {
       _accountId = id;
       _reconcilePaymentMethod(preserveCurrent: false);

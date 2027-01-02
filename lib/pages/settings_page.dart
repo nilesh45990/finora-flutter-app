@@ -1,8 +1,10 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher_string.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../constants/ai_consent.dart';
+import 'debug_vault_page.dart';
 import 'offline_sync_page.dart';
 import '../constants/api.dart';
 import '../constants/branding.dart';
@@ -147,6 +149,26 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
             ),
           ),
+          if (kDebugMode) ...[
+            const SizedBox(height: 16),
+            FinCard(
+              child: ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const CircleAvatar(child: Icon(Icons.storage_rounded)),
+                title: Text(
+                  'Debug vault',
+                  style: ink(AppTextSizes.bodyLarge, weight: FontWeight.w600),
+                ),
+                subtitle: const Text('Inspect every row in the local database'),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const DebugVaultPage(),
+                  ),
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: 16),
           _securitySection(),
           const SizedBox(height: 16),

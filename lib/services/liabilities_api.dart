@@ -1,4 +1,6 @@
 import '../constants/api.dart';
+import '../offline/offline_store.dart';
+import '../offline/planning_sync.dart';
 import '../utils/coercion.dart';
 import '../utils/number_parsers.dart';
 import 'auth_api.dart';
@@ -239,6 +241,12 @@ class LiabilityDetails {
 }
 
 Future<List<Liability>> getLiabilities() async {
+  if (await useLocalPlanning()) {
+    return (await localPlanningRows('liabilities'))
+        .map(Liability.fromJson)
+        .where((item) => item.id > 0)
+        .toList();
+  }
   final data = _unwrap(await apiGet('${ApiConfig.apiBase}/api/v1/liabilities'));
   final rows = data is List ? data : const [];
   return rows
@@ -249,6 +257,9 @@ Future<List<Liability>> getLiabilities() async {
 }
 
 Future<LiabilityStats> getLiabilityStats() async {
+  if (await useLocalPlanning()) {
+    return _localLiabilityStats(await localPlanningRows('liabilities'));
+  }
   final data = _unwrap(
     await apiGet('${ApiConfig.apiBase}/api/v1/liabilities/stats'),
   );
@@ -259,6 +270,22 @@ Future<LiabilityStats> getLiabilityStats() async {
 }
 
 Future<Liability> createLiability(Map<String, dynamic> values) async {
+  if (await vaultReady()) {
+    final original = _optionalNumber(values['original_amount']) ?? 0;
+    return Liability.fromJson(
+      await writePlanning('liabilities', 'create', {
+        ...values,
+        'current_balance': values['current_balance'] ?? original,
+        'currency_code': values['currency_code'] ?? 'INR',
+        'status': values['status'] ?? 'ACTIVE',
+        'repayment_model': values['repayment_model'] ?? 'BALANCE_ONLY',
+        'current_installment_due':
+            values['current_installment_due'] ??
+            values['regular_payment_amount'] ??
+            0,
+      }),
+    );
+  }
   final data = _unwrap(
     await apiPost('${ApiConfig.apiBase}/api/v1/liabilities', values),
   );
@@ -269,6 +296,11 @@ Future<Liability> createLiability(Map<String, dynamic> values) async {
 }
 
 Future<Liability> updateLiability(int id, Map<String, dynamic> values) async {
+  if (await vaultReady()) {
+    return Liability.fromJson(
+      await writePlanning('liabilities', 'update', values, id: id),
+    );
+  }
   final data = _unwrap(
     await apiPatch('${ApiConfig.apiBase}/api/v1/liabilities/$id', values),
   );
@@ -279,6 +311,27 @@ Future<Liability> updateLiability(int id, Map<String, dynamic> values) async {
 }
 
 Future<LiabilityDetails> getLiability(int id) async {
+  if (await vaultReady()) {
+    final local = await localPlanningRecord('liabilities', id);
+    if (local != null) {
+      final localDetails = await _localLiabilityDetails(id, local);
+      if (!await isGuestSession() &&
+          local['sync_status'] != 'pending' &&
+          !await _hasPendingLiabilityPayment(id)) {
+        try {
+          final data = _unwrap(
+            await apiGet('${ApiConfig.apiBase}/api/v1/liabilities/$id'),
+          );
+          if (data is Map<String, dynamic>) {
+            return LiabilityDetails.fromJson(data);
+          }
+        } catch (_) {
+          // Keep the saved liability when payment history cannot be downloaded.
+        }
+      }
+      return localDetails;
+    }
+  }
   final data = _unwrap(
     await apiGet('${ApiConfig.apiBase}/api/v1/liabilities/$id'),
   );
@@ -289,6 +342,14 @@ Future<LiabilityDetails> getLiability(int id) async {
 }
 
 Future<Liability> closeLiability(int id) async {
+  if (await vaultReady()) {
+    return Liability.fromJson(
+      await writePlanning('liabilities', 'update', {
+        'status': 'CLOSED',
+        '_action': 'close',
+      }, id: id),
+    );
+  }
   final data = _unwrap(
     await apiPost('${ApiConfig.apiBase}/api/v1/liabilities/$id/close', null),
   );
@@ -296,4 +357,76 @@ Future<Liability> closeLiability(int id) async {
     throw const ApiException('Could not close liability', 500);
   }
   return Liability.fromJson(data);
+}
+
+LiabilityStats _localLiabilityStats(List<Map<String, dynamic>> rows) {
+  var totalOutstanding = 0.0;
+  var activeCount = 0;
+  var dueThisMonth = 0.0;
+  var monthlyCommitted = 0.0;
+  var interestPaidThisMonth = 0.0;
+  for (final row in rows) {
+    final item = Liability.fromJson(row);
+    if (item.status != 'ACTIVE') continue;
+    activeCount += 1;
+    totalOutstanding += item.currentBalance;
+    dueThisMonth += item.currentInstallmentDue;
+    monthlyCommitted += item.regularPaymentAmount ?? item.minimumPayment ?? 0;
+    interestPaidThisMonth += item.interestPaidThisMonth;
+  }
+  return LiabilityStats(
+    totalOutstanding: totalOutstanding,
+    activeCount: activeCount,
+    dueThisMonth: dueThisMonth,
+    monthlyCommitted: monthlyCommitted,
+    interestPaidThisMonth: interestPaidThisMonth,
+  );
+}
+
+Future<bool> _hasPendingLiabilityPayment(int id) async {
+  return (await offlineStore.rows('transactions')).any(
+    (row) =>
+        isLiabilityPayment(row) &&
+        '${row['destination_id']}' == '$id' &&
+        row['sync_status'] == 'pending',
+  );
+}
+
+Future<LiabilityDetails> _localLiabilityDetails(int id, Json local) async {
+  final payments =
+      (await offlineStore.rows('transactions'))
+          .where(
+            (row) =>
+                isLiabilityPayment(row) && '${row['destination_id']}' == '$id',
+          )
+          .map(
+            (row) => LiabilityPayment.fromJson({
+              'id': row['id'],
+              'payment_amount': row['amount'],
+              'principal_amount': 0,
+              'interest_amount': 0,
+              'fee_amount': 0,
+              'balance_after': 0,
+              'payment_date': row['date'],
+            }),
+          )
+          .toList()
+        ..sort((a, b) => b.paymentDate.compareTo(a.paymentDate));
+  return LiabilityDetails.fromJson({
+    'liability': local,
+    'payments': [
+      for (final payment in payments)
+        {
+          'id': payment.id,
+          'payment_amount': payment.paymentAmount,
+          'principal_amount': payment.principalAmount,
+          'interest_amount': payment.interestAmount,
+          'fee_amount': payment.feeAmount,
+          'balance_after': payment.balanceAfter,
+          'payment_date': payment.paymentDate,
+        },
+    ],
+    'adjustments': const [],
+    'totals': const {},
+  });
 }

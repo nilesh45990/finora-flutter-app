@@ -15,11 +15,11 @@ import 'package:http/http.dart' as http;
 import 'package:http/src/client.dart' show runWithClient;
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:finora_app/pages/dashboard_page.dart';
-import 'package:finora_app/pages/transactions_page.dart';
-import 'package:finora_app/pages/budget_page.dart';
-import 'package:finora_app/pages/goals_page.dart';
-import 'package:finora_app/theme/app_theme.dart';
+import 'package:hisabniti_app/pages/dashboard_page.dart';
+import 'package:hisabniti_app/pages/transactions_page.dart';
+import 'package:hisabniti_app/pages/budget_page.dart';
+import 'package:hisabniti_app/pages/goals_page.dart';
+import 'package:hisabniti_app/theme/app_theme.dart';
 
 Map<String, dynamic> fixture(Uri uri) {
   final path = uri.path;

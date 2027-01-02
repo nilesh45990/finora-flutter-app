@@ -8,6 +8,10 @@ import android.os.Build
 import android.provider.Telephony
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.util.concurrent.TimeUnit
@@ -23,6 +27,29 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        val connectivity = getSystemService(ConnectivityManager::class.java)
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, "com.hisabniti.app/network")
+            .setStreamHandler(object : EventChannel.StreamHandler {
+                private var callback: ConnectivityManager.NetworkCallback? = null
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
+                    fun publish() {
+                        val online = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
+                            ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+                        runOnUiThread { events.success(online) }
+                    }
+                    val listener = object : ConnectivityManager.NetworkCallback() {
+                        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) = publish()
+                        override fun onLost(network: Network) = publish()
+                    }
+                    callback = listener
+                    connectivity.registerDefaultNetworkCallback(listener)
+                    publish()
+                }
+                override fun onCancel(arguments: Any?) {
+                    callback?.let { connectivity.unregisterNetworkCallback(it) }
+                    callback = null
+                }
+            })
         pendingNavigationRoute = intent?.getStringExtra(FinancialSmsNotification.navigationRouteExtra)
         messageSyncChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
         messageSyncChannel?.setMethodCallHandler { call, result ->

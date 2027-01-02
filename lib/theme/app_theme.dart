@@ -3,7 +3,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import 'app_colors.dart';
 
-/// Finora's shared visual language: calm financial blue, cool neutral
+/// Hisabniti's shared visual language: calm financial blue, cool neutral
 /// surfaces, and DM Sans for clear numbers and compact mobile labels.
 class AppTheme {
   AppTheme._();

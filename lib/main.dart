@@ -54,6 +54,7 @@ import 'services/crash_reporting.dart';
 import 'services/dashboard_api.dart';
 import 'services/goals_api.dart';
 import 'services/liabilities_api.dart';
+import 'services/storage_rename_migration.dart';
 import 'services/store_purchases.dart';
 import 'state/period.dart';
 import 'theme/app_colors.dart';
@@ -61,6 +62,7 @@ import 'theme/app_theme.dart';
 import 'utils/navigation.dart';
 import 'widgets/app_lock_gate.dart';
 import 'widgets/build_configuration_error.dart';
+import 'widgets/storage_migration_error.dart';
 
 final navigatorKey = GlobalKey<NavigatorState>();
 final _sessionRouteObserver = _SessionRouteObserver();
@@ -120,9 +122,20 @@ Future<void> main() async {
     }
   }
   await startCrashReporting();
+  await _openApp();
+}
+
+Future<void> _openApp() async {
+  try {
+    await migrateRenamedStorage();
+  } catch (error) {
+    debugPrint('Saved data was not moved: ${error.runtimeType}');
+    runApp(StorageMigrationError(onRetry: () => unawaited(_openApp())));
+    return;
+  }
   if (smsImportFeatureEnabled) await _listenForMessageSyncNavigation();
   storePurchases.followSession();
-  runApp(const OfflineSyncLifecycle(child: FinoraApp()));
+  runApp(const OfflineSyncLifecycle(child: HisabnitiApp()));
 }
 
 Future<void> _listenForMessageSyncNavigation() async {
@@ -153,8 +166,8 @@ void _openNativeRoute(String route) {
 
 /// Route table mirroring the web router in finora-web/src/App.tsx.
 /// Launch opens the local vault first. Login is optional.
-class FinoraApp extends StatelessWidget {
-  const FinoraApp({super.key});
+class HisabnitiApp extends StatelessWidget {
+  const HisabnitiApp({super.key});
 
   @override
   Widget build(BuildContext context) {

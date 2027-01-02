@@ -10,6 +10,7 @@ import '../services/dashboard_api.dart';
 import '../services/liabilities_api.dart';
 import '../state/period.dart';
 import '../offline/offline_store.dart';
+import '../offline/offline_sync.dart';
 import '../theme/app_colors.dart';
 import '../widgets/category_picker.dart';
 import '../widgets/loading_skeleton.dart';
@@ -50,6 +51,9 @@ class _TransactionsPageState extends State<TransactionsPage>
   final _searchCtrl = TextEditingController();
   Timer? _searchDebounce;
 
+  /// Shows entries from every period that still need a category or an account.
+  bool _needsReview = false;
+  int _needsReviewCount = 0;
   String _activeType = 'all';
   String _categoryFilter = '';
   String _accountFilter = '';
@@ -74,8 +78,10 @@ class _TransactionsPageState extends State<TransactionsPage>
   void initState() {
     super.initState();
     offlineStore.refreshed.addListener(_onOfflineRefreshed);
+    unawaited(checkLedgerRevision());
     _loadFilterOptions();
     _loadSummary();
+    _loadNeedsReviewCount();
     _load(reset: true);
     _scrollCtrl.addListener(_onScroll);
     periodStore.addListener(_onPeriodChanged);
@@ -119,6 +125,20 @@ class _TransactionsPageState extends State<TransactionsPage>
     } catch (_) {}
   }
 
+  Future<void> _loadNeedsReviewCount() async {
+    try {
+      final count = await fetchNeedsReviewCount();
+      if (mounted) setState(() => _needsReviewCount = count);
+    } catch (_) {
+      // Keep the last count; the list reports its own loading errors.
+    }
+  }
+
+  void _toggleNeedsReview() {
+    setState(() => _needsReview = !_needsReview);
+    _load(reset: true);
+  }
+
   /// Set [quiet] to keep the current figures visible until new ones arrive.
   Future<void> _loadSummary({bool quiet = false}) async {
     final generation = ++_summaryLoadGeneration;
@@ -156,9 +176,11 @@ class _TransactionsPageState extends State<TransactionsPage>
       final period = periodStore.value;
       final offset = reset ? 0 : _txns.length;
       final result = await fetchTransactions(
-        period: period,
+        period: _needsReview ? null : period,
         limit: _pageSize,
         offset: offset,
+        includeHeld: true,
+        needsReview: _needsReview,
         type: _activeType,
         category: _categoryFilter,
         account: _accountFilter,
@@ -205,11 +227,16 @@ class _TransactionsPageState extends State<TransactionsPage>
   }
 
   Future<void> _refresh({bool quiet = false}) async {
-    await Future.wait([_load(reset: true), _loadSummary(quiet: quiet)]);
+    await Future.wait([
+      _load(reset: true),
+      _loadSummary(quiet: quiet),
+      _loadNeedsReviewCount(),
+    ]);
   }
 
   void _clearFilters() {
     setState(() {
+      _needsReview = false;
       _activeType = 'all';
       _categoryFilter = '';
       _accountFilter = '';
@@ -319,10 +346,11 @@ class _TransactionsPageState extends State<TransactionsPage>
   }
 
   String _periodLabel() {
-    return periodStore.value.label;
+    return _needsReview ? 'All time' : periodStore.value.label;
   }
 
   bool get _hasActiveFilters =>
+      _needsReview ||
       _activeType != 'all' ||
       _categoryFilter.isNotEmpty ||
       _accountFilter.isNotEmpty ||
@@ -827,7 +855,10 @@ class _TransactionsPageState extends State<TransactionsPage>
     final filterHeight = _advancedFilterCount > 0 ? 140.0 : 100.0;
 
     return RefreshIndicator(
-      onRefresh: _refresh,
+      onRefresh: () async {
+        await checkLedgerRevision(manual: true);
+        if (mounted) await _refresh();
+      },
       child: CustomScrollView(
         controller: _scrollCtrl,
         physics: const AlwaysScrollableScrollPhysics(),
@@ -853,8 +884,12 @@ class _TransactionsPageState extends State<TransactionsPage>
                   ),
                   child: DashboardEmpty(
                     icon: Icons.receipt_long_outlined,
-                    title: 'No transactions found',
-                    description: _hasActiveFilters
+                    title: _needsReview
+                        ? 'Nothing to review'
+                        : 'No transactions found',
+                    description: _needsReview
+                        ? 'No matching entries need a category or an account.'
+                        : _hasActiveFilters
                         ? 'Try changing or clearing your filters.'
                         : 'Add income or expenses in the current period to see them here.',
                     actionLabel: _hasActiveFilters
@@ -974,12 +1009,14 @@ class _TransactionsPageState extends State<TransactionsPage>
     final first = _txns[startIndex];
     while (index < _txns.length && _isSameTransactionDay(first, _txns[index])) {
       final item = _txns[index];
+      index++;
+      // Held entries are not in balances or reports yet.
+      if (item.isHeld) continue;
       if (item.type == 'income') received += item.amount;
-      // Debt payments are money out but not spending in Finora's Phase 1 model.
+      // Debt payments are money out but not spending in Hisabniti's Phase 1 model.
       if (item.type == 'expense' && item.destinationType != 'LIABILITY') {
         spent += item.amount;
       }
-      index++;
     }
     final complete = index < _txns.length || !_hasMore;
     return complete ? (spent: spent, received: received) : null;
@@ -1120,6 +1157,14 @@ class _TransactionsPageState extends State<TransactionsPage>
                   selected: _activeType == 'income',
                   onTap: () => _setTypeFilter('income'),
                 ),
+                if (_needsReview || _needsReviewCount > 0) ...[
+                  const SizedBox(width: 8),
+                  _QuickFilterChip(
+                    label: 'Needs review ($_needsReviewCount)',
+                    selected: _needsReview,
+                    onTap: _toggleNeedsReview,
+                  ),
+                ],
               ],
             ),
           ),
@@ -1368,6 +1413,18 @@ class _TransactionsPageState extends State<TransactionsPage>
                     ],
                   ),
                 ],
+                if (txn.isHeld || txn.needsCategory) ...[
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [
+                      if (txn.isHeld) const _MissingDetailTag('Add account'),
+                      if (txn.needsCategory)
+                        const _MissingDetailTag('Add category'),
+                    ],
+                  ),
+                ],
               ],
             ),
           ),
@@ -1379,8 +1436,6 @@ class _TransactionsPageState extends State<TransactionsPage>
   String _transactionContext(TxnItem txn) {
     final source = txn.sourceAccountName;
     final destination = txn.destinationName;
-    final category = txn.categoryName.trim();
-    final visibleCategory = category.toUpperCase() == 'N/A' ? '' : category;
     if (txn.destinationType.toUpperCase() == 'GOAL') {
       return destination.isEmpty
           ? 'Goal progress'
@@ -1390,7 +1445,7 @@ class _TransactionsPageState extends State<TransactionsPage>
 
     return [
       if (txn.destinationType.toUpperCase() == 'LIABILITY') 'Debt payment',
-      visibleCategory,
+      txn.categoryName,
       accountFlow,
     ].where((value) => value.isNotEmpty).join('  ·  ');
   }
@@ -1403,7 +1458,7 @@ class _TransactionsPageState extends State<TransactionsPage>
 
   Widget _transactionContextLeading(TxnItem txn) {
     final categoryName = txn.categoryName.trim().toLowerCase();
-    if (categoryName.isNotEmpty && categoryName != 'n/a') {
+    if (categoryName.isNotEmpty) {
       final iconName = _categories
           .where(
             (category) => category.name.trim().toLowerCase() == categoryName,
@@ -1649,6 +1704,29 @@ class _MetricRowDivider extends StatelessWidget {
       child: Container(height: 1, color: AppColors.line),
     );
   }
+}
+
+class _MissingDetailTag extends StatelessWidget {
+  final String label;
+
+  const _MissingDetailTag(this.label);
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+    decoration: BoxDecoration(
+      color: AppColors.warningSoft,
+      borderRadius: AppRadii.pill,
+    ),
+    child: Text(
+      label,
+      style: textStyle(
+        AppTextSizes.small,
+        weight: FontWeight.w600,
+        color: AppColors.warningInk,
+      ),
+    ),
+  );
 }
 
 class _QuickFilterChip extends StatelessWidget {

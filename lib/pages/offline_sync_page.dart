@@ -286,6 +286,13 @@ class _OfflineSyncPageState extends State<OfflineSyncPage> {
                               : '${overview.pending.length} changes waiting to upload.',
                           style: muted(AppTextSizes.small),
                         ),
+                        if (overview.held > 0) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            '${overview.held} ${overview.held == 1 ? 'entry needs' : 'entries need'} an account before syncing. Find them under Needs review in Transactions.',
+                            style: const TextStyle(color: AppColors.warningInk),
+                          ),
+                        ],
                         for (final item in overview.pending) ...[
                           const Divider(),
                           ListTile(

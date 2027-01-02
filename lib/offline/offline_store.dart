@@ -18,25 +18,86 @@ class OfflineSyncOverview {
   final List<Json> pending;
   final int savedResponses;
 
+  /// Entries kept on this device until the user chooses an account.
+  final int held;
+
   const OfflineSyncOverview({
     this.lastSyncedAt,
     this.counts = const {},
     this.pending = const [],
     this.savedResponses = 0,
+    this.held = 0,
   });
 }
 
 const _entities = ['accounts', 'categories', 'transactions'];
-const _localEntities = ['accounts', 'categories', 'transactions', 'budgets'];
+const planningEntities = ['budgets', 'goals', 'liabilities', 'recurring'];
+const _localEntities = [
+  'accounts',
+  'categories',
+  'transactions',
+  ...planningEntities,
+];
 const _localIdStart = 4000000000000000;
-const _keyPrefix = 'finora.vault.key.';
+const _keyPrefix = 'hisabniti.vault.key.';
+const _vaultFilePrefix = 'hisabniti-vault-';
 const _savedReadPrefix = 'read:';
 const _staleReadPrefix = 'stale:';
 const _generatedReadPrefix = 'generated:';
-const _vaultSchemaVersion = 2;
+const _vaultSchemaVersion = 3;
+const _heldTable = 'held_transactions';
+
+/// Marks a transaction that has no account yet and so cannot be synced.
+const heldTransactionKey = '_held';
 const _syncPending = 'pending';
 const _syncSynced = 'synced';
 const _secure = FlutterSecureStorage();
+
+const accountDestination = 'ACCOUNT';
+const goalDestination = 'GOAL';
+const liabilityDestination = 'LIABILITY';
+const liabilityPaymentCategoryId = 10;
+const unallocatedSplitSource = 'UNALLOCATED';
+const _liquidLiabilitySources = {'bank', 'cash', 'wallet'};
+const _unsupportedLiabilityTypes = {
+  'CREDIT_CARD',
+  'CREDIT_CARD_EMI',
+  'NO_COST_EMI',
+  'LINE_OF_CREDIT',
+  'OVERDRAFT',
+};
+const _flexiblePaymentFrequency = 'FLEXIBLE';
+const _monthlyPaymentFrequency = 'MONTHLY';
+const _activeLiabilityStatus = 'ACTIVE';
+const _paidOffLiabilityStatus = 'PAID_OFF';
+const _liabilityDueBeforeKey = '_liability_due_before';
+const _liabilityStatusBeforeKey = '_liability_status_before';
+const _liabilityInstallmentsBeforeKey = '_liability_installments_before';
+const _liabilityLastPaymentBeforeKey = '_liability_last_payment_before';
+
+bool isLinkedPosting(Json row) {
+  final destination = '${row['destination_type'] ?? ''}';
+  if (destination == goalDestination || destination == liabilityDestination) {
+    return true;
+  }
+  return row['type'] == 'expense' &&
+      int.tryParse('${row['category_id']}') == liabilityPaymentCategoryId;
+}
+
+bool isLinkedLedgerOperation(Json item) {
+  if (item['entity'] != 'transactions') return false;
+  final raw = item['payload'];
+  final payload = raw is String ? jsonDecode(raw) : raw;
+  if (payload is! Map) return false;
+  return isLinkedPosting(Map<String, dynamic>.from(payload));
+}
+
+bool isLiabilityPayment(Json row) {
+  final destination = '${row['destination_type'] ?? ''}';
+  return destination == liabilityDestination ||
+      (row['type'] == 'expense' &&
+          int.tryParse('${row['category_id']}') == liabilityPaymentCategoryId);
+}
 
 /// One encrypted database per signed-in user. A single transaction commits
 /// each local change together with its upload operation.
@@ -85,6 +146,11 @@ class OfflineStore {
       },
       pending: queue.map((row) => Map<String, dynamic>.from(row)).toList(),
       savedResponses: responses,
+      held:
+          Sqflite.firstIntValue(
+            await db.rawQuery('SELECT COUNT(*) FROM $_heldTable'),
+          ) ??
+          0,
     );
   });
 
@@ -121,7 +187,7 @@ class OfflineStore {
     }
     final directory = await getApplicationSupportDirectory();
     _db = await openDatabase(
-      '${directory.path}/finora-vault-$owner.db',
+      '${directory.path}/$_vaultFilePrefix$owner.db',
       password: key,
       version: _vaultSchemaVersion,
       onCreate: (db, _) async {
@@ -140,6 +206,7 @@ class OfflineStore {
         await db.execute(
           'CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL)',
         );
+        await _createHeldTable(db);
       },
       onUpgrade: (db, oldVersion, _) async {
         if (oldVersion < 2) {
@@ -153,10 +220,17 @@ class OfflineStore {
             'updated_at': DateTime.now().toUtc().toIso8601String(),
           });
         }
+        if (oldVersion < 3) await _createHeldTable(db);
       },
     );
     _owner = owner;
   }
+
+  // Held entries live outside `records`, so replacing the server snapshot,
+  // balances, reports and the upload queue never touch them.
+  Future<void> _createHeldTable(DatabaseExecutor db) => db.execute(
+    'CREATE TABLE $_heldTable (id INTEGER PRIMARY KEY, data TEXT NOT NULL)',
+  );
 
   Future<void> close() => exclusive(() async {
     final db = _db;
@@ -169,7 +243,7 @@ class OfflineStore {
   Future<void> purge(String owner) async {
     await close();
     final directory = await getApplicationSupportDirectory();
-    await deleteDatabase('${directory.path}/finora-vault-$owner.db');
+    await deleteDatabase('${directory.path}/$_vaultFilePrefix$owner.db');
     await _secure.delete(key: '$_keyPrefix$owner');
   }
 
@@ -181,6 +255,26 @@ class OfflineStore {
       whereArgs: ['initialized'],
     );
     return rows.isNotEmpty;
+  }
+
+  Future<String?> get ledgerRevision async {
+    final db = _db;
+    if (db == null) return null;
+    final rows = await db.query(
+      'metadata',
+      where: 'key = ?',
+      whereArgs: ['transaction_cursor'],
+    );
+    return rows.isEmpty ? null : rows.first['value'] as String;
+  }
+
+  Future<void> _saveLedgerRevision(DatabaseExecutor db, Json snapshot) async {
+    final value = snapshot['ledger_revision'];
+    if (value is! String || !RegExp(r'^\d+$').hasMatch(value)) return;
+    await db.insert('metadata', {
+      'key': 'transaction_cursor',
+      'value': value,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
   // Read models share the encrypted vault and are isolated by its owner.
@@ -346,12 +440,20 @@ class OfflineStore {
     if (!ready) return false;
     final accounts = await rows('accounts');
     final transactions = await rows('transactions');
-    final budgets = await rows('budgets');
+    final held = await heldTransactions();
     final customCategories = (await rows('categories'))
         .where((row) => row['is_system'] != true && row['is_system'] != 1);
+    var planning = false;
+    for (final entity in planningEntities) {
+      if ((await rows(entity)).isNotEmpty) {
+        planning = true;
+        break;
+      }
+    }
     return accounts.isNotEmpty ||
         transactions.isNotEmpty ||
-        budgets.isNotEmpty ||
+        planning ||
+        held.isNotEmpty ||
         customCategories.isNotEmpty;
   }
 
@@ -359,6 +461,7 @@ class OfflineStore {
     return {
       for (final entity in _localEntities) entity: await rows(entity),
       'outbox': await pending(),
+      _heldTable: await heldTransactions(),
     };
   }
 
@@ -373,6 +476,10 @@ class OfflineStore {
             in (ledger[entity] as List? ?? const []).whereType<Json>()) {
           if (entity == 'categories' &&
               (row['is_system'] == true || row['is_system'] == 1)) {
+            continue;
+          }
+          if (entity == 'transactions' &&
+              row['_local_only_recurring'] == true) {
             continue;
           }
           final next = Map<String, dynamic>.from(row)
@@ -390,13 +497,26 @@ class OfflineStore {
           });
         }
       }
+      for (final entity in planningEntities) {
+        for (final row
+            in (ledger[entity] as List? ?? const []).whereType<Json>()) {
+          final next = Map<String, dynamic>.from(row)
+            ..['user_id'] = _owner
+            ..['sync_status'] = _syncPending
+            ..['updated_at'] = DateTime.now().toUtc().toIso8601String();
+          await _put(db, entity, next, syncStatus: _syncPending);
+          await db.insert('outbox', {
+            'operation_id': createUniqueId(),
+            'entity': entity,
+            'record_id': int.parse('${next['id']}'),
+            'action': 'create',
+            'payload': jsonEncode(next),
+          });
+        }
+      }
       for (final row
-          in (ledger['budgets'] as List? ?? const []).whereType<Json>()) {
-        final next = Map<String, dynamic>.from(row)
-          ..['user_id'] = _owner
-          ..['sync_status'] = _syncPending
-          ..['updated_at'] = DateTime.now().toUtc().toIso8601String();
-        await _put(db, 'budgets', next, syncStatus: _syncPending);
+          in (ledger[_heldTable] as List? ?? const []).whereType<Json>()) {
+        await _putHeld(db, row);
       }
     });
     revision.value++;
@@ -408,22 +528,95 @@ class OfflineStore {
     await _db!.transaction((db) async {
       final pending =
           Sqflite.firstIntValue(
-            await db.rawQuery('SELECT COUNT(*) FROM outbox'),
+            await db.rawQuery(
+              "SELECT COUNT(*) FROM outbox WHERE entity IN ('accounts', 'categories', 'transactions')",
+            ),
           ) ??
           0;
       if (pending != 0) return;
-      await db.delete('records');
       for (final entity in _entities) {
+        final existing = await db.query(
+          'records',
+          where: 'entity = ?',
+          whereArgs: [entity],
+        );
+        for (final row in existing) {
+          if (row['sync_status'] == _syncPending) continue;
+          await db.delete(
+            'records',
+            where: 'entity = ? AND id = ?',
+            whereArgs: [entity, row['id']],
+          );
+        }
         for (final row in (snapshot[entity] as List).whereType<Json>()) {
+          final id = int.parse('${row['id']}');
+          final local = await record(entity, id, db);
+          if (local != null && local['sync_status'] == _syncPending) continue;
           await _put(db, entity, row);
         }
       }
+      await _saveLedgerRevision(db, snapshot);
       await db.insert('metadata', {
         'key': 'initialized',
         'value': DateTime.now().toIso8601String(),
       }, conflictAlgorithm: ConflictAlgorithm.replace);
+      await _recomputeGoalProgress(db);
     });
     revision.value++;
+  }
+
+  /// Apply only server changes when no ledger upload is pending.
+  Future<bool> applyTransactionChanges(
+    Json changes,
+    String expectedCursor,
+  ) async {
+    final db = _db;
+    if (db == null) return false;
+    final applied = await db.transaction((txn) async {
+      final cursor = await txn.query(
+        'metadata',
+        where: 'key = ?',
+        whereArgs: ['transaction_cursor'],
+      );
+      if (cursor.isEmpty || cursor.first['value'] != expectedCursor) {
+        return false;
+      }
+      final queue = await txn.query(
+        'outbox',
+        where: "entity IN ('accounts', 'categories', 'transactions')",
+        limit: 1,
+      );
+      if (queue.isNotEmpty) return false;
+      final next = changes['ledger_revision'];
+      if (next is! String ||
+          !RegExp(r'^\d+$').hasMatch(next) ||
+          changes['transactions'] is! List ||
+          changes['deleted'] is! List ||
+          changes['accounts'] is! List) {
+        throw StateError('Invalid transaction changes');
+      }
+      for (final id in changes['deleted'] as List) {
+        await txn.delete(
+          'records',
+          where: 'entity = ? AND id = ?',
+          whereArgs: ['transactions', int.parse('$id')],
+        );
+      }
+      for (final row in (changes['transactions'] as List).whereType<Json>()) {
+        await _put(txn, 'transactions', row);
+      }
+      for (final row in (changes['accounts'] as List).whereType<Json>()) {
+        await _put(txn, 'accounts', row);
+      }
+      await _saveLedgerRevision(txn, changes);
+      await _recomputeGoalProgress(txn);
+      return true;
+    });
+    if (applied) {
+      revision.value++;
+      refreshed.value++;
+    }
+    return applied;
   }
 
   Future<void> discardAndReplace(Json snapshot) async {
@@ -431,6 +624,12 @@ class OfflineStore {
       await db.delete('outbox');
       await db.delete('undo_deletions');
       await db.delete('records');
+      await db.delete(
+        'metadata',
+        where: 'key = ?',
+        whereArgs: ['transaction_cursor'],
+      );
+      await _saveLedgerRevision(db, snapshot);
       for (final entity in _entities) {
         for (final row in (snapshot[entity] as List).whereType<Json>()) {
           await _put(db, entity, row);
@@ -440,10 +639,13 @@ class OfflineStore {
     revision.value++;
   }
 
-  Future<List<Json>> pending() async {
+  Future<List<Json>> pending({Iterable<String>? entities}) async {
     if (!ready) return [];
     final rows = await _db!.query('outbox', orderBy: 'sequence');
-    return rows.map((row) => Map<String, dynamic>.from(row)).toList();
+    final pending = rows.map((row) => Map<String, dynamic>.from(row)).toList();
+    if (entities == null) return pending;
+    final allowed = entities.toSet();
+    return pending.where((row) => allowed.contains(row['entity'])).toList();
   }
 
   Future<void> markAttempted(int sequence) => _db!
@@ -464,11 +666,102 @@ class OfflineStore {
       )
       .then((_) {});
 
+  /// Records a server refusal and lets the user edit or delete the change.
+  Future<void> markRejected(int sequence, String error) => _db!
+      .update(
+        'outbox',
+        {'attempted': 0, 'error': error},
+        where: 'sequence = ?',
+        whereArgs: [sequence],
+      )
+      .then((_) {});
+
+  int _newLocalId() =>
+      _localIdStart + DateTime.now().microsecondsSinceEpoch % 1000000000000;
+
+  Future<void> _putHeld(DatabaseExecutor db, Json row) => db.insert(
+    _heldTable,
+    {'id': int.parse('${row['id']}'), 'data': jsonEncode(row)},
+    conflictAlgorithm: ConflictAlgorithm.replace,
+  );
+
+  Future<Json> _readHeld(DatabaseExecutor db, String data) async {
+    final row = jsonDecode(data) as Json;
+    final categoryId = int.tryParse('${row['category_id']}');
+    // A custom category gets a new ID once it syncs, so look it up each time.
+    final category = categoryId == null
+        ? null
+        : await record('categories', categoryId, db);
+    row['category_id'] = category?['id'];
+    row['category'] = category?['name'];
+    return row;
+  }
+
+  /// Transactions waiting for an account. They are never uploaded or counted.
+  Future<List<Json>> heldTransactions() async {
+    final db = _db;
+    if (db == null) return [];
+    return [
+      for (final row in await db.query(_heldTable))
+        await _readHeld(db, row['data'] as String),
+    ];
+  }
+
+  Future<Json?> heldTransaction(int id) async {
+    final db = _db;
+    if (db == null) return null;
+    final rows = await db.query(_heldTable, where: 'id = ?', whereArgs: [id]);
+    return rows.isEmpty ? null : _readHeld(db, rows.first['data'] as String);
+  }
+
+  /// Saves an entry without an account. Pass [id] to replace a held entry.
+  Future<Json> holdTransaction(Json payload, {int? id}) => exclusive(() async {
+    if (!ready || !await initialized) {
+      throw StateError('Offline data is not initialized');
+    }
+    final now = DateTime.now();
+    final previous = id == null ? null : await heldTransaction(id);
+    final row = <String, dynamic>{
+      ...payload,
+      'id': id ?? _newLocalId(),
+      'created_at': previous?['created_at'] ?? now.millisecondsSinceEpoch,
+      'updated_at': now.toUtc().toIso8601String(),
+      heldTransactionKey: true,
+    };
+    await _putHeld(_db!, row);
+    _notifyHeldChanged();
+    return row;
+  });
+
+  /// Returns false when [id] is not a held entry.
+  Future<bool> deleteHeldTransaction(int id) => exclusive(() async {
+    final held = await heldTransaction(id);
+    if (held == null) return false;
+    await _db!.transaction((db) async {
+      await db.insert('undo_deletions', {
+        'id': id,
+        'data': jsonEncode(held),
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+      await db.delete(_heldTable, where: 'id = ?', whereArgs: [id]);
+    });
+    _notifyHeldChanged();
+    return true;
+  });
+
+  void _notifyHeldChanged() {
+    revision.value++;
+    refreshed.value++;
+  }
+
+  /// Pass [heldId] when creating a transaction from a held entry, so the entry
+  /// is removed in the same commit.
   Future<Json> mutate(
     String entity,
     String action,
     Json payload, {
     int? id,
+    int? heldId,
+    bool queue = true,
   }) => exclusive(() async {
     if (!ready || !await initialized) {
       throw StateError('Offline data is not initialized');
@@ -476,15 +769,16 @@ class OfflineStore {
     if (!_localEntities.contains(entity)) throw ArgumentError.value(entity);
     final result = await _db!.transaction((db) async {
       final recordId = id == null
-          ? _localIdStart +
-                DateTime.now().microsecondsSinceEpoch % 1000000000000
+          ? _newLocalId()
           : await _resolveId(db, entity, id);
       payload = Map<String, dynamic>.from(payload);
       for (final entry in const {
         'source_account_id': 'accounts',
-        'destination_id': 'accounts',
+        'sourceAccountId': 'accounts',
         'linked_bank_account_id': 'accounts',
+        'linked_account_id': 'accounts',
         'category_id': 'categories',
+        'categoryId': 'categories',
         'parent_category_id': 'categories',
       }.entries) {
         final value = int.tryParse('${payload[entry.key]}');
@@ -495,6 +789,10 @@ class OfflineStore {
       final existing = await record(entity, recordId, db);
       if (action != 'create' && existing == null) {
         throw StateError('Record not found');
+      }
+      if (entity == 'transactions') {
+        await _resolveTransactionDestination(db, payload, existing);
+        _normalizeLinkedPosting(payload, existing);
       }
       final queued = await db.query(
         'outbox',
@@ -511,7 +809,15 @@ class OfflineStore {
         if (existing != null && existing['_offline_editable'] != true) {
           throw StateError('This transaction requires an online connection.');
         }
+        if (existing != null &&
+            isLiabilityPayment(existing) &&
+            action == 'update') {
+          throw StateError(
+            'Liability payments cannot be edited because they update the linked liability.',
+          );
+        }
         await _applyBalance(db, existing, reverse: true);
+        await _applyLinkedPosting(db, existing, reverse: true);
       }
       final next = <String, dynamic>{
         ...?existing,
@@ -557,7 +863,10 @@ class OfflineStore {
       }
       if (existing != null &&
           payload.containsKey('name') &&
-          (entity == 'accounts' || entity == 'categories')) {
+          (entity == 'accounts' ||
+              entity == 'categories' ||
+              entity == 'goals' ||
+              entity == 'liabilities')) {
         for (final transaction in await rows('transactions', db)) {
           var changed = false;
           if (entity == 'accounts' &&
@@ -567,7 +876,21 @@ class OfflineStore {
             changed = true;
           }
           if (entity == 'accounts' &&
-              transaction['destination_type'] == 'ACCOUNT' &&
+              transaction['destination_type'] == accountDestination &&
+              '${transaction['destination_id']}' == '$recordId') {
+            transaction['to_account'] = next['name'];
+            transaction['destination_name'] = next['name'];
+            changed = true;
+          }
+          if (entity == 'goals' &&
+              transaction['destination_type'] == goalDestination &&
+              '${transaction['destination_id']}' == '$recordId') {
+            transaction['to_account'] = next['name'];
+            transaction['destination_name'] = next['name'];
+            changed = true;
+          }
+          if (entity == 'liabilities' &&
+              transaction['destination_type'] == liabilityDestination &&
               '${transaction['destination_id']}' == '$recordId') {
             transaction['to_account'] = next['name'];
             transaction['destination_name'] = next['name'];
@@ -584,8 +907,18 @@ class OfflineStore {
       if (entity == 'transactions' && action != 'delete') {
         await _decorateTransaction(db, next);
         await _applyBalance(db, next);
+        await _applyLinkedPosting(db, next);
       }
       if (action == 'delete') {
+        if (entity == 'transactions' && existing != null) {
+          payload = {
+            ...payload,
+            'type': existing['type'],
+            'category_id': existing['category_id'],
+            'destination_type': existing['destination_type'],
+            'destination_id': existing['destination_id'],
+          };
+        }
         await db.insert('undo_deletions', {
           'id': recordId,
           'data': jsonEncode(existing),
@@ -599,7 +932,10 @@ class OfflineStore {
       } else {
         await _put(db, entity, next, syncStatus: _syncPending);
       }
-      if (entity == 'budgets') return next;
+      if (heldId != null) {
+        await db.delete(_heldTable, where: 'id = ?', whereArgs: [heldId]);
+      }
+      if (!queue) return next;
       if (prior != null) {
         final originalAction = prior['action'] as String;
         if (originalAction == 'create' && action == 'delete') {
@@ -660,8 +996,18 @@ class OfflineStore {
       );
       if (queue.isNotEmpty && queue.first['attempted'] == 1) return false;
       final row = jsonDecode(saved.first['data'] as String) as Json;
+      if (row[heldTransactionKey] == true) {
+        await _putHeld(db, row);
+        await db.delete(
+          'undo_deletions',
+          where: 'id = ?',
+          whereArgs: [resolved],
+        );
+        return true;
+      }
       await _put(db, 'transactions', row);
       await _applyBalance(db, row);
+      await _applyLinkedPosting(db, row);
       await db.delete(
         'outbox',
         where: 'entity = ? AND record_id = ?',
@@ -699,17 +1045,269 @@ class OfflineStore {
     row['account'] = account['name'];
     row['source_account_name'] = account['name'];
     row['category'] = category?['name'] ?? 'N/A';
-    if (row['destination_id'] != null && row['destination_type'] == 'ACCOUNT') {
-      final destination = await record(
-        'accounts',
-        (row['destination_id'] as num).toInt(),
-        db,
-      );
-      if (destination == null) {
-        throw StateError('Destination account not found');
+    if (row['destination_id'] != null) {
+      final destinationType =
+          '${row['destination_type'] ?? accountDestination}';
+      final destinationEntity = destinationType == goalDestination
+          ? 'goals'
+          : destinationType == liabilityDestination
+          ? 'liabilities'
+          : 'accounts';
+      if (destinationType == accountDestination ||
+          destinationType == goalDestination ||
+          destinationType == liabilityDestination) {
+        final destination = await record(
+          destinationEntity,
+          (row['destination_id'] as num).toInt(),
+          db,
+        );
+        if (destination == null) {
+          throw StateError(
+            destinationType == goalDestination
+                ? 'Destination goal not found'
+                : destinationType == liabilityDestination
+                ? 'Destination liability not found'
+                : 'Destination account not found',
+          );
+        }
+        row['to_account'] = destination['name'];
+        row['destination_name'] = destination['name'];
       }
-      row['to_account'] = destination['name'];
-      row['destination_name'] = destination['name'];
+    }
+  }
+
+  Future<void> _resolveTransactionDestination(
+    DatabaseExecutor db,
+    Json payload,
+    Json? existing,
+  ) async {
+    final destinationType =
+        '${payload['destination_type'] ?? existing?['destination_type'] ?? accountDestination}';
+    final destinationEntity = destinationType == goalDestination
+        ? 'goals'
+        : destinationType == liabilityDestination
+        ? 'liabilities'
+        : 'accounts';
+    for (final key in const ['destination_id', 'destinationId']) {
+      final value = int.tryParse('${payload[key]}');
+      if (value != null) {
+        payload[key] = await _resolveId(db, destinationEntity, value);
+      }
+    }
+  }
+
+  void _normalizeLinkedPosting(Json payload, Json? existing) {
+    final next = {...?existing, ...payload};
+    if (!isLinkedPosting(next) && !isLiabilityPayment(next)) return;
+    if (isLiabilityPayment(next)) {
+      payload['type'] = 'expense';
+      payload['category_id'] = liabilityPaymentCategoryId;
+      payload['destination_type'] = liabilityDestination;
+      payload['split_source'] =
+          payload['split_source'] ?? unallocatedSplitSource;
+      return;
+    }
+    if ('${next['destination_type']}' == goalDestination) {
+      payload['type'] = 'transfer';
+      payload['destination_type'] = goalDestination;
+    }
+  }
+
+  Future<void> _applyLinkedPosting(
+    DatabaseExecutor db,
+    Json? transaction, {
+    bool reverse = false,
+  }) async {
+    if (transaction == null || !isLinkedPosting(transaction)) return;
+    if ('${transaction['destination_type']}' == goalDestination) {
+      await _applyGoalContribution(db, transaction, reverse: reverse);
+      return;
+    }
+    if (isLiabilityPayment(transaction)) {
+      await _applyLiabilityPayment(db, transaction, reverse: reverse);
+    }
+  }
+
+  Future<void> _applyGoalContribution(
+    DatabaseExecutor db,
+    Json transaction, {
+    required bool reverse,
+  }) async {
+    if (transaction['type'] != 'transfer') {
+      throw StateError('Goal contributions must use the transfer type.');
+    }
+    final goalId = int.tryParse('${transaction['destination_id']}');
+    if (goalId == null) throw StateError('Choose a destination goal.');
+    final goal = await record('goals', goalId, db);
+    if (goal == null) throw StateError('Destination goal not found');
+    final amount = _money(transaction['amount']) * (reverse ? -1 : 1);
+    final contributed = _money(
+      (_money(goal['contributed_amount']) + amount).clamp(0, double.infinity),
+    );
+    final target = _money(goal['target_amount']);
+    goal['contributed_amount'] = contributed;
+    goal['achieved_contribution'] = target > 0
+        ? ((contributed / target) * 10000).round() / 100
+        : 0;
+    await _put(
+      db,
+      'goals',
+      goal,
+      syncStatus: '${goal['sync_status'] ?? _syncSynced}',
+    );
+  }
+
+  Future<void> _applyLiabilityPayment(
+    DatabaseExecutor db,
+    Json transaction, {
+    required bool reverse,
+  }) async {
+    final liabilityId = int.tryParse('${transaction['destination_id']}');
+    if (liabilityId == null) {
+      throw StateError('A liability is required for a liability payment.');
+    }
+    final liability = await record('liabilities', liabilityId, db);
+    if (liability == null) throw StateError('Destination liability not found');
+    if (reverse) {
+      if (transaction.containsKey(_liabilityDueBeforeKey)) {
+        liability['next_due_date'] = transaction[_liabilityDueBeforeKey];
+      }
+      if (transaction.containsKey(_liabilityStatusBeforeKey)) {
+        liability['status'] = transaction[_liabilityStatusBeforeKey];
+      }
+      if (transaction.containsKey(_liabilityInstallmentsBeforeKey)) {
+        liability['installments_paid'] =
+            transaction[_liabilityInstallmentsBeforeKey];
+      }
+      if (transaction.containsKey(_liabilityLastPaymentBeforeKey)) {
+        liability['last_payment_date'] =
+            transaction[_liabilityLastPaymentBeforeKey];
+      }
+      await _put(
+        db,
+        'liabilities',
+        liability,
+        syncStatus: '${liability['sync_status'] ?? _syncSynced}',
+      );
+      return;
+    }
+    if ('${liability['status']}' != _activeLiabilityStatus) {
+      throw StateError('The selected commitment is no longer active.');
+    }
+    if (_unsupportedLiabilityTypes.contains('${liability['liability_type']}')) {
+      throw StateError('This liability cannot receive payments.');
+    }
+    final sourceId = int.tryParse('${transaction['source_account_id']}');
+    final source = sourceId == null
+        ? null
+        : await record('accounts', sourceId, db);
+    if (source == null ||
+        !_liquidLiabilitySources.contains('${source['type']}')) {
+      throw StateError('Choose a bank, cash, or wallet account you own.');
+    }
+    transaction[_liabilityDueBeforeKey] = liability['next_due_date'];
+    transaction[_liabilityStatusBeforeKey] = liability['status'];
+    transaction[_liabilityInstallmentsBeforeKey] =
+        int.tryParse('${liability['installments_paid'] ?? 0}') ?? 0;
+    transaction[_liabilityLastPaymentBeforeKey] =
+        liability['last_payment_date'];
+    if ((transaction['description'] == null ||
+            '${transaction['description']}'.trim().isEmpty) &&
+        liability['name'] != null) {
+      transaction['description'] = 'Payment for ${liability['name']}';
+    }
+    final nextDueDate = _advanceLiabilityDueDate(
+      '${liability['payment_frequency'] ?? _flexiblePaymentFrequency}',
+      liability['next_due_date'],
+      int.tryParse('${liability['due_day'] ?? ''}'),
+    );
+    final installmentsPaid =
+        (int.tryParse('${liability['installments_paid'] ?? 0}') ?? 0) + 1;
+    final tenure = int.tryParse('${liability['tenure_months'] ?? ''}');
+    final completedByCount = tenure != null && installmentsPaid >= tenure;
+    final expectedEnd = _dateOnlyString(liability['expected_end_date']);
+    final completedByDate =
+        expectedEnd != null &&
+        nextDueDate != null &&
+        nextDueDate.compareTo(expectedEnd) > 0;
+    liability['next_due_date'] = nextDueDate;
+    liability['installments_paid'] = installmentsPaid;
+    liability['last_payment_date'] = transaction['date'];
+    liability['status'] = completedByCount || completedByDate
+        ? _paidOffLiabilityStatus
+        : _activeLiabilityStatus;
+    await _put(
+      db,
+      'liabilities',
+      liability,
+      syncStatus: '${liability['sync_status'] ?? _syncSynced}',
+    );
+  }
+
+  Future<void> _recomputeGoalProgress(DatabaseExecutor db) async {
+    final totals = <int, double>{};
+    for (final transaction in await rows('transactions', db)) {
+      if (transaction['type'] != 'transfer' ||
+          '${transaction['destination_type']}' != goalDestination) {
+        continue;
+      }
+      final goalId = int.tryParse('${transaction['destination_id']}');
+      if (goalId == null) continue;
+      totals[goalId] = _money(
+        (totals[goalId] ?? 0) + _money(transaction['amount']),
+      );
+    }
+    for (final goal in await rows('goals', db)) {
+      final id = int.tryParse('${goal['id']}');
+      if (id == null) continue;
+      final contributed = totals[id] ?? 0;
+      final target = _money(goal['target_amount']);
+      final progress = target > 0
+          ? ((contributed / target) * 10000).round() / 100
+          : 0;
+      if (_money(goal['contributed_amount']) == contributed &&
+          _money(goal['achieved_contribution']) == progress) {
+        continue;
+      }
+      goal['contributed_amount'] = contributed;
+      goal['achieved_contribution'] = progress;
+      await _put(
+        db,
+        'goals',
+        goal,
+        syncStatus: '${goal['sync_status'] ?? _syncSynced}',
+      );
+    }
+  }
+
+  Future<void> _reapplyPendingLiabilityPayments(DatabaseExecutor db) async {
+    final pending =
+        (await rows('transactions', db))
+            .where(
+              (row) =>
+                  isLiabilityPayment(row) && row['sync_status'] == _syncPending,
+            )
+            .toList()
+          ..sort((a, b) {
+            final dateA = int.tryParse('${a['date']}') ?? 0;
+            final dateB = int.tryParse('${b['date']}') ?? 0;
+            return dateA != dateB
+                ? dateA.compareTo(dateB)
+                : '${a['id']}'.compareTo('${b['id']}');
+          });
+    if (pending.isEmpty) return;
+    final touched = {
+      for (final row in pending) int.tryParse('${row['destination_id']}'),
+    }..remove(null);
+    for (final liability in await rows('liabilities', db)) {
+      final id = int.tryParse('${liability['id']}');
+      if (id == null || !touched.contains(id)) continue;
+      if (liability['sync_status'] == _syncPending) continue;
+      for (final payment in pending) {
+        if ('${payment['destination_id']}' != '$id') continue;
+        await _applyLiabilityPayment(db, payment, reverse: false);
+        await _put(db, 'transactions', payment, syncStatus: _syncPending);
+      }
     }
   }
 
@@ -765,37 +1363,16 @@ class OfflineStore {
             whereArgs: [entity, oldId],
           );
           final all = await db.query('records');
-          final referenceKeys = switch (entity) {
-            'accounts' => [
-              'source_account_id',
-              'destination_id',
-              'linked_bank_account_id',
-            ],
-            'categories' => ['category_id', 'parent_category_id'],
-            _ => <String>[],
-          };
           for (final item in all) {
             final data = jsonDecode(item['data'] as String) as Json;
-            var changed = false;
-            for (final key in referenceKeys) {
-              if ('${data[key]}' == '$oldId') {
-                data[key] = newId;
-                changed = true;
-              }
+            if (_remapRecordReferences(entity, data, oldId, newId)) {
+              await _put(db, item['entity'] as String, data);
             }
-            if (changed) await _put(db, item['entity'] as String, data);
           }
           final queue = await db.query('outbox');
           for (final item in queue) {
             final data = jsonDecode(item['payload'] as String) as Json;
-            var changed = false;
-            for (final key in referenceKeys) {
-              if ('${data[key]}' == '$oldId') {
-                data[key] = newId;
-                changed = true;
-              }
-            }
-            if (changed) {
+            if (_remapRecordReferences(entity, data, oldId, newId)) {
               await db.update(
                 'outbox',
                 {'payload': jsonEncode(data)},
@@ -827,6 +1404,262 @@ class OfflineStore {
     });
     revision.value++;
   }
+
+  /// Replaces synced planning rows with the latest server copy and keeps
+  /// unsynced local edits.
+  Future<void> mergePlanningRecords(
+    String entity,
+    List<Json> serverRows,
+  ) => exclusive(() async {
+    if (!ready || !planningEntities.contains(entity)) return;
+    await _db!.transaction((db) async {
+      final queued = await db.query(
+        'outbox',
+        where: 'entity = ?',
+        whereArgs: [entity],
+      );
+      final pendingIds = {for (final row in queued) row['record_id'] as int};
+      final deletedIds = {
+        for (final row in queued)
+          if (row['action'] == 'delete') row['record_id'] as int,
+      };
+      final serverIds = <int>{};
+      for (final row in serverRows) {
+        final id = int.tryParse('${row['id']}');
+        if (id == null || id <= 0 || deletedIds.contains(id)) continue;
+        serverIds.add(id);
+        if (pendingIds.contains(id)) continue;
+        await _put(db, entity, {
+          ...row,
+          'id': id,
+          'user_id': row['user_id'] ?? _owner,
+        });
+      }
+      for (final local in await rows(entity, db)) {
+        final id = int.tryParse('${local['id']}');
+        if (id == null) continue;
+        if (local['sync_status'] == _syncPending || pendingIds.contains(id)) {
+          continue;
+        }
+        if (!serverIds.contains(id)) {
+          await db.delete(
+            'records',
+            where: 'entity = ? AND id = ?',
+            whereArgs: [entity, id],
+          );
+        }
+      }
+      if (entity == 'goals') await _recomputeGoalProgress(db);
+      if (entity == 'liabilities') {
+        await _reapplyPendingLiabilityPayments(db);
+      }
+    });
+    revision.value++;
+  });
+
+  Future<void> removeLocalRecord(String entity, int id) => exclusive(() async {
+    if (!ready) return;
+    await _db!.delete(
+      'records',
+      where: 'entity = ? AND id = ?',
+      whereArgs: [entity, id],
+    );
+    revision.value++;
+  });
+
+  Future<void> dropOutbox(int sequence) => exclusive(() async {
+    if (!ready) return;
+    await _db!.delete('outbox', where: 'sequence = ?', whereArgs: [sequence]);
+    revision.value++;
+  });
+
+  /// Debug-only snapshot of every vault table. The database key is omitted.
+  Future<Json> debugDump() => exclusive(() async {
+    final owner = _owner;
+    if (!ready || _db == null) {
+      return {'ready': false, 'owner': owner};
+    }
+    final directory = await getApplicationSupportDirectory();
+    return {
+      'ready': true,
+      'owner': owner,
+      'initialized': await initialized,
+      'database_file': '$_vaultFilePrefix$owner.db',
+      'database_directory': directory.path,
+      'records': [
+        for (final row in await _db!.query('records', orderBy: 'entity, id'))
+          {
+            'entity': row['entity'],
+            'id': row['id'],
+            'user_id': row['user_id'],
+            'sync_status': row['sync_status'],
+            'updated_at': row['updated_at'],
+            'data': jsonDecode(row['data'] as String),
+          },
+      ],
+      'outbox': await pending(),
+      'id_aliases': await _db!.query('id_aliases', orderBy: 'entity, local_id'),
+      'undo_deletions': [
+        for (final row in await _db!.query('undo_deletions', orderBy: 'id'))
+          {
+            'id': row['id'],
+            'data': jsonDecode(row['data'] as String),
+            'prior_outbox': row['prior_outbox'] == null
+                ? null
+                : jsonDecode(row['prior_outbox'] as String),
+          },
+      ],
+      _heldTable: await heldTransactions(),
+      'metadata': [
+        for (final row in await _db!.query('metadata', orderBy: 'key'))
+          {'key': row['key'], 'value': _decodeMetadata(row['value'])},
+      ],
+    };
+  });
+
+  dynamic _decodeMetadata(dynamic value) {
+    if (value is! String) return value;
+    try {
+      return jsonDecode(value);
+    } catch (_) {
+      return value;
+    }
+  }
+
+  bool _remapRecordReferences(String entity, Json data, int oldId, int newId) {
+    var changed = false;
+    void replace(String key) {
+      if ('${data[key]}' == '$oldId') {
+        data[key] = newId;
+        changed = true;
+      }
+    }
+
+    if (entity == 'accounts') {
+      for (final key in const [
+        'source_account_id',
+        'sourceAccountId',
+        'linked_bank_account_id',
+        'linked_account_id',
+      ]) {
+        replace(key);
+      }
+      final destinationType =
+          '${data['destination_type'] ?? accountDestination}';
+      if (destinationType == accountDestination || destinationType.isEmpty) {
+        replace('destination_id');
+        replace('destinationId');
+      }
+    } else if (entity == 'categories') {
+      for (final key in const [
+        'category_id',
+        'categoryId',
+        'parent_category_id',
+      ]) {
+        replace(key);
+      }
+    } else if (entity == 'goals') {
+      if ('${data['destination_type']}' == goalDestination) {
+        replace('destination_id');
+        replace('destinationId');
+      }
+    } else if (entity == 'liabilities') {
+      if ('${data['destination_type']}' == liabilityDestination) {
+        replace('destination_id');
+        replace('destinationId');
+      }
+    }
+    return changed;
+  }
+}
+
+int _daysInMonth(int year, int month) => DateTime.utc(year, month + 1, 0).day;
+
+String _formatDateOnly(DateTime value) =>
+    '${value.year.toString().padLeft(4, '0')}-'
+    '${value.month.toString().padLeft(2, '0')}-'
+    '${value.day.toString().padLeft(2, '0')}';
+
+DateTime? _parseDateOnly(dynamic value) {
+  if (value == null) return null;
+  if (value is DateTime) {
+    return DateTime.utc(value.year, value.month, value.day);
+  }
+  final numeric = value is num ? value.toInt() : int.tryParse('${value ?? ''}');
+  if (numeric != null && numeric > 0 && '$value'.length >= 11) {
+    final timestamp = DateTime.fromMillisecondsSinceEpoch(numeric, isUtc: true);
+    return DateTime.utc(timestamp.year, timestamp.month, timestamp.day);
+  }
+  final text = '$value'.trim();
+  if (text.isEmpty) return null;
+  final dayFirst = RegExp(r'^(\d{2})-(\d{2})-(\d{4})$').firstMatch(text);
+  final iso = dayFirst == null
+      ? text.substring(0, text.length < 10 ? text.length : 10)
+      : '${dayFirst[3]}-${dayFirst[2]}-${dayFirst[1]}';
+  return DateTime.tryParse('${iso}T00:00:00Z');
+}
+
+String? _dateOnlyString(dynamic value) {
+  final parsed = _parseDateOnly(value);
+  return parsed == null ? null : _formatDateOnly(parsed);
+}
+
+String _nextMonthlyDueDate(int dueDay, [DateTime? now]) {
+  final current = now ?? DateTime.now().toUtc();
+  var year = current.year;
+  var month = current.month;
+  var candidate = DateTime.utc(
+    year,
+    month,
+    dueDay.clamp(1, _daysInMonth(year, month)),
+  );
+  final today = DateTime.utc(current.year, current.month, current.day);
+  if (candidate.isBefore(today)) {
+    month += 1;
+    year += (month - 1) ~/ 12;
+    month = ((month - 1) % 12) + 1;
+    candidate = DateTime.utc(
+      year,
+      month,
+      dueDay.clamp(1, _daysInMonth(year, month)),
+    );
+  }
+  return _formatDateOnly(candidate);
+}
+
+String? _advanceLiabilityDueDate(
+  String frequency,
+  dynamic currentDueDate,
+  int? dueDay,
+) {
+  final current = _parseDateOnly(currentDueDate);
+  if (frequency == _flexiblePaymentFrequency) {
+    return current == null ? null : _formatDateOnly(current);
+  }
+  if (current == null) {
+    return frequency == _monthlyPaymentFrequency && dueDay != null
+        ? _nextMonthlyDueDate(dueDay)
+        : null;
+  }
+  if (frequency == _monthlyPaymentFrequency && dueDay != null) {
+    var month = current.month + 1;
+    var year = current.year;
+    if (month > 12) {
+      month = 1;
+      year += 1;
+    }
+    return _formatDateOnly(
+      DateTime.utc(year, month, dueDay.clamp(1, _daysInMonth(year, month))),
+    );
+  }
+  final year = current.year + 1;
+  return _formatDateOnly(
+    DateTime.utc(
+      year,
+      current.month,
+      current.day.clamp(1, _daysInMonth(year, current.month)),
+    ),
+  );
 }
 
 final offlineStore = OfflineStore();

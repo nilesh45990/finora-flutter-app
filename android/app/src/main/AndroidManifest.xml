@@ -1,6 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- Required for all API calls (auth, dashboard, notifications). -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <!-- Used only when the user enables biometric app locking. -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
     <!-- Dev API runs over plain http (see API_BASE). Production builds

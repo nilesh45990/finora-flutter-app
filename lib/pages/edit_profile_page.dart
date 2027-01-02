@@ -16,7 +16,7 @@ import '../constants/branding.dart';
 /// Image URL, with a live preview. On success it pops back to Settings.
 
 const List<({String value, String label})> _currencyOptions = [
-  // Finora records every amount in INR until multi-currency support exists.
+  // Hisabniti records every amount in INR until multi-currency support exists.
   (value: 'INR', label: 'INR — Indian Rupee'),
 ];
 

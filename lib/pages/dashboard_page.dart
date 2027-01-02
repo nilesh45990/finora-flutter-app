@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
@@ -5,6 +7,7 @@ import '../utils/haptics.dart';
 import '../constants/branding.dart';
 import '../services/auth_api.dart';
 import '../services/dashboard_api.dart';
+import '../services/onboarding_progress.dart';
 import '../state/period.dart';
 import '../offline/offline_store.dart';
 import '../theme/app_colors.dart';
@@ -78,6 +81,7 @@ class _DashboardPageState extends State<DashboardPage> {
   bool _budgetsLoading = true;
   bool _goalsLoading = true;
   bool _healthLoading = true;
+  bool _setupChecklistDismissed = false;
 
   String _overviewPeriod = 'this_month';
   ExpenseOverview? _overview;
@@ -100,7 +104,18 @@ class _DashboardPageState extends State<DashboardPage> {
     super.initState();
     offlineStore.refreshed.addListener(_onOfflineRefreshed);
     periodStore.addListener(_onPeriodChanged);
+    unawaited(_loadSetupChecklistPreference());
     _load();
+  }
+
+  Future<void> _loadSetupChecklistPreference() async {
+    final dismissed = await isSetupChecklistDismissed();
+    if (mounted) setState(() => _setupChecklistDismissed = dismissed);
+  }
+
+  Future<void> _dismissSetupChecklist() async {
+    await dismissSetupChecklist();
+    if (mounted) setState(() => _setupChecklistDismissed = true);
   }
 
   @override
@@ -178,11 +193,14 @@ class _DashboardPageState extends State<DashboardPage> {
             : _DashboardStatus.ready;
       });
       if (accounts.isEmpty) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (_alive && mounted) {
-            Navigator.of(context).pushReplacementNamed('/onboarding');
-          }
-        });
+        final pendingOnboarding = await hasPendingOnboarding();
+        if (pendingOnboarding) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (_alive && mounted) {
+              Navigator.of(context).pushReplacementNamed('/onboarding');
+            }
+          });
+        }
         return;
       }
 
@@ -727,16 +745,14 @@ class _DashboardPageState extends State<DashboardPage> {
 
     if (_status == _DashboardStatus.empty) {
       return FinCard(
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 48),
+        padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
         child: DashboardEmpty(
-          icon: Icons.bar_chart_outlined,
-          title: 'Let’s set up your financial overview',
-          description: 'Start by adding your main bank, cash, or wallet account and its current balance. Then record your first income or expense. Loans, budgets, and goals can be added whenever you are ready.',
-          actionLabel: 'Add your first account',
+          compact: true,
+          icon: Icons.account_balance_wallet_outlined,
+          title: 'Add your first account',
+          description: 'Start with a bank, cash, or wallet balance. You can add transactions after that.',
+          actionLabel: 'Add account',
           onAction: () => _goPlaceholder('accounts', 'Accounts'),
-          secondaryActionLabel: 'I already added an account',
-          onSecondaryAction: () =>
-              _goPlaceholder('transactions/add', 'Add Transaction'),
         ),
       );
     }
@@ -853,7 +869,8 @@ class _DashboardPageState extends State<DashboardPage> {
   );
 
   Widget? _setupChecklist() {
-    if (_budgetsLoading ||
+    if (_setupChecklistDismissed ||
+        _budgetsLoading ||
         _goalsLoading ||
         (_budgets.isNotEmpty && _goals.isNotEmpty)) {
       return null;
@@ -861,165 +878,113 @@ class _DashboardPageState extends State<DashboardPage> {
     final steps = [
       (
         title: 'Add your main account',
-        detail: _hasAccounts ? 'Complete' : 'Start here',
+        detail: 'Start here',
         complete: _hasAccounts,
         id: 'accounts',
         pageTitle: 'Accounts',
       ),
       (
         title: 'Record income or an expense',
-        detail: _hasTransactions
-            ? 'Complete'
-            : 'Build your first cash-flow view',
+        detail: 'Build your first cash-flow view',
         complete: _hasTransactions,
         id: 'transactions',
         pageTitle: 'Transactions',
       ),
       (
         title: 'Create a budget',
-        detail: 'Optional · set a comfortable spending target',
+        detail: 'Optional spending target',
         complete: _budgets.isNotEmpty,
         id: 'budget/add',
         pageTitle: 'Add Budget',
       ),
       (
         title: 'Create a savings goal',
-        detail: 'Optional · track something you want to achieve',
+        detail: 'Optional savings target',
         complete: _goals.isNotEmpty,
         id: 'goals/add',
         pageTitle: 'Add Goal',
       ),
     ];
-    final completed = steps.where((step) => step.complete).length;
+    final remaining = steps.where((step) => !step.complete).toList();
+    if (remaining.isEmpty) return null;
+    final completed = steps.length - remaining.length;
 
     return FinCard(
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.fromLTRB(14, 12, 8, 10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'GETTING STARTED',
-                      style: GoogleFonts.dmSans(
-                        fontSize: AppTextSizes.small,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.primary,
-                        letterSpacing: .8,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Finish setting up your financial view',
-                      style: ink(AppTextSizes.title, weight: FontWeight.w600),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'The essentials are ready. Add the optional planning tools whenever they are useful.',
-                      style: GoogleFonts.dmSans(
-                        fontSize: AppTextSizes.small,
-                        height: 1.45,
-                        color: AppColors.muted,
-                      ),
-                    ),
-                  ],
+                child: Text(
+                  'Getting started · $completed/${steps.length}',
+                  style: ink(AppTextSizes.label, weight: FontWeight.w700),
                 ),
               ),
-              const SizedBox(width: 12),
-              Semantics(
-                label: '$completed of ${steps.length} setup steps complete',
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 11,
-                    vertical: 7,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.primarySoft,
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Text(
-                    '$completed/${steps.length}',
-                    style: textStyle(
-                      AppTextSizes.small,
-                      weight: FontWeight.w700,
-                      color: AppColors.primary,
-                    ),
-                  ),
+              TextButton(
+                onPressed: _dismissSetupChecklist,
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
+                child: const Text('Skip'),
               ),
             ],
           ),
-          const SizedBox(height: 14),
-          for (final step in steps) ...[
+          const SizedBox(height: 6),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(999),
+            child: LinearProgressIndicator(
+              value: completed / steps.length,
+              minHeight: 4,
+              backgroundColor: AppColors.primarySoft,
+            ),
+          ),
+          const SizedBox(height: 8),
+          for (final step in remaining)
             Semantics(
               button: true,
-              label:
-                  '${step.title}. ${step.complete ? 'Complete' : step.detail}',
-              child: Material(
-                color: AppColors.pageBackground,
-                borderRadius: AppRadii.card,
-                child: InkWell(
-                  onTap: () => _goPlaceholder(step.id, step.pageTitle),
-                  borderRadius: AppRadii.card,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: 56),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 9,
+              label: '${step.title}. ${step.detail}',
+              child: InkWell(
+                onTap: () => _goPlaceholder(step.id, step.pageTitle),
+                borderRadius: AppRadii.control,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 7),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.radio_button_unchecked_rounded,
+                        size: 18,
+                        color: AppColors.primary,
                       ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            step.complete
-                                ? Icons.check_circle_rounded
-                                : Icons.radio_button_unchecked_rounded,
-                            size: 23,
-                            color: step.complete
-                                ? AppColors.success
-                                : AppColors.primary,
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          step.title,
+                          style: ink(
+                            AppTextSizes.small,
+                            weight: FontWeight.w600,
                           ),
-                          const SizedBox(width: 11),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  step.title,
-                                  style: ink(
-                                    AppTextSizes.label,
-                                    weight: FontWeight.w600,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  step.complete ? 'Complete' : step.detail,
-                                  style: textStyle(
-                                    AppTextSizes.small,
-                                    color: AppColors.muted,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const Icon(
-                            Icons.chevron_right_rounded,
-                            color: AppColors.muted,
-                          ),
-                        ],
+                        ),
                       ),
-                    ),
+                      Text(
+                        step.detail,
+                        style: textStyle(
+                          AppTextSizes.caption,
+                          color: AppColors.muted,
+                        ),
+                      ),
+                      const Icon(
+                        Icons.chevron_right_rounded,
+                        size: 18,
+                        color: AppColors.muted,
+                      ),
+                    ],
                   ),
                 ),
               ),
             ),
-            if (step != steps.last) const SizedBox(height: 8),
-          ],
         ],
       ),
     );

@@ -13,10 +13,10 @@ After the first online sign-in and initial download, the device should serve ord
 | Accounts | List, details, balances | Create and edit; defer destructive deletion until dependency rules are defined | Validate ownership and linked accounts, reconcile balances |
 | Transactions | List, search, detail, filters | Create, edit and soft-delete supported manual entries; transfers must update both sides atomically | Validate amounts, references, transfer rules and linked records; preserve idempotency |
 | Categories | List and selection | Create and edit user categories; defer deletion until references are handled | Own system categories and validate hierarchy and references |
-| Budgets | Definitions, period spending and remaining amounts | Create and edit after transaction calculations are available | Validate periods and category ownership; deliver server alerts |
-| Goals | Definitions, progress and contribution history | Edit definitions; defer contributions until linked transfers can be applied atomically | Validate linked financial operations and derive progress |
-| Liabilities | Details, payment and adjustment history | Edit basic details after rules are mapped; defer payments and balance adjustments | Validate repayment rules and linked transactions |
-| Recurring payments | Cached schedules and projected occurrences | Defer schedule edits and automatic posting initially | Existing scheduler owns actual postings and reminders; prevent duplicate occurrences |
+| Budgets | Definitions, period spending and remaining amounts | Create, edit and delete in the local vault | Validate periods and category ownership; deliver server alerts |
+| Goals | Definitions, progress and contribution history | Create, edit and delete definitions and contributions in the local vault | Validate linked financial operations and derive progress |
+| Liabilities | Details, payment and adjustment history | Create, edit and close basic details, and record payments in the local vault; defer balance adjustments | Validate repayment rules and linked transactions |
+| Recurring payments | Schedules stored in the local vault | Create, edit, pause, skip and delete schedules locally; automatic posting stays with the server | Existing scheduler owns actual postings and reminders; prevent duplicate occurrences |
 | Dashboard and reports | Compute from local financial data for supported periods | None | Serve web reporting and reconcile calculation rules |
 | Health score and insights | Show previously synced results with their last update time | Defer read/dismiss actions initially | Generate canonical insights and AI narratives; refresh results online |
 | Profile | Cached display preferences and profile | Local device preferences only initially | Account identity and profile updates, email and password changes |

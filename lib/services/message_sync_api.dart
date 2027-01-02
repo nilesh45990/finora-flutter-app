@@ -10,7 +10,7 @@ import '../utils/number_parsers.dart';
 import 'auth_api.dart';
 
 const _channel = MethodChannel('com.hisabniti.app/message_sync');
-const _deviceIdKey = 'finora.messageSyncDeviceId';
+const _deviceIdKey = 'hisabniti.messageSyncDeviceId';
 const _messageSyncWindow = Duration(days: 7);
 const _messageReadLimit = 200;
 

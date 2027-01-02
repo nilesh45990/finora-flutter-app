@@ -2,8 +2,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../utils/unique_id.dart';
 
-const String guestUserIdKey = 'finora.guestUserId';
-const String authUserIdKey = 'finora.authUserId';
+const String guestUserIdKey = 'hisabniti.guestUserId';
+const String authUserIdKey = 'hisabniti.authUserId';
 const FlutterSecureStorage _sessionStorage = FlutterSecureStorage();
 
 final _numericOwner = RegExp(r'^\d+$');

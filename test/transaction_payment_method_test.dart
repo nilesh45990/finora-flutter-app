@@ -1,4 +1,4 @@
-import 'package:finora_app/services/dashboard_api.dart';
+import 'package:hisabniti_app/services/dashboard_api.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 AccountOption account(String type, {int? defaultPaymentMethodId}) =>

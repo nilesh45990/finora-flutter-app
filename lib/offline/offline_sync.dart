@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../constants/api.dart';
@@ -10,10 +11,11 @@ import '../services/session_store.dart';
 import '../state/period.dart';
 import 'local_reports.dart';
 import 'offline_store.dart';
+import 'planning_sync.dart';
 
 final offlineSyncStatus = ValueNotifier<String?>(null);
 Future<void>? _syncing;
-const _automaticSyncKey = 'finora.offline.automaticSync';
+const _automaticSyncKey = 'hisabniti.offline.automaticSync';
 const _readModelWait = Duration(seconds: 10);
 
 Future<bool> automaticOfflineSyncEnabled() async =>
@@ -87,6 +89,7 @@ Future<void> _refreshCoach(String owner) async {
 Future<void> _publishServerChanges(String owner) async {
   await refreshLocalReadModels(owner).timeout(_readModelWait, onTimeout: () {});
   if (offlineStore.owner != owner) return;
+  await hydratePlanningVault();
   offlineStore.refreshed.value++;
   await _refreshCoach(owner);
 }
@@ -103,6 +106,80 @@ Future<void> syncAfterOnlineWrite(String owner) async {
   if (offlineStore.owner == owner) await syncOfflineData();
 }
 
+/// Download the initial snapshot once, then request changed transaction IDs only.
+Future<void> _downloadLedger(String owner) async {
+  final cursor = await offlineStore.ledgerRevision;
+  if (cursor != null) {
+    final response = await apiGet(
+      '${ApiConfig.apiBase}/api/v1/offline-sync/transactions?after=$cursor',
+    );
+    await offlineStore.exclusive(() async {
+      if (offlineStore.owner != owner) return;
+      final applied = await offlineStore.applyTransactionChanges(
+        Map<String, dynamic>.from(response['data'] as Map),
+        cursor,
+      );
+      if (!applied) {
+        throw StateError('Local changes were made during sync.');
+      }
+    });
+    return;
+  }
+  final response = await apiGet(
+    '${ApiConfig.apiBase}/api/v1/offline-sync/snapshot',
+  );
+  await offlineStore.exclusive(() async {
+    if (offlineStore.owner == owner) {
+      await offlineStore.replaceSnapshot(
+        Map<String, dynamic>.from(response['data'] as Map),
+      );
+    }
+  });
+}
+
+Future<void>? _revisionCheck;
+
+/// Check once at an application event. Pending uploads always take priority.
+Future<void> checkLedgerRevision({bool manual = false}) {
+  final current = _revisionCheck;
+  if (current != null) return current;
+  final owner = offlineStore.owner;
+  late final Future<void> task;
+  Future<void> run() async {
+    if (owner == null ||
+        isGuestOwner(owner) ||
+        !signedIn.value ||
+        !offlineStore.ready ||
+        !manual && !await automaticOfflineSyncEnabled()) {
+      return;
+    }
+    if (!await offlineStore.initialized ||
+        (await offlineStore.pending()).isNotEmpty) {
+      await syncOfflineData();
+      return;
+    }
+    try {
+      final response = await apiGet(
+        '${ApiConfig.apiBase}/api/v1/offline-sync/revision',
+      );
+      final data = response['data'];
+      final remote = data is Map ? data['ledger_revision'] : null;
+      if (offlineStore.owner != owner) return;
+      if (remote is String && remote != await offlineStore.ledgerRevision) {
+        await syncOfflineData();
+      }
+    } catch (_) {
+      // Keep the local ledger available while offline.
+    }
+  }
+
+  task = run().whenComplete(() {
+    if (identical(_revisionCheck, task)) _revisionCheck = null;
+  });
+  _revisionCheck = task;
+  return task;
+}
+
 Future<void> startOfflineSession({bool sync = true}) async {
   try {
     await bootstrapLocalSession();
@@ -117,7 +194,9 @@ Future<void> startOfflineSession({bool sync = true}) async {
         offlineStore.ready &&
         (!await offlineStore.initialized ||
             await automaticOfflineSyncEnabled())) {
-      await syncOfflineData();
+      await checkLedgerRevision();
+    } else if (offlineStore.ready && await offlineStore.initialized) {
+      await hydratePlanningVault();
     }
   } catch (error) {
     offlineSyncStatus.value = error.toString();
@@ -138,7 +217,9 @@ Future<void> syncOfflineData() {
       while (offlineStore.owner == owner) {
         final item = await offlineStore.exclusive<Json?>(() async {
           if (offlineStore.owner != owner) return null;
-          final queue = await offlineStore.pending();
+          final queue = (await offlineStore.pending(
+            entities: const ['accounts', 'categories', 'transactions'],
+          )).where((row) => !isLinkedLedgerOperation(row)).toList();
           if (queue.isEmpty) return null;
           await offlineStore.markAttempted(queue.first['sequence'] as int);
           return queue.first;
@@ -168,22 +249,18 @@ Future<void> syncOfflineData() {
         });
       }
       if (offlineStore.owner != owner) return;
-      final response = await apiGet(
-        '${ApiConfig.apiBase}/api/v1/offline-sync/snapshot',
-      );
-      await offlineStore.exclusive(() async {
-        if (offlineStore.owner == owner) {
-          changed = true;
-          await offlineStore.replaceSnapshot(
-            Map<String, dynamic>.from(response['data'] as Map),
-          );
-        }
-      });
+      await syncPlanningData();
+      if (offlineStore.owner != owner) return;
+      await _downloadLedger(owner);
+      changed = true;
       await offlineStore.markSyncCompleted(owner);
       offlineSyncStatus.value = null;
       completed = true;
     } catch (error) {
       if (offlineStore.owner != owner) return;
+      try {
+        await syncPlanningData();
+      } catch (_) {}
       final queue = await offlineStore.pending();
       if (queue.isNotEmpty) {
         await offlineStore.markError(
@@ -232,6 +309,7 @@ Future<void> discardOfflineChanges() async {
     await offlineStore.discardAndReplace(
       Map<String, dynamic>.from(response['data'] as Map),
     );
+    await hydratePlanningVault();
     offlineSyncStatus.value = null;
     offlineStore.refreshed.value++;
   });
@@ -248,7 +326,8 @@ class OfflineSyncLifecycle extends StatefulWidget {
 class _OfflineSyncLifecycleState extends State<OfflineSyncLifecycle>
     with WidgetsBindingObserver {
   Timer? _timer;
-  Timer? _retry;
+  StreamSubscription<dynamic>? _network;
+  bool _wasOffline = false;
 
   void _schedule() {
     _timer?.cancel();
@@ -258,35 +337,26 @@ class _OfflineSyncLifecycleState extends State<OfflineSyncLifecycle>
     );
   }
 
-  /// Also retries after a failed sync, so data and the session refresh by
-  /// themselves once the connection returns.
-  Future<void> _retryPending() async {
-    if (!offlineStore.ready ||
-        isGuestOwner(offlineStore.owner ?? '') ||
-        !await automaticOfflineSyncEnabled()) {
-      return;
-    }
-    if (offlineSyncStatus.value != null ||
-        (await offlineStore.pending()).isNotEmpty) {
-      await syncOfflineData();
-    }
-  }
-
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     offlineStore.onLocalChange = _schedule;
-    _retry = Timer.periodic(
-      const Duration(minutes: 1),
-      (_) => unawaited(_retryPending()),
-    );
+    _network = const EventChannel('com.hisabniti.app/network')
+        .receiveBroadcastStream()
+        .listen((event) {
+          if (event == false) _wasOffline = true;
+          if (event == true && _wasOffline) {
+            _wasOffline = false;
+            unawaited(checkLedgerRevision());
+          }
+        }, onError: (Object _) {});
   }
 
   @override
   void dispose() {
     _timer?.cancel();
-    _retry?.cancel();
+    _network?.cancel();
     offlineStore.onLocalChange = null;
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -295,7 +365,7 @@ class _OfflineSyncLifecycleState extends State<OfflineSyncLifecycle>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && offlineStore.ready) {
-      unawaited(_automaticSync());
+      unawaited(checkLedgerRevision());
     }
   }
 

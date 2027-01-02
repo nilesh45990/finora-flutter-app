@@ -11,7 +11,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 
 object FinancialSmsNotification {
-    const val navigationRouteExtra = "finora_navigation_route"
+    const val navigationRouteExtra = "hisabniti_navigation_route"
     const val reviewRoute = "/message-imports"
 
     private const val channelId = "financial_sms_reviews"

@@ -1,4 +1,4 @@
-# finora_app
+# Hisabniti
 
 - [Offline-first ownership and feature inventory](docs/offline-first-ownership.md)
 - [Offline setup and verification](docs/offline-first-implementation.md)

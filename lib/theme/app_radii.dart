@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 /// Shared corner-radius tokens for the whole app.
 ///
 /// Change [cardValue] to update every card and card-like surface that uses
-/// the Finora design system.
+/// the Hisabniti design system.
 abstract final class AppRadii {
   static const double compactValue = 8;
   static const double controlValue = 10;

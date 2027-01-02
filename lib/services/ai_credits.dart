@@ -37,7 +37,7 @@ class AiCreditNotice {
   });
 }
 
-const String _seenNoticesKeyPrefix = 'finora.aiCreditNotices';
+const String _seenNoticesKeyPrefix = 'hisabniti.aiCreditNotices';
 
 /// The starter message is shown once per account. The others can return with
 /// each monthly renewal.

@@ -9,13 +9,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../constants/branding.dart';
 
-const String _enabledKey = 'finora.appLock.enabled';
-const String _biometricsKey = 'finora.appLock.biometrics';
-const String _timeoutKey = 'finora.appLock.timeout';
-const String _pinSaltKey = 'finora.appLock.pinSalt';
-const String _pinHashKey = 'finora.appLock.pinHash';
-const String _pinFailuresKey = 'finora.appLock.pinFailures';
-const String _pinRetryAtKey = 'finora.appLock.pinRetryAt';
+const String _enabledKey = 'hisabniti.appLock.enabled';
+const String _biometricsKey = 'hisabniti.appLock.biometrics';
+const String _timeoutKey = 'hisabniti.appLock.timeout';
+const String _pinSaltKey = 'hisabniti.appLock.pinSalt';
+const String _pinHashKey = 'hisabniti.appLock.pinHash';
+const String _pinFailuresKey = 'hisabniti.appLock.pinFailures';
+const String _pinRetryAtKey = 'hisabniti.appLock.pinRetryAt';
 const int _pinSaltLength = 24;
 
 // Versioned so a stronger setting can replace older hashes at the next unlock.

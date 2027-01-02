@@ -18,12 +18,12 @@ import 'app_lock_service.dart';
 import 'onboarding_progress.dart';
 import 'session_store.dart';
 
-const String _tokenKey = 'finora.token';
-const String _refreshTokenKey = 'finora.refreshToken';
-const String _userKey = 'finora.user';
-const String _sessionOwnerKey = 'finora.sessionOwner';
-const String _pendingVerificationEmailKey = 'finora.pendingVerificationEmail';
-const String _installationIdKey = 'finora.installationId';
+const String _tokenKey = 'hisabniti.token';
+const String _refreshTokenKey = 'hisabniti.refreshToken';
+const String _userKey = 'hisabniti.user';
+const String _sessionOwnerKey = 'hisabniti.sessionOwner';
+const String _pendingVerificationEmailKey = 'hisabniti.pendingVerificationEmail';
+const String _installationIdKey = 'hisabniti.installationId';
 const FlutterSecureStorage _credentialStorage = FlutterSecureStorage();
 const MethodChannel _messageSyncChannel = MethodChannel(
   'com.hisabniti.app/message_sync',

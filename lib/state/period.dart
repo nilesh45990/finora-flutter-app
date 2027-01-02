@@ -4,10 +4,10 @@ import 'package:flutter/foundation.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-const String _periodModeKey = 'finora.reportingPeriod.mode';
-const String _periodMonthKey = 'finora.reportingPeriod.month';
-const String _periodFromKey = 'finora.reportingPeriod.from';
-const String _periodToKey = 'finora.reportingPeriod.to';
+const String _periodModeKey = 'hisabniti.reportingPeriod.mode';
+const String _periodMonthKey = 'hisabniti.reportingPeriod.month';
+const String _periodFromKey = 'hisabniti.reportingPeriod.from';
+const String _periodToKey = 'hisabniti.reportingPeriod.to';
 
 /// Port of finora-web/src/state/PeriodContext.tsx.
 ///

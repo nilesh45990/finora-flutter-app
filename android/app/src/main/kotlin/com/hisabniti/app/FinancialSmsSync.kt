@@ -15,11 +15,15 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
+import java.io.File
 import java.util.concurrent.TimeUnit
 
 object FinancialSmsSync {
+    // Names used before the product was renamed. Only the migration reads them.
     private const val legacyPreferencesName = "finora_message_sync"
-    private const val securePreferencesName = "finora_message_sync_secure"
+    private const val renamedPreferencesName = "finora_message_sync_secure"
+    private const val renamedWorkTag = "finora_financial_sms_sync"
+    private const val securePreferencesName = "hisabniti_message_sync_secure"
     private const val enabledKey = "automatic_sync_enabled"
     private const val apiBaseKey = "api_base"
     private const val tokenKey = "auth_token"
@@ -28,8 +32,9 @@ object FinancialSmsSync {
     private const val lastSyncAtKey = "last_sync_at"
     private const val lastScannedKey = "last_scanned"
     private const val lastReviewCountKey = "last_review_count"
-    private const val periodicWorkName = "finora_financial_sms_catch_up"
-    private const val workTag = "finora_financial_sms_sync"
+    private const val periodicWorkName = "hisabniti_financial_sms_catch_up"
+    private const val immediateWorkName = "hisabniti_financial_sms_immediate"
+    private const val workTag = "hisabniti_financial_sms_sync"
     private const val periodicHours = 6L
 
     fun isEnabled(context: Context): Boolean = preferences(context).getBoolean(enabledKey, false)
@@ -124,7 +129,7 @@ object FinancialSmsSync {
             .addTag(workTag)
             .build()
         WorkManager.getInstance(context).enqueueUniqueWork(
-            "finora_financial_sms_immediate",
+            immediateWorkName,
             ExistingWorkPolicy.REPLACE,
             request
         )
@@ -173,27 +178,52 @@ object FinancialSmsSync {
         .setRequiredNetworkType(NetworkType.CONNECTED)
         .build()
 
+    @Synchronized
     private fun preferences(context: Context): SharedPreferences {
+        val secure = securePreferences(context, securePreferencesName)
+        migratePlaintextPreferences(context, secure)
+        migrateRenamedPreferences(context, secure)
+        return secure
+    }
+
+    private fun securePreferences(context: Context, name: String): SharedPreferences {
         val masterKey = MasterKey.Builder(context)
             .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
             .build()
-        val secure = EncryptedSharedPreferences.create(
+        return EncryptedSharedPreferences.create(
             context,
-            securePreferencesName,
+            name,
             masterKey,
             EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
         )
-        migrateLegacyPreferences(context, secure)
-        return secure
     }
 
-    private fun migrateLegacyPreferences(context: Context, secure: SharedPreferences) {
+    private fun migratePlaintextPreferences(context: Context, secure: SharedPreferences) {
         val legacy = context.getSharedPreferences(legacyPreferencesName, Context.MODE_PRIVATE)
-        if (legacy.all.isEmpty()) return
+        // Remove the plaintext copy only after the encrypted write has completed successfully.
+        if (legacy.all.isNotEmpty() && copyPreferences(legacy, secure)) legacy.edit().clear().apply()
+    }
 
-        val editor = secure.edit()
-        legacy.all.forEach { (key, value) ->
+    /** Moves settings saved under the old product name and replaces the jobs scheduled under it. */
+    private fun migrateRenamedPreferences(context: Context, secure: SharedPreferences) {
+        val oldFile = File(context.applicationInfo.dataDir, "shared_prefs/$renamedPreferencesName.xml")
+        if (!oldFile.exists()) return
+        if (!copyPreferences(securePreferences(context, renamedPreferencesName), secure)) return
+        context.deleteSharedPreferences(renamedPreferencesName)
+
+        WorkManager.getInstance(context).cancelAllWorkByTag(renamedWorkTag)
+        val hasSession = listOf(apiBaseKey, tokenKey, deviceIdKey).all { !secure.getString(it, null).isNullOrBlank() }
+        if (secure.getBoolean(enabledKey, false) && hasSession) {
+            schedulePeriodic(context)
+            // Reads the recent inbox again, which covers any message job cancelled above.
+            enqueueCatchUp(context)
+        }
+    }
+
+    private fun copyPreferences(source: SharedPreferences, target: SharedPreferences): Boolean {
+        val editor = target.edit()
+        source.all.forEach { (key, value) ->
             when (value) {
                 is Boolean -> editor.putBoolean(key, value)
                 is Float -> editor.putFloat(key, value)
@@ -203,7 +233,6 @@ object FinancialSmsSync {
                 is Set<*> -> editor.putStringSet(key, value.filterIsInstance<String>().toSet())
             }
         }
-        // Remove the plaintext copy only after the encrypted write has completed successfully.
-        if (editor.commit()) legacy.edit().clear().apply()
+        return editor.commit()
     }
 }

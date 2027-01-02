@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
@@ -56,6 +57,7 @@ class _LoginPageState extends State<LoginPage> {
   bool _biometricsEnabled = false;
   String _error = '';
   bool _suggestPasswordReset = false;
+  bool _leftLogin = false;
   _LoginLockout? _lockout;
 
   @override
@@ -148,19 +150,22 @@ class _LoginPageState extends State<LoginPage> {
     try {
       await login(email: _trimmedEmail, password: _passwordController.text);
       TextInput.finishAutofillContext();
-      if (!mounted) return;
+      if (!mounted || _leftLogin) {
+        await bootstrapLocalSession();
+        return;
+      }
       await claimGuestDataAfterSignIn(context);
-      if (!mounted) return;
+      if (!mounted || _leftLogin) return;
       Navigator.of(context).pushReplacementNamed('/dashboard');
     } on ApiException catch (err) {
-      if (!mounted) return;
+      if (!mounted || _leftLogin) return;
       if (err.code == 'EMAIL_NOT_VERIFIED') {
         final detailEmail = err.details?['email']?.toString();
         final pendingEmail = (detailEmail != null && detailEmail.isNotEmpty)
             ? detailEmail
             : _trimmedEmail;
         await setPendingVerificationEmail(pendingEmail);
-        if (!mounted) return;
+        if (!mounted || _leftLogin) return;
         Navigator.of(context)
             .pushNamed('/verify-email', arguments: {'email': pendingEmail});
         setState(() => _isLoading = false);
@@ -187,20 +192,27 @@ class _LoginPageState extends State<LoginPage> {
         });
       }
       setState(() {
-        _error = err.status == 0 && !_hasOfflineSession
-            ? 'Offline unlock is unavailable on this device. Sign in online once and enable App lock in Security.'
+        _error = err.status == 0
+            ? 'No internet connection. Go back to the dashboard to keep using the app offline.'
             : err.message.isNotEmpty
             ? err.message
             : 'Login failed';
         _isLoading = false;
       });
     } catch (err) {
-      if (!mounted) return;
+      if (!mounted || _leftLogin) return;
       setState(() {
         _error = 'Login failed';
         _isLoading = false;
       });
     }
+  }
+
+  Future<void> _returnToDashboard() async {
+    _leftLogin = true;
+    await bootstrapLocalSession();
+    if (!mounted) return;
+    Navigator.of(context).pushNamedAndRemoveUntil('/dashboard', (_) => false);
   }
 
   void _goForgotPassword() {
@@ -237,45 +249,54 @@ class _LoginPageState extends State<LoginPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.pageBackground,
-      body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final isWide = constraints.maxWidth > 700;
-            return SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 24),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  minHeight: math.max(0, constraints.maxHeight - 48),
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) unawaited(_returnToDashboard());
+      },
+      child: Scaffold(
+        backgroundColor: AppColors.pageBackground,
+        body: SafeArea(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final isWide = constraints.maxWidth > 700;
+              return SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 24,
                 ),
-                child: Center(
-                  child: Container(
-                    width: double.infinity,
-                    constraints: const BoxConstraints(maxWidth: 680),
-                    padding: EdgeInsets.all(isWide ? 56 : 28),
-                    decoration: BoxDecoration(
-                      color: AppColors.card,
-                      borderRadius: BorderRadius.circular(
-                        isWide
-                            ? AppRadii.pagePanelWideValue
-                            : AppRadii.pagePanelValue,
-                      ),
-                      border: Border.all(color: AppColors.cardBorder),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: AppColors.shadowMedium,
-                          blurRadius: 70,
-                          offset: Offset(0, 24),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    minHeight: math.max(0, constraints.maxHeight - 48),
+                  ),
+                  child: Center(
+                    child: Container(
+                      width: double.infinity,
+                      constraints: const BoxConstraints(maxWidth: 680),
+                      padding: EdgeInsets.all(isWide ? 56 : 28),
+                      decoration: BoxDecoration(
+                        color: AppColors.card,
+                        borderRadius: BorderRadius.circular(
+                          isWide
+                              ? AppRadii.pagePanelWideValue
+                              : AppRadii.pagePanelValue,
                         ),
-                      ],
+                        border: Border.all(color: AppColors.cardBorder),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: AppColors.shadowMedium,
+                            blurRadius: 70,
+                            offset: Offset(0, 24),
+                          ),
+                        ],
+                      ),
+                      child: _buildForm(isWide),
                     ),
-                    child: _buildForm(isWide),
                   ),
                 ),
-              ),
-            );
-          },
+              );
+            },
+          ),
         ),
       ),
     );
@@ -287,6 +308,7 @@ class _LoginPageState extends State<LoginPage> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
+          _buildDashboardBackButton(),
           Text(
             'Welcome back.',
             style: AppTheme.authHeading(AppTextSizes.displayLarge),
@@ -329,11 +351,23 @@ class _LoginPageState extends State<LoginPage> {
     return AutofillGroup(child: _buildFormFields(isWide));
   }
 
+  Widget _buildDashboardBackButton() {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: TextButton.icon(
+        onPressed: _returnToDashboard,
+        icon: const Icon(Icons.arrow_back_rounded, size: 18),
+        label: const Text('Back to dashboard'),
+      ),
+    );
+  }
+
   Widget _buildFormFields(bool isWide) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
+        _buildDashboardBackButton(),
         Container(
           width: 54,
           height: 54,
@@ -525,15 +559,8 @@ class _LoginPageState extends State<LoginPage> {
         const SizedBox(height: 8),
         Center(
           child: TextButton(
-            onPressed: _isLoading
-                ? null
-                : () async {
-                    await bootstrapLocalSession();
-                    if (!mounted) return;
-                    Navigator.of(context)
-                        .pushNamedAndRemoveUntil('/dashboard', (_) => false);
-                  },
-            child: const Text('Continue without an account'),
+            onPressed: _returnToDashboard,
+            child: const Text('Back to dashboard'),
           ),
         ),
       ],

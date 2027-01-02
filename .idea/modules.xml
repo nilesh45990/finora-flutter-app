@@ -2,8 +2,8 @@
 <project version="4">
   <component name="ProjectModuleManager">
     <modules>
-      <module fileurl="file://$PROJECT_DIR$/finora_app.iml" filepath="$PROJECT_DIR$/finora_app.iml" />
-      <module fileurl="file://$PROJECT_DIR$/android/finora_app_android.iml" filepath="$PROJECT_DIR$/android/finora_app_android.iml" />
+      <module fileurl="file://$PROJECT_DIR$/hisabniti_app.iml" filepath="$PROJECT_DIR$/hisabniti_app.iml" />
+      <module fileurl="file://$PROJECT_DIR$/android/hisabniti_app_android.iml" filepath="$PROJECT_DIR$/android/hisabniti_app_android.iml" />
     </modules>
   </component>
 </project>

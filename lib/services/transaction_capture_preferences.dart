@@ -69,14 +69,16 @@ Future<TransactionCaptureDefaults> loadTransactionCaptureDefaults() async {
 
 Future<void> saveTransactionCaptureDefaults({
   required String type,
-  required int accountId,
+  int? accountId,
   int? categoryId,
   int? paymentMethodId,
 }) async {
   try {
     final preferences = await SharedPreferences.getInstance();
     await preferences.setString(_lastTypeKey, type);
-    await preferences.setInt(_selectionKey('account', type), accountId);
+    if (accountId != null) {
+      await preferences.setInt(_selectionKey('account', type), accountId);
+    }
     if (categoryId != null) {
       final recent = [
         categoryId,

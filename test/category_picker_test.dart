@@ -1,4 +1,4 @@
-import 'package:finora_app/widgets/category_picker.dart';
+import 'package:hisabniti_app/widgets/category_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

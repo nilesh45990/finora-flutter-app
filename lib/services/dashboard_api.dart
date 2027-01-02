@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import '../constants/api.dart';
 import '../offline/local_reports.dart';
 import '../offline/offline_store.dart';
+import '../offline/planning_sync.dart';
 import '../state/period.dart';
 import '../utils/coercion.dart';
 import '../utils/number_parsers.dart';
@@ -65,6 +66,9 @@ class TransactionDetail {
   final bool excludeFromBudget;
   final RecurringTemplateDetail? recurringTemplate;
 
+  /// Kept on this device, outside balances and sync, until it has an account.
+  final bool isHeld;
+
   const TransactionDetail({
     required this.id,
     required this.amount,
@@ -86,6 +90,7 @@ class TransactionDetail {
     this.isRecurring = false,
     this.excludeFromBudget = false,
     this.recurringTemplate,
+    this.isHeld = false,
   });
 
   factory TransactionDetail.fromJson(Map<String, dynamic> json) {
@@ -118,6 +123,7 @@ class TransactionDetail {
               json['recurring_template'] as Map<String, dynamic>,
             )
           : null,
+      isHeld: json[heldTransactionKey] == true,
     );
   }
 }
@@ -739,6 +745,9 @@ class AiInsightNarrative {
       );
 }
 
+/// Sent by the server in place of a category name when none is set.
+const _missingCategoryName = 'N/A';
+
 class TxnItem {
   final String id;
   final String type; // income | expense | transfer
@@ -753,6 +762,11 @@ class TxnItem {
   final String categoryName;
   final bool isRecurring;
 
+  /// Kept on this device, outside balances and sync, until it has an account.
+  final bool isHeld;
+
+  bool get needsCategory => type != 'transfer' && categoryName.isEmpty;
+
   const TxnItem({
     required this.id,
     required this.type,
@@ -766,6 +780,7 @@ class TxnItem {
     this.destinationType = '',
     this.categoryName = '',
     this.isRecurring = false,
+    this.isHeld = false,
   });
 
   factory TxnItem.fromJson(Map<String, dynamic> json) {
@@ -773,11 +788,13 @@ class TxnItem {
     final note = json['note']?.toString().trim() ?? '';
     final description = json['description']?.toString().trim() ?? '';
     final rawCategory = json['category'];
-    final category =
+    final savedCategory =
         (json['category_name'] ??
                 (rawCategory is Map ? rawCategory['name'] : rawCategory) ??
                 '')
-            .toString();
+            .toString()
+            .trim();
+    final category = savedCategory == _missingCategoryName ? '' : savedCategory;
     final label = type == 'income'
         ? 'Income'
         : type == 'expense'
@@ -816,6 +833,7 @@ class TxnItem {
       isRecurring:
           parseOptionalBool(json['is_recurring']) == true ||
           json['recurring_template_id'] != null,
+      isHeld: json[heldTransactionKey] == true,
     );
   }
 }
@@ -1039,26 +1057,42 @@ class RecurringScheduleItem {
         : int.tryParse('$value');
     return RecurringScheduleItem(
       id: '${json['id'] ?? ''}',
-      sourceAccountId: intValue(json['sourceAccountId']) ?? 0,
-      sourceAccountName: '${json['sourceAccountName'] ?? ''}',
-      categoryId: intValue(json['categoryId']),
-      categoryName: '${json['categoryName'] ?? 'Uncategorized'}',
-      categoryIcon: json['categoryIcon']?.toString(),
+      sourceAccountId:
+          intValue(json['sourceAccountId'] ?? json['source_account_id']) ?? 0,
+      sourceAccountName:
+          '${json['sourceAccountName'] ?? json['source_account_name'] ?? ''}',
+      categoryId: intValue(json['categoryId'] ?? json['category_id']),
+      categoryName:
+          '${json['categoryName'] ?? json['category_name'] ?? 'Uncategorized'}',
+      categoryIcon:
+          json['categoryIcon']?.toString() ?? json['category_icon']?.toString(),
       type: '${json['type'] ?? 'expense'}',
       amount: _num(json['amount']),
-      paymentMethodId: intValue(json['paymentMethodId']),
-      destinationId: intValue(json['destinationId']),
-      destinationType: json['destinationType']?.toString(),
+      paymentMethodId: intValue(
+        json['paymentMethodId'] ?? json['payment_method_id'],
+      ),
+      destinationId: intValue(json['destinationId'] ?? json['destination_id']),
+      destinationType:
+          json['destinationType']?.toString() ??
+          json['destination_type']?.toString(),
       description: json['description']?.toString(),
       note: json['note']?.toString(),
-      recurringFrequencyId: intValue(json['recurringFrequencyId']) ?? 3,
-      intervalCount: intValue(json['intervalCount']) ?? 1,
-      startDate: '${json['startDate'] ?? ''}',
-      endDate: json['endDate']?.toString(),
-      nextRunDate: '${json['nextRunDate'] ?? ''}',
-      createMode: '${json['createMode'] ?? 'AUTO_CREATE'}',
+      recurringFrequencyId:
+          intValue(
+            json['recurringFrequencyId'] ?? json['recurring_frequency_id'],
+          ) ??
+          3,
+      intervalCount:
+          intValue(json['intervalCount'] ?? json['interval_count']) ?? 1,
+      startDate: '${json['startDate'] ?? json['start_date'] ?? ''}',
+      endDate: (json['endDate'] ?? json['end_date'])?.toString(),
+      nextRunDate: '${json['nextRunDate'] ?? json['next_run_date'] ?? ''}',
+      createMode:
+          '${json['createMode'] ?? json['create_mode'] ?? 'AUTO_CREATE'}',
       status: '${json['status'] ?? 'ACTIVE'}',
-      isDebtCommitment: json['isDebtCommitment'] == true,
+      isDebtCommitment:
+          json['isDebtCommitment'] == true ||
+          json['is_debt_commitment'] == true,
     );
   }
 }
@@ -1305,13 +1339,15 @@ class HealthScore {
 
 Future<({List<TxnItem> items, int total, bool hasMore})>
 fetchRecentTransactions({required PeriodSelection period}) async {
-  return _fetchTransactions(period, limit: 5, offset: 0);
+  return _fetchTransactions(period, limit: 5, offset: 0, includeHeld: true);
 }
 
 Future<({List<TxnItem> items, int total, bool hasMore})> fetchTransactions({
-  required PeriodSelection period,
+  required PeriodSelection? period,
   required int limit,
   required int offset,
+  bool includeHeld = false,
+  bool needsReview = false,
   String? type,
   String? category,
   String? account,
@@ -1324,6 +1360,8 @@ Future<({List<TxnItem> items, int total, bool hasMore})> fetchTransactions({
     period,
     limit: limit,
     offset: offset,
+    includeHeld: includeHeld,
+    needsReview: needsReview,
     type: type,
     category: category,
     account: account,
@@ -1332,6 +1370,18 @@ Future<({List<TxnItem> items, int total, bool hasMore})> fetchTransactions({
     destination: destination,
     search: search,
   );
+}
+
+/// How many entries on this device still need a category or an account.
+Future<int> fetchNeedsReviewCount() async {
+  if (!await offlineStore.initialized) return 0;
+  return (await _localTransactions(
+    null,
+    limit: 0,
+    offset: 0,
+    includeHeld: true,
+    needsReview: true,
+  )).total;
 }
 
 Future<List<TxnItem>> fetchAccountTransactions({
@@ -1388,6 +1438,8 @@ Future<({List<TxnItem> items, int total, bool hasMore})> _fetchTransactions(
   PeriodSelection? period, {
   required int limit,
   required int offset,
+  bool includeHeld = false,
+  bool needsReview = false,
   String? type,
   String? category,
   String? account,
@@ -1401,6 +1453,8 @@ Future<({List<TxnItem> items, int total, bool hasMore})> _fetchTransactions(
       period,
       limit: limit,
       offset: offset,
+      includeHeld: includeHeld,
+      needsReview: needsReview,
       type: type,
       category: category,
       account: account,
@@ -1461,6 +1515,8 @@ Future<({List<TxnItem> items, int total, bool hasMore})> _localTransactions(
   PeriodSelection? period, {
   required int limit,
   required int offset,
+  bool includeHeld = false,
+  bool needsReview = false,
   String? type,
   String? category,
   String? account,
@@ -1470,73 +1526,83 @@ Future<({List<TxnItem> items, int total, bool hasMore})> _localTransactions(
   String? search,
 }) async {
   final rows =
-      (await offlineStore.rows('transactions')).where((row) {
-        final date =
-            (row['local_transaction_date'] ??
-                    (row['date'] is num
-                        ? formatDateOnly(
-                            DateTime.fromMillisecondsSinceEpoch(
-                              (row['date'] as num).toInt(),
-                            ),
-                          )
-                        : ''))
-                .toString();
-        final businessDate = date.length >= 10 ? date.substring(0, 10) : date;
-        if (period != null) {
-          if (period.mode == PeriodMode.month &&
-              !businessDate.startsWith(period.month)) {
+      [
+          ...await offlineStore.rows('transactions'),
+          if (includeHeld) ...await offlineStore.heldTransactions(),
+        ].where((row) {
+          if (needsReview &&
+              row[heldTransactionKey] != true &&
+              !TxnItem.fromJson(row).needsCategory) {
             return false;
           }
-          if (period.mode == PeriodMode.range &&
-              (businessDate.compareTo(period.fromDate) < 0 ||
-                  businessDate.compareTo(period.toDate) > 0)) {
+          final date =
+              (row['local_transaction_date'] ??
+                      (row['date'] is num
+                          ? formatDateOnly(
+                              DateTime.fromMillisecondsSinceEpoch(
+                                (row['date'] as num).toInt(),
+                              ),
+                            )
+                          : ''))
+                  .toString();
+          final businessDate = date.length >= 10 ? date.substring(0, 10) : date;
+          if (period != null) {
+            if (period.mode == PeriodMode.month &&
+                !businessDate.startsWith(period.month)) {
+              return false;
+            }
+            if (period.mode == PeriodMode.range &&
+                (businessDate.compareTo(period.fromDate) < 0 ||
+                    businessDate.compareTo(period.toDate) > 0)) {
+              return false;
+            }
+          }
+          if (type != null && type != 'all' && row['type'] != type)
+            return false;
+          if (category != null &&
+              category.isNotEmpty &&
+              '${row['category_id']}' != category) {
             return false;
           }
-        }
-        if (type != null && type != 'all' && row['type'] != type) return false;
-        if (category != null &&
-            category.isNotEmpty &&
-            '${row['category_id']}' != category) {
-          return false;
-        }
-        final source = '${row['source_account_id']}';
-        final dest = '${row['destination_id']}';
-        if (account != null &&
-            account.isNotEmpty &&
-            source != account &&
-            !(row['destination_type'] == 'ACCOUNT' && dest == account)) {
-          return false;
-        }
-        if (fromAccount != null &&
-            fromAccount.isNotEmpty &&
-            source != fromAccount) {
-          return false;
-        }
-        if (destinationType != null &&
-            destinationType.isNotEmpty &&
-            row['destination_type'] != destinationType) {
-          return false;
-        }
-        if (destination != null &&
-            destination.isNotEmpty &&
-            dest != destination) {
-          return false;
-        }
-        if (search != null &&
-            search.trim().isNotEmpty &&
-            !('${row['note'] ?? ''}').toLowerCase().startsWith(
-              search.trim().toLowerCase(),
-            )) {
-          return false;
-        }
-        return true;
-      }).toList()..sort((a, b) {
-        final dateA = int.tryParse('${a['date']}') ?? 0;
-        final dateB = int.tryParse('${b['date']}') ?? 0;
-        return dateB != dateA
-            ? dateB.compareTo(dateA)
-            : '${b['id']}'.compareTo('${a['id']}');
-      });
+          final source = '${row['source_account_id']}';
+          final dest = '${row['destination_id']}';
+          if (account != null &&
+              account.isNotEmpty &&
+              source != account &&
+              !(row['destination_type'] == 'ACCOUNT' && dest == account)) {
+            return false;
+          }
+          if (fromAccount != null &&
+              fromAccount.isNotEmpty &&
+              source != fromAccount) {
+            return false;
+          }
+          if (destinationType != null &&
+              destinationType.isNotEmpty &&
+              row['destination_type'] != destinationType) {
+            return false;
+          }
+          if (destination != null &&
+              destination.isNotEmpty &&
+              dest != destination) {
+            return false;
+          }
+          if (search != null &&
+              search.trim().isNotEmpty &&
+              !('${row['note'] ?? ''}').toLowerCase().startsWith(
+                search.trim().toLowerCase(),
+              )) {
+            return false;
+          }
+          return true;
+        }).toList()
+        ..sort((a, b) {
+          final dateA = int.tryParse('${a['date']}') ?? 0;
+          final dateB = int.tryParse('${b['date']}') ?? 0;
+          return dateB != dateA
+              ? dateB.compareTo(dateA)
+              : '${b['id']}'.compareTo('${a['id']}');
+        });
   final items = rows.skip(offset).take(limit).map(TxnItem.fromJson).toList();
   return (
     items: items,
@@ -1549,6 +1615,8 @@ Future<({List<TxnItem> items, int total, bool hasMore})> _localTransactions(
 Future<TransactionDetail> fetchTransaction(String id) async {
   Json? local;
   if (await offlineStore.initialized) {
+    final held = await offlineStore.heldTransaction(int.parse(id));
+    if (held != null) return TransactionDetail.fromJson(held);
     local = await offlineStore.record('transactions', int.parse(id));
     if (local == null) throw const ApiException('Transaction not found', 404);
     if (local['_offline_editable'] == true) {
@@ -1627,10 +1695,31 @@ Future<TransactionDetail> updateTransaction(
   }
   if (await offlineStore.initialized) {
     final row = await offlineStore.record('transactions', int.parse(id));
+    if (row?['_local_only_recurring'] == true) {
+      return TransactionDetail.fromJson(
+        await offlineStore.mutate(
+          'transactions',
+          'update',
+          body,
+          id: int.parse(id),
+          queue: false,
+        ),
+      );
+    }
+    final localDestination =
+        destinationType ?? row?['destination_type']?.toString();
+    if (row != null && isLiabilityPayment(row)) {
+      throw const ApiException(
+        'Liability payments cannot be edited because they update the linked liability balance',
+        409,
+      );
+    }
     if (row?['_offline_editable'] == true &&
         (editScope == null || editScope == 'current_only') &&
         isRecurring != true &&
-        (destinationType == null || destinationType == 'ACCOUNT')) {
+        (localDestination == null ||
+            localDestination == accountDestination ||
+            localDestination == goalDestination)) {
       return TransactionDetail.fromJson(
         await offlineStore.mutate(
           'transactions',
@@ -1657,7 +1746,40 @@ Future<TransactionDetail> updateTransaction(
 /// DELETE /api/v1/transactions/:id — soft-delete a transaction.
 Future<void> deleteTransaction(String id, {String? reason}) async {
   if (await offlineStore.initialized) {
+    if (await offlineStore.deleteHeldTransaction(int.parse(id))) return;
     final row = await offlineStore.record('transactions', int.parse(id));
+    if (row?['_local_only_recurring'] == true) {
+      await offlineStore.mutate(
+        'transactions',
+        'delete',
+        {if (reason != null && reason.isNotEmpty) 'reason': reason},
+        id: int.parse(id),
+        queue: false,
+      );
+      for (final schedule in await localPlanningRows('recurring')) {
+        if ('${schedule['_local_transaction_id']}' == id) {
+          await writePlanning(
+            'recurring',
+            'delete',
+            const {},
+            id: int.parse('${schedule['id']}'),
+          );
+        }
+      }
+      return;
+    }
+    if (row != null && isLiabilityPayment(row)) {
+      if (row['sync_status'] == 'pending' || row['_offline_editable'] == true) {
+        await offlineStore.mutate('transactions', 'delete', {
+          if (reason != null && reason.isNotEmpty) 'reason': reason,
+        }, id: int.parse(id));
+        return;
+      }
+      throw const ApiException(
+        'Liability payments cannot be deleted because they update the linked liability balance',
+        409,
+      );
+    }
     if (row?['_offline_editable'] == true) {
       await offlineStore.mutate('transactions', 'delete', {
         if (reason != null && reason.isNotEmpty) 'reason': reason,
@@ -1867,6 +1989,14 @@ Future<List<AccountOption>> fetchAccounts() async {
 }
 
 Future<List<GoalOption>> fetchGoalOptions() async {
+  if (await useLocalPlanning()) {
+    return (await localPlanningRows('goals'))
+        .where(
+          (row) => '${row['status'] ?? 'ACTIVE'}'.toUpperCase() == 'ACTIVE',
+        )
+        .map(GoalOption.fromJson)
+        .toList();
+  }
   final body = await apiGet('${ApiConfig.apiBase}/api/v1/goals?status=ACTIVE');
   final data = _unwrap(body);
   final list = data is List ? data : _asList(data);
@@ -1923,6 +2053,12 @@ class LiabilityOption {
 }
 
 Future<List<LiabilityOption>> fetchLiabilities() async {
+  if (await useLocalPlanning()) {
+    return (await localPlanningRows('liabilities'))
+        .map(LiabilityOption.fromJson)
+        .where((item) => item.id > 0 && !item.isAccountProjection)
+        .toList();
+  }
   final body = await apiGet('${ApiConfig.apiBase}/api/v1/liabilities');
   final data = _unwrap(body);
   final list = data is List ? data : _asList(data);
@@ -1934,6 +2070,8 @@ Future<List<LiabilityOption>> fetchLiabilities() async {
 }
 
 /// POST /api/v1/transactions — create a new transaction.
+/// Without [sourceAccountId] the entry is held on this device. Pass [heldId] to
+/// update a held entry, or to turn it into a transaction once it has an account.
 Future<TransactionDetail> createTransactionApi({
   required String clientRequestId,
   required double amount,
@@ -1960,6 +2098,7 @@ Future<TransactionDetail> createTransactionApi({
   int? recurringTemplateId,
   String? recurringDueDate,
   bool excludeFromBudget = false,
+  int? heldId,
 }) async {
   final body = <String, dynamic>{
     'client_request_id': clientRequestId,
@@ -1995,23 +2134,64 @@ Future<TransactionDetail> createTransactionApi({
     body['create_mode'] = createMode;
     body['reminder_enabled'] = reminderEnabled;
   }
+  if (sourceAccountId == null) {
+    return TransactionDetail.fromJson(
+      await offlineStore.holdTransaction(body, id: heldId),
+    );
+  }
   final simpleDestination =
-      destinationType == null || destinationType == 'ACCOUNT';
-  if (await offlineStore.initialized &&
-      sourceAccountId != null &&
-      !isRecurring &&
-      recurringTemplateId == null &&
-      !(type == 'expense' && categoryId == 10) &&
+      destinationType == null || destinationType == accountDestination;
+  final linkedDestination =
+      destinationType == goalDestination ||
+      destinationType == liabilityDestination;
+  final localLinked =
+      linkedDestination &&
       emiPlan == null &&
       interestAmount == null &&
       feeAmount == null &&
-      splitSource == null &&
-      simpleDestination) {
+      (splitSource == null || splitSource == unallocatedSplitSource);
+  if (await offlineStore.initialized &&
+      !isRecurring &&
+      ((recurringTemplateId == null &&
+              !(type == 'expense' &&
+                  categoryId == liabilityPaymentCategoryId) &&
+              emiPlan == null &&
+              interestAmount == null &&
+              feeAmount == null &&
+              splitSource == null &&
+              simpleDestination) ||
+          localLinked)) {
     return TransactionDetail.fromJson(
-      await offlineStore.mutate('transactions', 'create', body),
+      await offlineStore.mutate('transactions', 'create', body, heldId: heldId),
     );
   }
+  if (await offlineStore.initialized && isRecurring) {
+    if (!await isGuestSession()) {
+      try {
+        final resp = await apiPost(
+          '${ApiConfig.apiBase}/api/v1/transactions',
+          body,
+        );
+        if (heldId != null) await offlineStore.deleteHeldTransaction(heldId);
+        invalidateApiGetCache('${ApiConfig.apiBase}/api/v1/accounts');
+        await hydratePlanningVault();
+        final data = _unwrap(resp);
+        offlineStore.onLocalChange?.call();
+        if (data is Map<String, dynamic>) {
+          return TransactionDetail.fromJson(data);
+        }
+        throw ApiException('Invalid create response', 201);
+      } on ApiException catch (error) {
+        if (error.status > 0 && error.status < 500) rethrow;
+        // Keep the schedule and first entry on this device until the server is reachable.
+      } catch (_) {
+        // Keep the schedule and first entry on this device until the server is reachable.
+      }
+    }
+    return _createLocalRecurringTransaction(body, heldId: heldId);
+  }
   final resp = await apiPost('${ApiConfig.apiBase}/api/v1/transactions', body);
+  if (heldId != null) await offlineStore.deleteHeldTransaction(heldId);
   invalidateApiGetCache('${ApiConfig.apiBase}/api/v1/accounts');
   final data = _unwrap(resp);
   offlineStore.onLocalChange?.call();
@@ -2229,7 +2409,9 @@ Future<List<RecurringPaymentItem>> fetchUpcomingPayments({
   int offset = 0,
   String scope = 'near_term',
 }) async {
-  if (await isGuestSession()) return const [];
+  if (await useLocalPlanning() && await isGuestSession()) {
+    return _localUpcomingPayments(limit: limit, offset: offset);
+  }
   final query = Uri(
     queryParameters: {'limit': '$limit', 'offset': '$offset', 'scope': scope},
   ).query;
@@ -2246,18 +2428,40 @@ Future<List<RecurringPaymentItem>> fetchUpcomingPayments({
 Future<UpcomingPaymentsSummary> fetchUpcomingPaymentsSummary({
   String scope = 'near_term',
 }) async {
-  if (await isGuestSession()) {
-    return UpcomingPaymentsSummary.fromJson(const {
-      'as_of_date': '',
-      'total_count': 0,
-      'total_amount': 0,
-      'overdue_count': 0,
-      'overdue_amount': 0,
-      'due_today_count': 0,
-      'due_today_amount': 0,
-      'upcoming_count': 0,
-      'upcoming_amount': 0,
-    });
+  if (await useLocalPlanning() && await isGuestSession()) {
+    final items = await _localUpcomingPayments(limit: 100, offset: 0);
+    final today = DateTime.now();
+    final asOf =
+        '${today.year.toString().padLeft(4, '0')}-${today.month.toString().padLeft(2, '0')}-${today.day.toString().padLeft(2, '0')}';
+    var overdueCount = 0;
+    var overdueAmount = 0.0;
+    var dueTodayCount = 0;
+    var dueTodayAmount = 0.0;
+    var upcomingCount = 0;
+    var upcomingAmount = 0.0;
+    for (final item in items) {
+      if (item.daysUntilDue < 0) {
+        overdueCount += 1;
+        overdueAmount += item.amount;
+      } else if (item.daysUntilDue == 0) {
+        dueTodayCount += 1;
+        dueTodayAmount += item.amount;
+      } else {
+        upcomingCount += 1;
+        upcomingAmount += item.amount;
+      }
+    }
+    return UpcomingPaymentsSummary(
+      asOfDate: asOf,
+      totalCount: items.length,
+      totalAmount: overdueAmount + dueTodayAmount + upcomingAmount,
+      overdueCount: overdueCount,
+      overdueAmount: overdueAmount,
+      dueTodayCount: dueTodayCount,
+      dueTodayAmount: dueTodayAmount,
+      upcomingCount: upcomingCount,
+      upcomingAmount: upcomingAmount,
+    );
   }
   final query = Uri(queryParameters: {'scope': scope}).query;
   final body = await apiGet(
@@ -2283,6 +2487,14 @@ Future<RecurringSchedulePageResult> fetchRecurringSchedules({
   String? kind,
   String? status,
 }) async {
+  if (await useLocalPlanning()) {
+    return _localRecurringPage(
+      limit: limit,
+      offset: offset,
+      kind: kind,
+      status: status,
+    );
+  }
   final query = Uri(
     queryParameters: {
       'limit': '$limit',
@@ -2312,6 +2524,13 @@ Future<RecurringScheduleItem> updateRecurringSchedule(
   String id,
   Map<String, dynamic> values,
 ) async {
+  if (await vaultReady()) {
+    return RecurringScheduleItem.fromJson(
+      await _decorateRecurring(
+        await writePlanning('recurring', 'update', values, id: int.parse(id)),
+      ),
+    );
+  }
   final body = await apiPatch(
     '${ApiConfig.apiBase}/api/v1/recurring-schedules/$id',
     values,
@@ -2325,6 +2544,22 @@ Future<RecurringScheduleItem> runRecurringScheduleAction(
   String id,
   String action,
 ) async {
+  if (await vaultReady()) {
+    final current = await localPlanningRecord('recurring', int.parse(id));
+    if (current == null) {
+      throw const ApiException('Recurring schedule not found', 404);
+    }
+    return RecurringScheduleItem.fromJson(
+      await _decorateRecurring(
+        await writePlanning(
+          'recurring',
+          'update',
+          _localScheduleAction(current, action),
+          id: int.parse(id),
+        ),
+      ),
+    );
+  }
   final body = await apiPost(
     '${ApiConfig.apiBase}/api/v1/recurring-schedules/$id/$action',
     null,
@@ -2335,6 +2570,10 @@ Future<RecurringScheduleItem> runRecurringScheduleAction(
 }
 
 Future<void> deleteRecurringSchedule(String id) async {
+  if (await vaultReady()) {
+    await writePlanning('recurring', 'delete', const {}, id: int.parse(id));
+    return;
+  }
   await apiDelete('${ApiConfig.apiBase}/api/v1/recurring-schedules/$id');
 }
 
@@ -2370,7 +2609,7 @@ Future<BudgetPageResult> fetchBudgetPage({
     if (budgetPeriod != null && budgetPeriod != 'all') 'period': budgetPeriod,
     if (status != null && status != 'all') 'status': status,
   };
-  if (await isGuestSession() && await offlineStore.initialized) {
+  if (await useLocalPlanning()) {
     return _localBudgetPage(
       limit: limit,
       offset: offset,
@@ -2423,8 +2662,8 @@ Future<BudgetRow> createBudget({
   String? notes,
   String status = 'active',
 }) async {
-  if (await isGuestSession() && await offlineStore.initialized) {
-    final row = await offlineStore.mutate('budgets', 'create', {
+  if (await offlineStore.initialized) {
+    final row = await writePlanning('budgets', 'create', {
       'name': name,
       'amount': amount,
       'category_id': categoryId,
@@ -2469,8 +2708,8 @@ Future<BudgetRow> updateBudget({
   String? notes,
   String status = 'active',
 }) async {
-  if (await isGuestSession() && await offlineStore.initialized) {
-    final row = await offlineStore.mutate('budgets', 'update', {
+  if (await offlineStore.initialized) {
+    final row = await writePlanning('budgets', 'update', {
       'name': name,
       'amount': amount,
       'category_id': categoryId,
@@ -2503,8 +2742,8 @@ Future<BudgetRow> updateBudget({
 }
 
 Future<void> deleteBudget(String id) async {
-  if (await isGuestSession() && await offlineStore.initialized) {
-    await offlineStore.mutate('budgets', 'delete', const {}, id: int.parse(id));
+  if (await offlineStore.initialized) {
+    await writePlanning('budgets', 'delete', const {}, id: int.parse(id));
     return;
   }
   await apiDelete('${ApiConfig.apiBase}/api/v1/budgets/$id');
@@ -2513,13 +2752,25 @@ Future<void> deleteBudget(String id) async {
 /// Active goals only, sorted by priority then target date. Completed, paused
 /// and cancelled goals are not plans the user is still working on.
 Future<List<GoalRow>> fetchGoals() async {
+  if (await useLocalPlanning()) {
+    return _goalRowsFrom(
+      (await localPlanningRows('goals'))
+          .where(
+            (row) => '${row['status'] ?? 'ACTIVE'}'.toUpperCase() == 'ACTIVE',
+          )
+          .toList(),
+    );
+  }
   if (await isGuestSession()) return const [];
   final body = await apiGet('${ApiConfig.apiBase}/api/v1/goals?status=ACTIVE');
   final data = _unwrap(body);
   final raw = data is List ? data : _asList(data);
+  return _goalRowsFrom(raw.whereType<Map<String, dynamic>>().toList());
+}
+
+List<GoalRow> _goalRowsFrom(List<Map<String, dynamic>> raw) {
   final goals = <GoalRow>[];
   for (final g in raw) {
-    if (g is! Map<String, dynamic>) continue;
     final target = _num(g['target_amount'] ?? g['targetAmount']);
     final contributed = _num(g['contributed_amount'] ?? g['contributedAmount']);
     final achieved = _num(
@@ -2640,4 +2891,198 @@ Future<BudgetPageResult> _localBudgetPage({
       .map((row) => BudgetRow.fromJson(ledger.budget(row, today)))
       .toList();
   return BudgetPageResult(items: items, total: rows.length);
+}
+
+Future<RecurringSchedulePageResult> _localRecurringPage({
+  required int limit,
+  required int offset,
+  String? kind,
+  String? status,
+}) async {
+  final rows = <Map<String, dynamic>>[];
+  for (final row in await localPlanningRows('recurring')) {
+    final decorated = await _decorateRecurring(row);
+    final type = '${decorated['type'] ?? 'expense'}'.toLowerCase();
+    final rowStatus = '${decorated['status'] ?? 'ACTIVE'}'.toUpperCase();
+    if (kind != null && kind != 'all' && type != kind.toLowerCase()) continue;
+    if (status != null &&
+        status != 'all' &&
+        rowStatus != status.toUpperCase()) {
+      continue;
+    }
+    rows.add(decorated);
+  }
+  final items = rows
+      .skip(offset)
+      .take(limit)
+      .map(RecurringScheduleItem.fromJson)
+      .toList();
+  return RecurringSchedulePageResult(items: items, total: rows.length);
+}
+
+Future<Map<String, dynamic>> _decorateRecurring(
+  Map<String, dynamic> row,
+) async {
+  final next = Map<String, dynamic>.from(row);
+  final accountId = int.tryParse(
+    '${next['sourceAccountId'] ?? next['source_account_id'] ?? ''}',
+  );
+  final categoryId = int.tryParse(
+    '${next['categoryId'] ?? next['category_id'] ?? ''}',
+  );
+  if (accountId != null) {
+    final account = await offlineStore.record('accounts', accountId);
+    if (account != null) {
+      next['sourceAccountName'] = account['name'];
+      next['source_account_name'] = account['name'];
+    }
+  }
+  if (categoryId != null) {
+    final category = await offlineStore.record('categories', categoryId);
+    if (category != null) {
+      next['categoryName'] = category['name'];
+      next['category_name'] = category['name'];
+      next['categoryIcon'] = category['icon'];
+    }
+  }
+  return next;
+}
+
+Map<String, dynamic> _localScheduleAction(
+  Map<String, dynamic> current,
+  String action,
+) {
+  final nextRun = '${current['nextRunDate'] ?? current['next_run_date'] ?? ''}';
+  final frequency =
+      int.tryParse(
+        '${current['recurringFrequencyId'] ?? current['recurring_frequency_id'] ?? 3}',
+      ) ??
+      3;
+  final interval =
+      int.tryParse(
+        '${current['intervalCount'] ?? current['interval_count'] ?? 1}',
+      ) ??
+      1;
+  if (action == 'pause') {
+    return {'status': 'PAUSED', '_schedule_action': 'pause'};
+  }
+  if (action == 'resume') {
+    return {'status': 'ACTIVE', '_schedule_action': 'resume'};
+  }
+  if (action == 'skip') {
+    final skipped = _nextRecurringDate(nextRun, frequency, interval);
+    final end = '${current['endDate'] ?? current['end_date'] ?? ''}';
+    return {
+      'nextRunDate': skipped,
+      'next_run_date': skipped,
+      if (end.isNotEmpty && skipped.compareTo(end) > 0) 'status': 'COMPLETED',
+      '_schedule_action': 'skip',
+    };
+  }
+  throw ApiException('Unsupported schedule action', 400);
+}
+
+String _nextRecurringDate(String date, int frequencyId, int intervalCount) {
+  final current = DateTime.tryParse(date);
+  if (current == null) return date;
+  final interval = intervalCount < 1 ? 1 : intervalCount;
+  late final DateTime next;
+  if (frequencyId == 1) {
+    next = current.add(Duration(days: interval));
+  } else if (frequencyId == 2) {
+    next = current.add(Duration(days: 7 * interval));
+  } else if (frequencyId == 4) {
+    next = DateTime(current.year + interval, current.month, current.day);
+  } else {
+    final monthEnd = DateTime(current.year, current.month + 1, 0).day;
+    final target = DateTime(current.year, current.month + interval, 1);
+    final lastDay = DateTime(target.year, target.month + 1, 0).day;
+    final day = current.day == monthEnd
+        ? lastDay
+        : current.day > lastDay
+        ? lastDay
+        : current.day;
+    next = DateTime(target.year, target.month, day);
+  }
+  return '${next.year.toString().padLeft(4, '0')}-${next.month.toString().padLeft(2, '0')}-${next.day.toString().padLeft(2, '0')}';
+}
+
+Future<List<RecurringPaymentItem>> _localUpcomingPayments({
+  required int limit,
+  required int offset,
+}) async {
+  final today = DateTime.now();
+  final items = <RecurringPaymentItem>[];
+  for (final row in await localPlanningRows('recurring')) {
+    final decorated = await _decorateRecurring(row);
+    final schedule = RecurringScheduleItem.fromJson(decorated);
+    if (schedule.status != 'ACTIVE' || schedule.nextRunDate.isEmpty) continue;
+    final due = DateTime.tryParse(schedule.nextRunDate);
+    final days = due == null
+        ? 0
+        : DateTime(
+            due.year,
+            due.month,
+            due.day,
+          ).difference(DateTime(today.year, today.month, today.day)).inDays;
+    items.add(
+      RecurringPaymentItem.fromJson({
+        'id': schedule.id,
+        'name': schedule.description ?? schedule.categoryName,
+        'amount': schedule.amount,
+        'dueDate': schedule.nextRunDate,
+        'daysUntilDue': days,
+        'category': schedule.categoryName,
+        'categoryIcon': schedule.categoryIcon,
+        'createMode': schedule.createMode,
+        'sourceAccountId': schedule.sourceAccountId,
+        'categoryId': schedule.categoryId,
+        'paymentMethodId': schedule.paymentMethodId,
+        'destinationId': schedule.destinationId,
+        'destinationType': schedule.destinationType,
+        'transactionType': schedule.type,
+        'description': schedule.description,
+        'note': schedule.note,
+      }),
+    );
+  }
+  items.sort((a, b) => a.dueDate.compareTo(b.dueDate));
+  return items.skip(offset).take(limit).toList();
+}
+
+Future<TransactionDetail> _createLocalRecurringTransaction(
+  Map<String, dynamic> body, {
+  int? heldId,
+}) async {
+  final txn = await offlineStore.mutate(
+    'transactions',
+    'create',
+    {...body, '_local_only_recurring': true},
+    heldId: heldId,
+    queue: false,
+  );
+  final startDate = '${body['start_date'] ?? ''}';
+  await writePlanning('recurring', 'create', {
+    'sourceAccountId': body['source_account_id'],
+    'source_account_id': body['source_account_id'],
+    'categoryId': body['category_id'],
+    'category_id': body['category_id'],
+    'type': body['type'],
+    'amount': body['amount'],
+    'paymentMethodId': body['payment_method_id'],
+    'destinationId': body['destination_id'],
+    'destinationType': body['destination_type'],
+    'description': body['description'],
+    'note': body['note'],
+    'recurringFrequencyId': body['recurring_frequency_id'],
+    'intervalCount': body['interval_count'],
+    'startDate': startDate,
+    'endDate': body['end_date'],
+    'nextRunDate': startDate,
+    'createMode': body['create_mode'] ?? 'AUTO_CREATE',
+    'status': 'ACTIVE',
+    '_upload_transaction': body,
+    '_local_transaction_id': txn['id'],
+  });
+  return TransactionDetail.fromJson(txn);
 }
