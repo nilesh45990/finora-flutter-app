@@ -67,7 +67,7 @@ class _TransactionsPageState extends State<TransactionsPage>
   int _summaryLoadGeneration = 0;
 
   void _onOfflineRefreshed() {
-    if (mounted) _refresh();
+    if (mounted) _refresh(quiet: true);
   }
 
   @override
@@ -119,9 +119,10 @@ class _TransactionsPageState extends State<TransactionsPage>
     } catch (_) {}
   }
 
-  Future<void> _loadSummary() async {
+  /// Set [quiet] to keep the current figures visible until new ones arrive.
+  Future<void> _loadSummary({bool quiet = false}) async {
     final generation = ++_summaryLoadGeneration;
-    setState(() => _summaryLoading = true);
+    setState(() => _summaryLoading = !quiet || _summary == null);
     try {
       final summary = await fetchSummary(period: periodStore.value);
       if (!mounted || generation != _summaryLoadGeneration) return;
@@ -203,8 +204,8 @@ class _TransactionsPageState extends State<TransactionsPage>
     }
   }
 
-  Future<void> _refresh() async {
-    await Future.wait([_load(reset: true), _loadSummary()]);
+  Future<void> _refresh({bool quiet = false}) async {
+    await Future.wait([_load(reset: true), _loadSummary(quiet: quiet)]);
   }
 
   void _clearFilters() {

@@ -56,6 +56,9 @@ class UserProfileDetail {
 }
 
 Future<UserProfileDetail> getUserProfile() async {
+  if (await isGuestSession()) {
+    return const UserProfileDetail(authUserId: 0, fullName: 'Guest', email: '');
+  }
   final body = await apiGet('${ApiConfig.apiBase}/api/v1/users/me');
   final data = body is Map<String, dynamic> ? body['data'] ?? body : body;
   if (data is! Map<String, dynamic>) {

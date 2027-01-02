@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 
 import '../services/auth_api.dart';
+import '../services/app_lock_service.dart';
 import '../services/notifications_api.dart';
 import '../services/payments_api.dart';
 import '../state/period.dart';
@@ -344,7 +345,14 @@ class _AppShellState extends State<AppShell> {
     await logout();
     clearPremiumAccess();
     if (!mounted) return;
-    Navigator.of(context).pushNamedAndRemoveUntil('/login', (_) => false);
+    Navigator.of(context).pushNamedAndRemoveUntil('/dashboard', (_) => false);
+  }
+
+  Future<void> _lockApp() async {
+    final locked = await AppLockService.lockNow();
+    if (!locked && mounted) {
+      Navigator.of(context).pushNamed('/settings/security');
+    }
   }
 
   void _showMoreSheet() {
@@ -445,6 +453,14 @@ class _AppShellState extends State<AppShell> {
                   onTap: () {
                     Navigator.of(context).pop();
                     _go('settings');
+                  },
+                ),
+                _menuItem(
+                  icon: Icons.lock_rounded,
+                  label: 'Lock app',
+                  onTap: () {
+                    Navigator.of(context).pop();
+                    _lockApp();
                   },
                 ),
                 const Divider(height: 1, color: AppColors.line),

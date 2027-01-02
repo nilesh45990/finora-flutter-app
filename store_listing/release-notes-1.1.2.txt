@@ -1,0 +1,7 @@
+<en-US>
+• Start tracking as a guest without creating an account.
+• Manage accounts, categories, budgets and manual transactions offline.
+• Sync changes when you reconnect and review pending changes in Settings.
+• Track AI credit usage and get account help in chat.
+• Open email verification links directly in the app.
+</en-US>

@@ -63,6 +63,25 @@ import 'widgets/app_lock_gate.dart';
 import 'widgets/build_configuration_error.dart';
 
 final navigatorKey = GlobalKey<NavigatorState>();
+final _sessionRouteObserver = _SessionRouteObserver();
+
+class _SessionRouteObserver extends NavigatorObserver {
+  Route<dynamic>? topRoute;
+
+  @override
+  void didChangeTop(Route<dynamic> topRoute, Route<dynamic>? previousTopRoute) {
+    this.topRoute = topRoute;
+  }
+}
+
+Future<void> _resumeAfterUnlock() async {
+  try {
+    await resumeOfflineLogin();
+  } catch (error) {
+    offlineSyncStatus.value = 'Could not resume the saved session: $error';
+  }
+}
+
 const _messageSyncChannel = MethodChannel('com.hisabniti.app/message_sync');
 String? _pendingNativeRoute;
 bool _startupResolved = false;
@@ -75,7 +94,8 @@ String? _verificationTokenFromLink(String? name) {
   if (name == null) return null;
   try {
     final uri = Uri.parse(name);
-    final isVerifiedHost = uri.scheme == 'https' &&
+    final isVerifiedHost =
+        uri.scheme == 'https' &&
         uri.host == _verificationLinkHost &&
         (!uri.hasPort || uri.port == 443);
     final isLocalPath = !uri.hasScheme && !uri.hasAuthority;
@@ -132,8 +152,7 @@ void _openNativeRoute(String route) {
 }
 
 /// Route table mirroring the web router in finora-web/src/App.tsx.
-/// `/dashboard` is the authenticated home; anything unauthenticated
-/// starts at `/login`.
+/// Launch opens the local vault first. Login is optional.
 class FinoraApp extends StatelessWidget {
   const FinoraApp({super.key});
 
@@ -143,13 +162,12 @@ class FinoraApp extends StatelessWidget {
       title: Branding.productName,
       debugShowCheckedModeBanner: false,
       navigatorKey: navigatorKey,
-      navigatorObservers: [_crashScreenObserver],
+      navigatorObservers: [_crashScreenObserver, _sessionRouteObserver],
       onGenerateInitialRoutes: (name) => [
         MaterialPageRoute<void>(
           settings: const RouteSettings(name: '/'),
-          builder: (_) => _StartupGate(
-            verificationToken: _verificationTokenFromLink(name),
-          ),
+          builder: (_) =>
+              _StartupGate(verificationToken: _verificationTokenFromLink(name)),
         ),
       ],
       onGenerateRoute: (settings) {
@@ -164,11 +182,16 @@ class FinoraApp extends StatelessWidget {
       builder: (context, child) => MediaQuery.withClampedTextScaling(
         maxScaleFactor: AppTextSizes.maxTextScale,
         child: AppLockGate(
-          child: child ?? const SizedBox.shrink(),
+          onUnlocked: _resumeAfterUnlock,
           onSignedOut: () => navigatorKey.currentState?.pushNamedAndRemoveUntil(
+            '/dashboard',
+            (_) => false,
+          ),
+          onForgotPin: () => navigatorKey.currentState?.pushNamedAndRemoveUntil(
             '/login',
             (_) => false,
           ),
+          child: child ?? const SizedBox.shrink(),
         ),
       ),
       routes: {
@@ -291,9 +314,8 @@ class FinoraApp extends StatelessWidget {
   }
 }
 
-/// Shows a splash while checking the stored token, then routes to the
-/// dashboard when authenticated or login otherwise (like the web's
-/// protected routes + `isAuthenticated()` check).
+/// Shows a splash while opening the local session, then routes to the dashboard.
+/// App lock, when enabled, covers the dashboard until the PIN or biometrics succeed.
 class _StartupGate extends StatefulWidget {
   final String? verificationToken;
 
@@ -312,10 +334,12 @@ class _StartupGateState extends State<_StartupGate> {
 
   Future<void> _resolve() async {
     await periodStore.load();
-    final authed = await isAuthenticated();
-    signedIn.value = authed;
-    if (authed) unawaited(startOfflineSession());
-    final pendingOnboarding = authed && await hasPendingOnboarding();
+    await bootstrapLocalSession();
+    if (signedIn.value) {
+      unawaited(isAuthenticated());
+    }
+    unawaited(startOfflineSession());
+    final pendingOnboarding = signedIn.value && await hasPendingOnboarding();
     if (!mounted) return;
     final pendingRoute = _pendingNativeRoute;
     _pendingNativeRoute = null;
@@ -333,13 +357,11 @@ class _StartupGateState extends State<_StartupGate> {
       return;
     }
     Navigator.of(context).pushReplacementNamed(
-      authed && pendingRoute == '/message-imports'
+      signedIn.value && pendingRoute == '/message-imports'
           ? pendingRoute!
           : pendingOnboarding
           ? '/onboarding'
-          : authed
-          ? '/dashboard'
-          : '/login',
+          : '/dashboard',
     );
   }
 

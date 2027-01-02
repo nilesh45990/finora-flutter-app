@@ -53,6 +53,7 @@ class _SecuritySettingsPageState extends State<SecuritySettingsPage> {
       );
       if (pin == null || !mounted) return;
       await _runSave(() => AppLockService.enableWithPin(pin));
+      await AppLockService.lockNow();
       return;
     }
 
@@ -98,8 +99,9 @@ class _SecuritySettingsPageState extends State<SecuritySettingsPage> {
       builder: (_) => const _VerifyPinDialog(),
     );
     if (currentPin == null || !mounted) return;
-    if (!await AppLockService.verifyPin(currentPin)) {
-      _message('The current PIN is incorrect.');
+    final check = await AppLockService.verifyPin(currentPin);
+    if (!check.accepted) {
+      _message(pinCheckMessage(check));
       return;
     }
     if (!mounted) return;
@@ -151,7 +153,7 @@ class _SecuritySettingsPageState extends State<SecuritySettingsPage> {
     setState(() => _saving = true);
     await logout();
     if (!mounted) return;
-    Navigator.of(context).pushNamedAndRemoveUntil('/login', (_) => false);
+    Navigator.of(context).pushNamedAndRemoveUntil('/dashboard', (_) => false);
   }
 
   void _message(String message) {
@@ -220,9 +222,17 @@ class _SecuritySettingsPageState extends State<SecuritySettingsPage> {
             const SizedBox(height: 18),
             const Divider(height: 1),
             const SizedBox(height: 14),
+            OutlinedButton.icon(
+              onPressed: _saving ? null : AppLockService.lockNow,
+              icon: const Icon(Icons.lock_rounded),
+              label: const Text('Lock app now'),
+            ),
+            const SizedBox(height: 12),
             DropdownButtonFormField<AppLockTimeout>(
               initialValue: settings.timeout,
-              decoration: InputDecoration(labelText: 'Lock ${Branding.productName}'),
+              decoration: InputDecoration(
+                labelText: 'Lock ${Branding.productName}',
+              ),
               items: [
                 for (final timeout in AppLockTimeout.values)
                   DropdownMenuItem(value: timeout, child: Text(timeout.label)),
@@ -359,15 +369,21 @@ class _SecuritySettingsPageState extends State<SecuritySettingsPage> {
             ],
           ),
           const SizedBox(height: 16),
-          OutlinedButton.icon(
-            onPressed: _saving ? null : _signOut,
-            style: OutlinedButton.styleFrom(
-              foregroundColor: AppColors.dangerInk,
-              side: const BorderSide(color: AppColors.errorBorder),
+          if (signedIn.value)
+            OutlinedButton.icon(
+              onPressed: _saving ? null : _signOut,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.dangerInk,
+                side: const BorderSide(color: AppColors.errorBorder),
+              ),
+              icon: const Icon(Icons.logout_rounded),
+              label: const Text('Sign out of this device'),
+            )
+          else
+            FilledButton(
+              onPressed: () => Navigator.of(context).pushNamed('/login'),
+              child: const Text('Sign in or create an account'),
             ),
-            icon: const Icon(Icons.logout_rounded),
-            label: const Text('Sign out of this device'),
-          ),
         ],
       ),
     );

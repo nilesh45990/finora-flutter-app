@@ -8,9 +8,12 @@ import 'package:url_launcher/url_launcher_string.dart';
 
 import '../constants/api.dart';
 import '../constants/branding.dart';
+import '../offline/guest_claim.dart';
+import '../services/app_lock_service.dart';
 import '../services/auth_api.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_lock_gate.dart';
 import 'forgot_password_page.dart';
 
 /// Focused login form.
@@ -47,9 +50,73 @@ class _LoginPageState extends State<LoginPage> {
   final _passwordController = TextEditingController();
   bool _obscurePassword = true;
   bool _isLoading = false;
+  bool _hasOfflineSession = false;
+  bool _offlineSessionLoaded = false;
+  bool _passwordSelected = false;
+  bool _biometricsEnabled = false;
   String _error = '';
   bool _suggestPasswordReset = false;
   _LoginLockout? _lockout;
+
+  @override
+  void initState() {
+    super.initState();
+    _error = takeSessionNotice() ?? '';
+    _loadOfflineSession();
+  }
+
+  Future<void> _loadOfflineSession() async {
+    try {
+      final available = await hasOfflineLoginSession();
+      final settings = await AppLockService.load();
+      final user = available ? await getStoredUser() : null;
+      if (!mounted) return;
+      setState(() {
+        _hasOfflineSession = available;
+        _biometricsEnabled = settings.biometricsEnabled;
+        if (_emailController.text.isEmpty && available) {
+          _emailController.text = user?['email']?.toString() ?? '';
+        }
+      });
+    } catch (_) {
+      // Password login must stay available if device storage cannot be read.
+    } finally {
+      if (mounted) setState(() => _offlineSessionLoaded = true);
+    }
+  }
+
+  Future<void> _loginOffline() async {
+    final unlocked = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (routeContext) => AppLockGate(
+          requireUnlock: true,
+          child: const Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          ),
+          onSignedOut: () => Navigator.of(routeContext).pop(false),
+          onUnlocked: () async {
+            try {
+              await resumeOfflineLogin();
+              if (routeContext.mounted) Navigator.of(routeContext).pop(true);
+            } catch (_) {
+              if (routeContext.mounted) Navigator.of(routeContext).pop(false);
+            }
+          },
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (unlocked == true) {
+      Navigator.of(context).pushReplacementNamed('/dashboard');
+    } else {
+      await _loadOfflineSession();
+      if (mounted && _hasOfflineSession) {
+        setState(
+          () => _error = 'Could not open your offline session. Try again.',
+        );
+      }
+    }
+  }
 
   @override
   void dispose() {
@@ -81,6 +148,8 @@ class _LoginPageState extends State<LoginPage> {
     try {
       await login(email: _trimmedEmail, password: _passwordController.text);
       TextInput.finishAutofillContext();
+      if (!mounted) return;
+      await claimGuestDataAfterSignIn(context);
       if (!mounted) return;
       Navigator.of(context).pushReplacementNamed('/dashboard');
     } on ApiException catch (err) {
@@ -118,7 +187,11 @@ class _LoginPageState extends State<LoginPage> {
         });
       }
       setState(() {
-        _error = err.message.isNotEmpty ? err.message : 'Login failed';
+        _error = err.status == 0 && !_hasOfflineSession
+            ? 'Offline unlock is unavailable on this device. Sign in online once and enable App lock in Security.'
+            : err.message.isNotEmpty
+            ? err.message
+            : 'Login failed';
         _isLoading = false;
       });
     } catch (err) {
@@ -209,6 +282,50 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   Widget _buildForm(bool isWide) {
+    if (_offlineSessionLoaded && _hasOfflineSession && !_passwordSelected) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            'Welcome back.',
+            style: AppTheme.authHeading(AppTextSizes.displayLarge),
+          ),
+          const SizedBox(height: 12),
+          const Text('Choose how to sign in.'),
+          const SizedBox(height: 24),
+          FilledButton.icon(
+            onPressed: _loginOffline,
+            icon: const Icon(Icons.fingerprint_rounded),
+            label: Text(
+              _biometricsEnabled ? 'Use PIN or biometrics' : 'Use PIN',
+            ),
+          ),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: () => setState(() => _passwordSelected = true),
+            icon: const Icon(Icons.password_rounded),
+            label: const Text('Use email and password'),
+          ),
+          if (_error.isNotEmpty) ...[const SizedBox(height: 12), Text(_error)],
+        ],
+      );
+    }
+    if (_hasOfflineSession) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextButton(
+            onPressed: _isLoading
+                ? null
+                : () => setState(() => _passwordSelected = false),
+            child: const Text('Choose another sign in method'),
+          ),
+          AutofillGroup(child: _buildFormFields(isWide)),
+        ],
+      );
+    }
     return AutofillGroup(child: _buildFormFields(isWide));
   }
 
@@ -403,6 +520,20 @@ class _LoginPageState extends State<LoginPage> {
                 ),
               ],
             ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Center(
+          child: TextButton(
+            onPressed: _isLoading
+                ? null
+                : () async {
+                    await bootstrapLocalSession();
+                    if (!mounted) return;
+                    Navigator.of(context)
+                        .pushNamedAndRemoveUntil('/dashboard', (_) => false);
+                  },
+            child: const Text('Continue without an account'),
           ),
         ),
       ],

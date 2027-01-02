@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 
 import '../utils/haptics.dart';
 import '../constants/budgets.dart';
+import '../offline/offline_store.dart';
 import '../services/dashboard_api.dart';
 import '../state/period.dart';
 import '../theme/app_colors.dart';
@@ -63,6 +64,7 @@ class _BudgetPageState extends State<BudgetPage>
   void initState() {
     super.initState();
     periodStore.addListener(_onPeriodChanged);
+    offlineStore.refreshed.addListener(_onPeriodChanged);
     _scrollController.addListener(_onScroll);
     _loadCategories();
     _loadBudgetPresetAvailability();
@@ -72,6 +74,7 @@ class _BudgetPageState extends State<BudgetPage>
   @override
   void dispose() {
     periodStore.removeListener(_onPeriodChanged);
+    offlineStore.refreshed.removeListener(_onPeriodChanged);
     _scrollController.removeListener(_onScroll);
     _searchDebounce?.cancel();
     _searchController.dispose();

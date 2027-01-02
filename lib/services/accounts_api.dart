@@ -1,4 +1,5 @@
 import '../constants/api.dart';
+import '../offline/local_reports.dart';
 import '../offline/offline_store.dart';
 import '../state/period.dart';
 import '../utils/coercion.dart';
@@ -371,8 +372,15 @@ Future<AccountsSummary> _localAccountsSummary(PeriodSelection period) async {
       }
     }
     final balance = parseDouble(account['current_balance']);
-    final currentBalance = balance - afterCurrent;
-    final previousBalance = balance - afterPrevious;
+    // Like the server, an account has no balance before it was added.
+    final currentBalance =
+        accountExistedBy(account, end.subtract(const Duration(days: 1)))
+        ? balance - afterCurrent
+        : 0.0;
+    final previousBalance =
+        accountExistedBy(account, start.subtract(const Duration(days: 1)))
+        ? balance - afterPrevious
+        : 0.0;
     double? percent(double now, double before) =>
         before == 0 ? null : (now - before) / before * 100;
     String direction(double value) => value > 0

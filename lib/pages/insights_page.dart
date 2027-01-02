@@ -5,6 +5,9 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 
 import '../constants/branding.dart';
+import '../constants/api.dart';
+import '../offline/offline_store.dart';
+import '../services/auth_api.dart';
 import '../services/dashboard_api.dart';
 import '../services/payments_api.dart';
 import '../state/period.dart';
@@ -12,6 +15,7 @@ import '../theme/app_colors.dart';
 import '../widgets/loading_skeleton.dart';
 import '../widgets/ai_consent_sheet.dart';
 import '../widgets/app_shell.dart';
+import '../widgets/cloud_feature_gate.dart';
 import '../widgets/dashboard_widgets.dart';
 
 const int _insightsPageSize = 12;
@@ -50,6 +54,17 @@ class _InsightsPageState extends State<InsightsPage> {
   final Map<String, AiInsightNarrative> _aiExplanations = {};
   final Map<String, GlobalKey> _insightKeys = {};
   AiInsightNarrative? _aiSummary;
+  String? _coachText;
+
+  Future<String?> _loadCoach() async {
+    final response = await apiPost(
+      '${ApiConfig.apiBase}/api/v1/coach/explain',
+      <String, dynamic>{},
+    );
+    final data = response is Map ? response['data'] : null;
+    return data is Map ? data['responseText']?.toString() : null;
+  }
+
   bool _isPaid = false;
   bool _aiSummaryLoading = false;
 
@@ -65,6 +80,7 @@ class _InsightsPageState extends State<InsightsPage> {
   void initState() {
     super.initState();
     periodStore.addListener(_onPeriodChanged);
+    offlineStore.refreshed.addListener(_onPeriodChanged);
     _scrollController.addListener(_onScroll);
     _load();
   }
@@ -72,6 +88,7 @@ class _InsightsPageState extends State<InsightsPage> {
   @override
   void dispose() {
     periodStore.removeListener(_onPeriodChanged);
+    offlineStore.refreshed.removeListener(_onPeriodChanged);
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
     super.dispose();
@@ -133,6 +150,9 @@ class _InsightsPageState extends State<InsightsPage> {
         capture(fetchGoals()),
         capture(fetchHealthScore(period: period)),
         capture(getAccessSnapshot()),
+        if (period.mode == PeriodMode.month &&
+            period.month == currentMonthToken())
+          capture(_loadCoach()),
       ]);
       if (!mounted || generation != _generation) return;
       final summary = results[0];
@@ -169,6 +189,7 @@ class _InsightsPageState extends State<InsightsPage> {
         _health = results[5] is HealthScore ? results[5] as HealthScore : null;
         _isPaid = access?.active == true;
         _aiSummary = aiSummary;
+        _coachText = results.length > 7 ? results[7] as String? : null;
         _insights = feed.items;
         _insightDisclaimer = feed.disclaimer;
         _insightDisclaimerVersion = feed.disclaimerVersion;
@@ -281,10 +302,7 @@ class _InsightsPageState extends State<InsightsPage> {
       _interactionError = null;
     });
     try {
-      final summary = await withAiConsent(
-        context,
-        generateWeeklyAiSummary,
-      );
+      final summary = await withAiConsent(context, generateWeeklyAiSummary);
       if (mounted) setState(() => _aiSummary = summary);
     } catch (error) {
       if (mounted) setState(() => _interactionError = '$error');
@@ -351,6 +369,18 @@ class _InsightsPageState extends State<InsightsPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (!signedIn.value) {
+      return AppShell(
+        title: 'Financial Insights',
+        sub: 'Your financial picture, priorities, and next best moves',
+        selectedId: 'insights',
+        body: const CloudFeatureGate(
+          title: 'AI Financial Coach needs an account',
+          message: 'Insights and coaching run in the cloud. Your local tracking still works offline. Sign in to use this feature.',
+          guest: true,
+        ),
+      );
+    }
     return AppShell(
       title: 'Financial Insights',
       sub: 'Your financial picture, priorities, and next best moves',
@@ -614,6 +644,7 @@ class _InsightsPageState extends State<InsightsPage> {
       headline = 'Let’s create more breathing room';
       body = 'Start with the highest-impact action below, then review progress next period.';
     }
+    if (_coachText?.isNotEmpty == true) body = _coachText!;
 
     return Container(
       padding: const EdgeInsets.all(22),

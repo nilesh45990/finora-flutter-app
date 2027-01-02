@@ -276,6 +276,13 @@ Future<SubscriptionPlanMatrix> getSubscriptionPlans() async {
 }
 
 Future<AccessSnapshot> getAccessSnapshot() async {
+  if (await isGuestSession()) {
+    return AccessSnapshot.fromJson(const {
+      'plan': 'free',
+      'active': false,
+      'storeAccountToken': '',
+    });
+  }
   final response = await apiGet('${ApiConfig.apiBase}/api/v1/payments/access');
   final snapshot = AccessSnapshot.fromJson(_dataMap(response));
   await _publishAccess(snapshot);
@@ -297,7 +304,8 @@ Future<String> startStoreCheckout({
       'replaces_purchase_token': ?replacesPurchaseToken,
     },
   );
-  final accountToken = _dataMap(response)['storeAccountToken']?.toString() ?? '';
+  final accountToken =
+      _dataMap(response)['storeAccountToken']?.toString() ?? '';
   if (accountToken.isEmpty) {
     throw const FormatException('The server returned an invalid response');
   }

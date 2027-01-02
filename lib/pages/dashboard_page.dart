@@ -89,8 +89,10 @@ class _DashboardPageState extends State<DashboardPage> {
 
   bool _alive = true;
 
+  int _loadGeneration = 0;
+
   void _onOfflineRefreshed() {
-    if (mounted) _load();
+    if (mounted) _load(quiet: _status == _DashboardStatus.ready);
   }
 
   @override
@@ -114,45 +116,55 @@ class _DashboardPageState extends State<DashboardPage> {
     _load();
   }
 
-  Future<void> _load() async {
+  /// Set [quiet] to keep the current figures visible until new ones arrive.
+  Future<void> _load({bool quiet = false}) async {
     final period = periodStore.value;
+    final generation = ++_loadGeneration;
+    // Ignore results from an earlier load or a different period.
+    bool superseded() =>
+        !_alive ||
+        generation != _loadGeneration ||
+        periodStore.value.key != period.key;
+    // A load of a new period always clears the previous period's figures.
+    final reset = !quiet || _loadedPeriodKey != period.key;
     // Reset everything like the web effect does on period change.
-    setState(() {
-      _status = _DashboardStatus.loading;
-      _gateError = null;
-      _summary = null;
-      _summaryError = null;
-      _categories = null;
-      _categoriesError = null;
-      _insights = const [];
-      _insightsError = null;
-      _recentTxns = const [];
-      _hasAccounts = false;
-      _hasTransactions = false;
-      _bills = null;
-      _billsSummary = null;
-      _billsError = null;
-      _billsSummaryError = null;
-      _budgets = const [];
-      _budgetsError = null;
-      _budgetsLoading = true;
-      _goals = const [];
-      _goalsLoading = true;
-      _goalsError = null;
-      _health = null;
-      _healthLoading = true;
-      _overview = null;
-      _overviewError = null;
-      _overviewLoading = false;
-      _loadedPeriodKey = null;
-    });
+    if (reset) {
+      setState(() {
+        _status = _DashboardStatus.loading;
+        _gateError = null;
+        _summary = null;
+        _summaryError = null;
+        _categories = null;
+        _categoriesError = null;
+        _insights = const [];
+        _insightsError = null;
+        _recentTxns = const [];
+        _hasAccounts = false;
+        _hasTransactions = false;
+        _bills = null;
+        _billsSummary = null;
+        _billsError = null;
+        _billsSummaryError = null;
+        _budgets = const [];
+        _budgetsError = null;
+        _budgetsLoading = true;
+        _goals = const [];
+        _goalsLoading = true;
+        _goalsError = null;
+        _health = null;
+        _healthLoading = true;
+        _overview = null;
+        _overviewError = null;
+        _overviewLoading = false;
+        _loadedPeriodKey = null;
+      });
+    }
     try {
       final gateResults = await Future.wait([
         fetchRecentTransactions(period: period),
         fetchAccounts(),
       ]);
-      if (!_alive) return;
-      if (periodStore.value.key != period.key) return;
+      if (superseded()) return;
       final recent =
           gateResults[0] as ({List<TxnItem> items, int total, bool hasMore});
       final accounts = gateResults[1] as List<AccountOption>;
@@ -199,11 +211,16 @@ class _DashboardPageState extends State<DashboardPage> {
         capture(fetchGoals()),
         capture(fetchHealthScore(period: period)),
       ]);
-      if (!_alive) return;
-      // Ignore stale responses from a superseded period load.
-      if (periodStore.value.key != period.key) return;
+      if (superseded()) return;
       setState(() {
         _loadedPeriodKey = period.key;
+        _summaryError = null;
+        _categoriesError = null;
+        _insightsError = null;
+        _billsError = null;
+        _billsSummaryError = null;
+        _budgetsError = null;
+        _goalsError = null;
         final summary = results[0];
         if (summary is DashboardSummary) {
           _summary = summary;
@@ -255,9 +272,9 @@ class _DashboardPageState extends State<DashboardPage> {
         }
         _healthLoading = false;
       });
-      await _loadOverview();
+      await _loadOverview(quiet: !reset);
     } on ApiException catch (err) {
-      if (!_alive) return;
+      if (superseded()) return;
       // Gate failure (transactions check) -> error gate like web.
       if (_status == _DashboardStatus.loading) {
         setState(() {
@@ -271,7 +288,7 @@ class _DashboardPageState extends State<DashboardPage> {
         setState(() => _summaryError = err.message);
       }
     } catch (err) {
-      if (!_alive) return;
+      if (superseded()) return;
       setState(() {
         _status = _DashboardStatus.error;
         _gateError = '$err';
@@ -282,21 +299,27 @@ class _DashboardPageState extends State<DashboardPage> {
     }
   }
 
-  Future<void> _loadOverview() async {
+  Future<void> _loadOverview({bool quiet = false}) async {
     if (_status != _DashboardStatus.ready) return;
     final period = periodStore.value;
+    final overviewPeriod = _overviewPeriod;
     setState(() {
-      _overview = null;
-      _overviewLoading = true;
+      if (!quiet) {
+        _overview = null;
+        _overviewLoading = true;
+      }
       _overviewError = null;
     });
     try {
       final data = await fetchExpenseOverview(
         period: period,
-        overviewPeriod: _overviewPeriod,
+        overviewPeriod: overviewPeriod,
       );
-      if (!_alive) return;
-      if (periodStore.value.key != period.key) return;
+      if (!_alive ||
+          periodStore.value.key != period.key ||
+          overviewPeriod != _overviewPeriod) {
+        return;
+      }
       setState(() {
         _overview = data;
         _overviewLoading = false;

@@ -12,6 +12,7 @@ import '../theme/app_colors.dart';
 import '../widgets/ai_consent_sheet.dart';
 import '../widgets/app_shell.dart';
 import '../widgets/chat_account_recovery.dart';
+import '../widgets/cloud_feature_gate.dart';
 
 const int _historyPageSize = 10;
 const int _liabilityPaymentCategoryId = 10;
@@ -584,6 +585,18 @@ class _ChatTransactionsPageState extends State<ChatTransactionsPage> {
         if (_quickFlow == null) _composer(),
       ],
     );
+    if (!signedIn.value) {
+      return const AppShell(
+        title: 'Chat Agent',
+        sub: 'Record transactions in your own words',
+        selectedId: 'chat-transactions',
+        body: CloudFeatureGate(
+          title: 'Chat Agent needs an account',
+          message: 'AI chat runs in the cloud. You can still add expenses manually while offline. Sign in to use this feature.',
+          guest: true,
+        ),
+      );
+    }
     return AppShell(
       title: 'Chat Agent',
       sub: 'Record transactions in your own words',

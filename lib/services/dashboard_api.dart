@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:intl/intl.dart';
 
 import '../constants/api.dart';
+import '../offline/local_reports.dart';
 import '../offline/offline_store.dart';
 import '../state/period.dart';
 import '../utils/coercion.dart';
@@ -2019,6 +2020,9 @@ Future<TransactionDetail> createTransactionApi({
 }
 
 Future<DashboardSummary> fetchSummary({required PeriodSelection period}) async {
+  if (await offlineStore.initialized) {
+    return DashboardSummary.fromJson(await localDashboardSummary(period));
+  }
   final body = await apiGet(
     '${ApiConfig.apiBase}/api/v1/dashboard/summary?${_pq(period)}',
   );
@@ -2036,10 +2040,13 @@ Future<ExpenseOverview> fetchExpenseOverview({
   final extra = period.mode == PeriodMode.month
       ? '&period=$overviewPeriod'
       : '';
-  final body = await apiGet(
-    '${ApiConfig.apiBase}/api/v1/dashboard/expense-overview?${_pq(period)}$extra',
-  );
-  final data = _unwrap(body);
+  final data = await offlineStore.initialized
+      ? (await localLedger()).expenseOverview(period, overviewPeriod)
+      : _unwrap(
+          await apiGet(
+            '${ApiConfig.apiBase}/api/v1/dashboard/expense-overview?${_pq(period)}$extra',
+          ),
+        );
   if (data is! Map<String, dynamic>) {
     return const ExpenseOverview(start: '', end: '', points: []);
   }
@@ -2059,10 +2066,13 @@ Future<ExpenseOverview> fetchExpenseOverview({
 Future<CategoryData> fetchExpenseCategories({
   required PeriodSelection period,
 }) async {
-  final body = await apiGet(
-    '${ApiConfig.apiBase}/api/v1/dashboard/expense-category?${_pq(period)}',
-  );
-  final data = _unwrap(body);
+  final dynamic data = await offlineStore.initialized
+      ? (await localLedger()).expenseCategories(period)
+      : _unwrap(
+          await apiGet(
+            '${ApiConfig.apiBase}/api/v1/dashboard/expense-category?${_pq(period)}',
+          ),
+        );
   final map = data is Map<String, dynamic> ? data : <String, dynamic>{};
   final raw = _asList(
     data is List ? data : (map['items'] ?? map['categories'] ?? data),
@@ -2136,6 +2146,15 @@ Future<InsightFeedPage> fetchInsightFeed({
   int limit = 12,
   int offset = 0,
 }) async {
+  if (await isGuestSession()) {
+    return const InsightFeedPage(
+      items: [],
+      total: 0,
+      hasMore: false,
+      disclaimer: '',
+      disclaimerVersion: '',
+    );
+  }
   final params = {...period.toQuery(), 'limit': '$limit', 'offset': '$offset'};
   final body = await apiGet(
     '${ApiConfig.apiBase}/api/v1/insights?${Uri(queryParameters: params).query}',
@@ -2177,6 +2196,7 @@ Future<void> dismissInsight(String id) async {
 }
 
 Future<AiInsightNarrative?> fetchLatestWeeklyAiSummary() async {
+  if (await isGuestSession()) return null;
   final body = await apiGet('${ApiConfig.apiBase}/api/v1/ai-summaries/latest');
   final data = _unwrap(body);
   return data is Map<String, dynamic>
@@ -2209,6 +2229,7 @@ Future<List<RecurringPaymentItem>> fetchUpcomingPayments({
   int offset = 0,
   String scope = 'near_term',
 }) async {
+  if (await isGuestSession()) return const [];
   final query = Uri(
     queryParameters: {'limit': '$limit', 'offset': '$offset', 'scope': scope},
   ).query;
@@ -2225,6 +2246,19 @@ Future<List<RecurringPaymentItem>> fetchUpcomingPayments({
 Future<UpcomingPaymentsSummary> fetchUpcomingPaymentsSummary({
   String scope = 'near_term',
 }) async {
+  if (await isGuestSession()) {
+    return UpcomingPaymentsSummary.fromJson(const {
+      'as_of_date': '',
+      'total_count': 0,
+      'total_amount': 0,
+      'overdue_count': 0,
+      'overdue_amount': 0,
+      'due_today_count': 0,
+      'due_today_amount': 0,
+      'upcoming_count': 0,
+      'upcoming_amount': 0,
+    });
+  }
   final query = Uri(queryParameters: {'scope': scope}).query;
   final body = await apiGet(
     '${ApiConfig.apiBase}/api/v1/dashboard/upcoming-bills/summary?$query',
@@ -2336,11 +2370,25 @@ Future<BudgetPageResult> fetchBudgetPage({
     if (budgetPeriod != null && budgetPeriod != 'all') 'period': budgetPeriod,
     if (status != null && status != 'all') 'status': status,
   };
+  if (await isGuestSession() && await offlineStore.initialized) {
+    return _localBudgetPage(
+      limit: limit,
+      offset: offset,
+      search: search,
+      categoryId: categoryId,
+      budgetPeriod: budgetPeriod,
+      status: status,
+    );
+  }
   final body = await apiGet(
     '${ApiConfig.apiBase}/api/v1/budgets?${Uri(queryParameters: params).query}',
   );
+  // The server owns budget settings; spending comes from this device's ledger.
+  final ledger = await offlineStore.initialized ? await localLedger() : null;
+  final today = DateTime.now();
   final items = _asList(_unwrap(body))
       .whereType<Map<String, dynamic>>()
+      .map((json) => ledger?.budget(json, today) ?? json)
       .map(BudgetRow.fromJson)
       .toList();
   var total = items.length;
@@ -2375,6 +2423,22 @@ Future<BudgetRow> createBudget({
   String? notes,
   String status = 'active',
 }) async {
+  if (await isGuestSession() && await offlineStore.initialized) {
+    final row = await offlineStore.mutate('budgets', 'create', {
+      'name': name,
+      'amount': amount,
+      'category_id': categoryId,
+      'period': period,
+      'budget_type': budgetType,
+      'start_date': startDate,
+      'end_date': endDate,
+      'alert_thresholds': alertThresholds,
+      'notes': notes,
+      'status': status,
+    });
+    final ledger = await localLedger();
+    return BudgetRow.fromJson(ledger.budget(row, DateTime.now()));
+  }
   final body = await apiPost('${ApiConfig.apiBase}/api/v1/budgets', {
     'name': name,
     'amount': amount,
@@ -2405,6 +2469,22 @@ Future<BudgetRow> updateBudget({
   String? notes,
   String status = 'active',
 }) async {
+  if (await isGuestSession() && await offlineStore.initialized) {
+    final row = await offlineStore.mutate('budgets', 'update', {
+      'name': name,
+      'amount': amount,
+      'category_id': categoryId,
+      'period': period,
+      'budget_type': budgetType,
+      'start_date': startDate,
+      'end_date': endDate,
+      'alert_thresholds': alertThresholds,
+      'notes': notes,
+      'status': status,
+    }, id: int.parse(id));
+    final ledger = await localLedger();
+    return BudgetRow.fromJson(ledger.budget(row, DateTime.now()));
+  }
   final body = await apiPatch('${ApiConfig.apiBase}/api/v1/budgets/$id', {
     'name': name,
     'amount': amount,
@@ -2423,12 +2503,17 @@ Future<BudgetRow> updateBudget({
 }
 
 Future<void> deleteBudget(String id) async {
+  if (await isGuestSession() && await offlineStore.initialized) {
+    await offlineStore.mutate('budgets', 'delete', const {}, id: int.parse(id));
+    return;
+  }
   await apiDelete('${ApiConfig.apiBase}/api/v1/budgets/$id');
 }
 
 /// Active goals only, sorted by priority then target date. Completed, paused
 /// and cancelled goals are not plans the user is still working on.
 Future<List<GoalRow>> fetchGoals() async {
+  if (await isGuestSession()) return const [];
   final body = await apiGet('${ApiConfig.apiBase}/api/v1/goals?status=ACTIVE');
   final data = _unwrap(body);
   final raw = data is List ? data : _asList(data);
@@ -2491,6 +2576,7 @@ double? _optNum(Map<String, dynamic> json, String camel, String snake) {
 }
 
 Future<HealthScore?> fetchHealthScore({required PeriodSelection period}) async {
+  if (await isGuestSession()) return null;
   final body = await apiGet(
     '${ApiConfig.apiBase}/api/v1/financial-health-score?${_pq(period)}',
   );
@@ -2515,4 +2601,43 @@ Future<HealthScore?> fetchHealthScore({required PeriodSelection period}) async {
           ),
     ],
   );
+}
+
+Future<BudgetPageResult> _localBudgetPage({
+  required int limit,
+  required int offset,
+  String? search,
+  String? categoryId,
+  String? budgetPeriod,
+  String? status,
+}) async {
+  final ledger = await localLedger();
+  final today = DateTime.now();
+  final query = search?.trim().toLowerCase() ?? '';
+  final rows = (await offlineStore.rows('budgets')).where((row) {
+    if (categoryId != null &&
+        categoryId.isNotEmpty &&
+        '${row['category_id']}' != categoryId) {
+      return false;
+    }
+    if (budgetPeriod != null &&
+        budgetPeriod != 'all' &&
+        '${row['period']}' != budgetPeriod) {
+      return false;
+    }
+    if (status != null && status != 'all' && '${row['status']}' != status) {
+      return false;
+    }
+    if (query.isNotEmpty &&
+        !'${row['name'] ?? ''}'.toLowerCase().contains(query)) {
+      return false;
+    }
+    return true;
+  }).toList();
+  final items = rows
+      .skip(offset)
+      .take(limit)
+      .map((row) => BudgetRow.fromJson(ledger.budget(row, today)))
+      .toList();
+  return BudgetPageResult(items: items, total: rows.length);
 }

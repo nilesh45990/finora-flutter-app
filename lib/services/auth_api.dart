@@ -14,11 +14,14 @@ import '../offline/offline_sync.dart';
 import '../constants/features.dart';
 import '../main.dart' show navigatorKey;
 import '../utils/unique_id.dart';
+import 'app_lock_service.dart';
 import 'onboarding_progress.dart';
+import 'session_store.dart';
 
 const String _tokenKey = 'finora.token';
 const String _refreshTokenKey = 'finora.refreshToken';
 const String _userKey = 'finora.user';
+const String _sessionOwnerKey = 'finora.sessionOwner';
 const String _pendingVerificationEmailKey = 'finora.pendingVerificationEmail';
 const String _installationIdKey = 'finora.installationId';
 const FlutterSecureStorage _credentialStorage = FlutterSecureStorage();
@@ -28,6 +31,12 @@ const MethodChannel _messageSyncChannel = MethodChannel(
 Future<void>? _credentialMigration;
 
 const Duration _requestTimeout = Duration(seconds: 30);
+
+/// How long to wait for a newer report before showing the saved copy.
+const Duration _staleReadWait = Duration(seconds: 5);
+
+/// Changes here do not affect accounts, transactions or other reports.
+const _isolatedReadRoots = {'notifications', 'insights'};
 
 /// For AI generation, receipt scans and file exports. Longer than the server's
 /// own 60-second AI limit so its error message can still reach the user.
@@ -48,6 +57,10 @@ const String _connectionMessage =
     "You're offline or the connection is slow. Please try again.";
 const String _serverUnavailableMessage =
     'The server is temporarily unavailable. Please try again.';
+const String _sessionEndedMessage =
+    'Your session has ended. Sign in again to continue.';
+const String _pendingChangesKeptMessage =
+    'Changes you made offline are still saved on this device.';
 const String _uncertainWriteMessage =
     'The connection was lost before we got a reply. Check whether your change was saved before trying again.';
 
@@ -80,22 +93,47 @@ class ApiDownload {
   const ApiDownload({required this.bytes, required this.contentType});
 }
 
-/// Centralized 401 handler: clears stored auth and redirects to /login.
-/// Uses [navigatorKey] so it works without a BuildContext.
-Future<void> handleUnauthorized() async {
-  // A server session can expire while the local vault remains available.
-  if (offlineStore.ready) return;
-  await clearAuth();
-  final navigator = navigatorKey.currentState;
-  if (navigator != null) {
-    navigator.pushNamedAndRemoveUntil('/login', (_) => false);
-  }
+String? _sessionNotice;
+Future<void>? _endingSession;
+
+/// Returns why the server ended the session, once, for the login page.
+String? takeSessionNotice() {
+  final notice = _sessionNotice;
+  _sessionNotice = null;
+  return notice;
 }
 
-/// True only when the session has really ended. Network failures, rate limits
-/// and server errors are temporary and must never sign the user out.
+/// Ends a session the server explicitly rejected and opens /login. Concurrent
+/// requests share one run. The PIN stays for when the same account returns.
+/// Uses [navigatorKey] so it works without a BuildContext.
+Future<void> handleUnauthorized() =>
+    _endingSession ??= _endRejectedSession(openLogin: true).whenComplete(() {
+      _endingSession = null;
+    });
+
+Future<void> _endRejectedSession({required bool openLogin}) async {
+  if (!await hasStoredCredentials()) return;
+  final hasPendingChanges =
+      offlineStore.ready && (await offlineStore.pending()).isNotEmpty;
+  // Remember whose PIN this is, including for sessions saved by older versions.
+  final owner = _ownerId(await getStoredUser());
+  if (owner != null) {
+    await _credentialStorage.write(key: _sessionOwnerKey, value: owner);
+  }
+  await clearAuth();
+  _sessionNotice = hasPendingChanges
+      ? '$_sessionEndedMessage $_pendingChangesKeptMessage'
+      : _sessionEndedMessage;
+  if (!openLogin) return;
+  navigatorKey.currentState?.pushNamedAndRemoveUntil('/login', (_) => false);
+}
+
+/// True only when the refresh token was explicitly rejected. Network failures,
+/// rate limits and server errors are temporary and must never sign the user out.
 bool _isSessionEnded(Object error) =>
-    error is ApiException && error.status == _unauthorizedStatus;
+    error is ApiException &&
+    error.status == _unauthorizedStatus &&
+    error.code != 'SESSION_CHANGED';
 
 /// Applies a timeout and turns connection failures into a readable error.
 /// [isWrite] marks requests that may have been saved despite a lost reply.
@@ -164,12 +202,15 @@ Future<void> setToken(
 ]) async {
   await _ensureCredentialMigration();
   final prefs = await SharedPreferences.getInstance();
+  await _clearLockOfPreviousOwner(user);
   await _credentialStorage.write(key: _tokenKey, value: token);
   if (refreshToken != null && refreshToken.isNotEmpty) {
     await _credentialStorage.write(key: _refreshTokenKey, value: refreshToken);
   }
   if (user != null) {
     await prefs.setString(_userKey, jsonEncode(user));
+    final owner = _ownerId(user);
+    if (owner != null) await saveAuthUserId(owner);
   }
   signedIn.value = true;
   if (!smsImportFeatureEnabled) return;
@@ -187,6 +228,26 @@ Future<void> setToken(
   } on PlatformException {
     // Authentication should still succeed if native sync cannot resume.
   }
+}
+
+/// A PIN belongs to one account, so it must not unlock a different one.
+Future<void> _clearLockOfPreviousOwner(Map<String, dynamic>? user) async {
+  final owner = _ownerId(user);
+  if (owner == null) return;
+  final previousOwner =
+      await _credentialStorage.read(key: _sessionOwnerKey) ??
+      _ownerId(await getStoredUser());
+  if (previousOwner == owner) {
+    await _credentialStorage.write(key: _sessionOwnerKey, value: owner);
+    return;
+  }
+  if ((await AppLockService.load()).enabled) await AppLockService.disable();
+  await _credentialStorage.write(key: _sessionOwnerKey, value: owner);
+}
+
+String? _ownerId(Map<String, dynamic>? user) {
+  final owner = (user?['id'] ?? user?['user_id'])?.toString();
+  return owner == null || owner.isEmpty ? null : owner;
 }
 
 /// Mirrors `updateStoredUserProfile()` in web: merges the given fields into
@@ -230,8 +291,16 @@ Future<String?> _getRefreshToken() async {
   return _credentialStorage.read(key: _refreshTokenKey);
 }
 
-Future<void> _ensureCredentialMigration() =>
-    _credentialMigration ??= _migrateLegacyCredentials();
+Future<bool> hasStoredCredentials() async =>
+    (await getToken())?.isNotEmpty == true ||
+    (await _getRefreshToken())?.isNotEmpty == true;
+
+Future<void> _ensureCredentialMigration() => _credentialMigration ??=
+    _migrateLegacyCredentials().onError((Object error, StackTrace stackTrace) {
+      // Allow a retry instead of failing every later read until a restart.
+      _credentialMigration = null;
+      Error.throwWithStackTrace(error, stackTrace);
+    });
 
 Future<void> _migrateLegacyCredentials() async {
   final prefs = await SharedPreferences.getInstance();
@@ -254,6 +323,20 @@ Future<void> _migrateLegacyCredentials() async {
       key: _refreshTokenKey,
       value: legacyRefreshToken,
     );
+  }
+
+  // iOS keeps secure storage when the app is removed, but not preferences. A
+  // reinstalled app must ask for the password instead of reopening the session.
+  final hasLegacyCredentials =
+      legacyToken?.isNotEmpty == true || legacyRefreshToken?.isNotEmpty == true;
+  final hasSecureCredentials =
+      secureToken?.isNotEmpty == true || secureRefreshToken?.isNotEmpty == true;
+  if (hasSecureCredentials &&
+      !hasLegacyCredentials &&
+      prefs.getString(_userKey) == null) {
+    await _credentialStorage.delete(key: _tokenKey);
+    await _credentialStorage.delete(key: _refreshTokenKey);
+    await AppLockService.disable();
   }
 
   // Delete the plaintext values only after every required secure write succeeded.
@@ -293,6 +376,7 @@ Future<void> clearAuth() async {
   await prefs.remove(_tokenKey);
   await prefs.remove(_refreshTokenKey);
   await prefs.remove(_userKey);
+  await clearAuthUserId();
   await completeOnboarding();
 }
 
@@ -325,8 +409,51 @@ Future<void> logout() async {
     // Local sign-out must still complete when the API is unavailable.
   } finally {
     await clearAuth();
+    await AppLockService.disable();
+    await bootstrapLocalSession();
   }
 }
+
+/// Opens the cloud vault when a session exists, otherwise a persistent guest vault.
+Future<void> bootstrapLocalSession() async {
+  if (await hasStoredCredentials()) {
+    final owner = await localOwnerId();
+    if (owner != null && !isGuestOwner(owner)) {
+      signedIn.value = true;
+      try {
+        await offlineStore.open(owner, provision: true);
+      } catch (error) {
+        offlineSyncStatus.value = 'Could not open the local vault: $error';
+      }
+      return;
+    }
+  }
+  signedIn.value = false;
+  final guestUserId = await ensureGuestUserId();
+  try {
+    await offlineStore.open(guestUserId, provision: true);
+    await offlineStore.initializeGuestVault();
+  } catch (error) {
+    offlineSyncStatus.value = 'Could not open the guest vault: $error';
+  }
+}
+
+Future<bool> isGuestSession() async =>
+    !await hasStoredCredentials() && await getGuestUserId() != null;
+
+Future<String?> localOwnerId() async {
+  if (await hasStoredCredentials()) {
+    final user = await getStoredUser();
+    return _ownerId(user) ?? await getAuthUserId();
+  }
+  return getGuestUserId();
+}
+
+Future<bool> hasLocalSession() async => (await localOwnerId()) != null;
+
+/// Cloud-only features need a signed-in account and a reachable server.
+Future<bool> cloudFeaturesAvailable() async =>
+    signedIn.value && !await isGuestSession();
 
 Map<String, dynamic>? _parseJwt(String? token) {
   if (token == null || token.isEmpty) return null;
@@ -348,17 +475,16 @@ Map<String, dynamic>? _parseJwt(String? token) {
 /// carries an `exp` claim, it has not expired yet. An expired session is kept
 /// when the refresh fails for a temporary reason, so pages can offer a retry.
 Future<bool> isAuthenticated() async {
-  final token = await getToken();
-  final user = await getStoredUser();
-  final owner = (user?['id'] ?? user?['user_id'])?.toString();
-  if (token != null && token.isNotEmpty && owner != null) {
-    try {
-      await offlineStore.open(owner);
-      if (await offlineStore.initialized) return true;
-    } catch (error) {
-      offlineSyncStatus.value = 'Could not open the local vault: $error';
-    }
+  if (!await hasStoredCredentials()) return false;
+  final owner = await localOwnerId();
+  if (owner == null || owner.isEmpty || isGuestOwner(owner)) return false;
+  try {
+    await offlineStore.open(owner, provision: true);
+    if (await offlineStore.initialized) return true;
+  } catch (error) {
+    offlineSyncStatus.value = 'Could not open the local vault: $error';
   }
+  final token = await getToken();
   if (token == null || token.isEmpty) {
     if ((await _getRefreshToken())?.isEmpty ?? true) return false;
     return _refreshAuthentication();
@@ -374,13 +500,28 @@ Future<bool> isAuthenticated() async {
   return true;
 }
 
+/// A saved cloud or guest session can be unlocked locally until the user signs out.
+Future<bool> hasOfflineLoginSession() async {
+  if (!(await AppLockService.load()).enabled) return false;
+  return hasLocalSession();
+}
+
+/// Called only after the app lock has verified the PIN or biometrics.
+Future<void> resumeOfflineLogin() async {
+  if (!await hasLocalSession()) {
+    throw StateError('No saved session is available on this device.');
+  }
+  await bootstrapLocalSession();
+  unawaited(startOfflineSession());
+}
+
 Future<bool> _refreshAuthentication() async {
   try {
     await refreshToken(waitTimeout: _startupRefreshWaitTimeout);
     return true;
   } catch (error) {
     if (!_isSessionEnded(error)) return true;
-    await clearAuth();
+    await _endRejectedSession(openLogin: false);
     return false;
   }
 }
@@ -396,6 +537,9 @@ String _stringField(Map<String, dynamic>? source, List<String> keys) {
 
 /// Mirrors `getCurrentUserProfile()` in web: display name, email, initials.
 Future<UserProfile> getCurrentUserProfile() async {
+  if (await isGuestSession()) {
+    return const UserProfile(name: 'Guest', email: '', initials: 'G');
+  }
   final user = await getStoredUser();
   var name = _stringField(user, ['name', 'full_name', 'displayName']);
   if (name.isEmpty) {
@@ -446,7 +590,17 @@ Future<dynamic> apiPost(
   String url,
   Object? jsonBody, {
   Duration timeout = _requestTimeout,
+  bool refresh = false,
 }) async {
+  final owner = offlineStore.owner;
+  final savedKey =
+      (url.endsWith('/ai-explanations') || url.endsWith('/coach/explain'))
+      ? 'generated:$url:${jsonEncode(jsonBody)}'
+      : null;
+  if (!refresh && savedKey != null && owner != null) {
+    final cached = await offlineStore.cachedResponse(savedKey);
+    if (cached != null) return cached;
+  }
   final response = await _sendWithAutoRefresh(
     (headers) => http.post(
       Uri.parse(url),
@@ -457,7 +611,7 @@ Future<dynamic> apiPost(
     isWrite: true,
   );
   if (response.statusCode == 401) {
-    await handleUnauthorized();
+    await _handleApiUnauthorized();
     throw ApiException('Unauthorized', 401, code: 'UNAUTHORIZED');
   }
   dynamic body;
@@ -476,17 +630,92 @@ Future<dynamic> apiPost(
     }
     throw ApiException(message, response.statusCode, code: code);
   }
+  if (savedKey != null && owner != null && body != null) {
+    await offlineStore.cacheResponse(owner, savedKey, body);
+  } else {
+    await _refreshReadModelsAfterWrite(url);
+  }
   return body;
 }
 
-/// Authed GET mirroring `apiFetch()` in web. Throws [ApiException] on error,
-/// clears stored auth on 401 like the web client does.
+/// Marks saved reports outdated before the caller reloads its page.
+Future<void> _refreshReadModelsAfterWrite(String url) async {
+  final owner = offlineStore.owner;
+  final key = _localReadKey(url);
+  if (owner == null || key == null) return;
+  final root = key.split(RegExp('[/?]')).first;
+  final isolated = _isolatedReadRoots.contains(root);
+  try {
+    await offlineStore.markReadsStale(root: isolated ? root : '');
+  } catch (_) {
+    // A cache update must not fail a successful write.
+  }
+  if (!isolated) {
+    unawaited(syncAfterOnlineWrite(owner).catchError((Object _) {}));
+  }
+}
+
+String? _localReadKey(String url) {
+  if (!url.startsWith('${ApiConfig.apiBase}/api/v1/')) return null;
+  final uri = Uri.parse(url);
+  final path = uri.path.substring('/api/v1/'.length);
+  const roots = [
+    'goals',
+    'liabilities',
+    'budgets',
+    'recurring-schedules',
+    'users/me',
+    'dashboard',
+    'financial-health-score',
+    'notifications',
+    'insights',
+    'ai-summaries',
+    'chat-transactions',
+    'message-imports',
+  ];
+  if (!roots.any((root) => path == root || path.startsWith('$root/'))) {
+    return null;
+  }
+  final query = uri.queryParametersAll.entries.toList()
+    ..sort((a, b) => a.key.compareTo(b.key));
+  return Uri(
+    path: path,
+    queryParameters: query.isEmpty ? null : Map.fromEntries(query),
+  ).toString();
+}
+
+/// Authed GET. Current saved reports are returned without a request. An
+/// outdated copy is used only when the server cannot supply a newer one.
+/// Clears stored auth on 401 like the web client does.
 Future<dynamic> apiGet(String url) async {
+  final key = _localReadKey(url);
+  if (key == null ||
+      offlineStore.owner == null ||
+      !await offlineStore.initialized) {
+    return _fetchJson(url, key);
+  }
+  final cached = await offlineStore.cachedResponse(key);
+  if (cached != null) return cached;
+  final saved = await offlineStore.savedResponse(key);
+  if (saved == null) return _fetchJson(url, key);
+  try {
+    return await _fetchJson(url, key).timeout(_staleReadWait);
+  } on ApiException catch (error) {
+    if (error.status < 500) rethrow;
+    return saved;
+  } catch (_) {
+    return saved;
+  }
+}
+
+Future<dynamic> _fetchJson(String url, String? key) async {
+  final owner = offlineStore.owner;
+  final generation = offlineStore.readGeneration;
   final response = await _sendWithAutoRefresh(
     (headers) => http.get(Uri.parse(url), headers: headers),
   );
   if (response.statusCode == 401) {
-    await handleUnauthorized();
+    await _handleApiUnauthorized();
     throw ApiException('Unauthorized', 401, code: 'UNAUTHORIZED');
   }
   dynamic body;
@@ -514,6 +743,18 @@ Future<dynamic> apiGet(String url) async {
       details: details,
     );
   }
+  if (key != null && owner != null && body != null) {
+    try {
+      await offlineStore.cacheResponse(
+        owner,
+        key,
+        body,
+        generation: generation,
+      );
+    } catch (_) {
+      // A cache write must not fail a successful network request.
+    }
+  }
   return body;
 }
 
@@ -525,7 +766,7 @@ Future<ApiDownload> apiDownload(String url) async {
     timeout: slowRequestTimeout,
   );
   if (response.statusCode == 401) {
-    await handleUnauthorized();
+    await _handleApiUnauthorized();
     throw const ApiException('Unauthorized', 401, code: 'UNAUTHORIZED');
   }
   if (response.statusCode < 200 || response.statusCode >= 300) {
@@ -587,7 +828,7 @@ Future<dynamic> apiPatch(String url, Object? jsonBody) async {
     isWrite: true,
   );
   if (response.statusCode == 401) {
-    await handleUnauthorized();
+    await _handleApiUnauthorized();
     throw ApiException('Unauthorized', 401, code: 'UNAUTHORIZED');
   }
   dynamic body;
@@ -615,6 +856,7 @@ Future<dynamic> apiPatch(String url, Object? jsonBody) async {
       details: details,
     );
   }
+  await _refreshReadModelsAfterWrite(url);
   return body;
 }
 
@@ -634,7 +876,7 @@ Future<dynamic> apiDelete(
     isWrite: true,
   );
   if (response.statusCode == 401) {
-    await handleUnauthorized();
+    await _handleApiUnauthorized();
     throw ApiException('Unauthorized', 401, code: 'UNAUTHORIZED');
   }
   dynamic body;
@@ -678,6 +920,7 @@ Future<http.Response> _sendWithAutoRefresh(
 
   final response = await attempt();
   if (response.statusCode != _unauthorizedStatus) return response;
+  if (!await hasStoredCredentials()) return response;
 
   try {
     await refreshToken();
@@ -687,6 +930,17 @@ Future<http.Response> _sendWithAutoRefresh(
   }
 
   return attempt();
+}
+
+/// A 401 after refresh is not enough to sign out. Only a rejected refresh token
+/// ends the cloud session.
+Future<void> _handleApiUnauthorized() async {
+  if (!await hasStoredCredentials()) return;
+  try {
+    await refreshToken();
+  } catch (error) {
+    if (_isSessionEnded(error)) await handleUnauthorized();
+  }
 }
 
 /// Mirrors `login()` in finora-web/src/api/auth.ts.
@@ -741,7 +995,6 @@ Future<Map<String, dynamic>> login({
         ? body!['user'] as Map<String, dynamic>
         : null;
     await setToken(token, user, body?['refreshToken']?.toString());
-    unawaited(startOfflineSession());
   }
 
   return body ?? <String, dynamic>{'ok': true};

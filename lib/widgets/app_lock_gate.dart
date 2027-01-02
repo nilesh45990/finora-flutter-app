@@ -12,8 +12,18 @@ import '../theme/app_colors.dart';
 class AppLockGate extends StatefulWidget {
   final Widget child;
   final VoidCallback? onSignedOut;
+  final VoidCallback? onForgotPin;
+  final bool requireUnlock;
+  final FutureOr<void> Function()? onUnlocked;
 
-  const AppLockGate({super.key, required this.child, this.onSignedOut});
+  const AppLockGate({
+    super.key,
+    required this.child,
+    this.onSignedOut,
+    this.onForgotPin,
+    this.requireUnlock = false,
+    this.onUnlocked,
+  });
 
   @override
   State<AppLockGate> createState() => _AppLockGateState();
@@ -29,7 +39,6 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
   bool _locked = false;
   bool _authenticating = false;
   bool _showResetConfirmation = false;
-  int _failedAttempts = 0;
   String? _error;
 
   @override
@@ -37,6 +46,7 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     appLockSettingsRevision.addListener(_reloadSettings);
+    appLockRequest.addListener(_lockNow);
     unawaited(_loadInitialState());
   }
 
@@ -44,20 +54,41 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     appLockSettingsRevision.removeListener(_reloadSettings);
+    appLockRequest.removeListener(_lockNow);
     _retryTimer?.cancel();
     _pinController.dispose();
     super.dispose();
   }
 
+  void _lockNow() {
+    unawaited(() async {
+      final settings = await AppLockService.load();
+      final hasSession = await hasLocalSession();
+      if (!mounted || !settings.enabled || !hasSession) return;
+      setState(() {
+        _settings = settings;
+        _locked = true;
+        _error = null;
+        _pinController.clear();
+      });
+      unawaited(_restorePinPause());
+      if (settings.biometricsEnabled && widget.requireUnlock) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _tryBiometrics());
+      }
+    }());
+  }
+
   Future<void> _loadInitialState() async {
     final settings = await AppLockService.load();
-    final hasSession = (await getToken())?.isNotEmpty == true;
+    final shouldLock =
+        widget.requireUnlock || (settings.enabled && await hasLocalSession());
     if (!mounted) return;
     setState(() {
       _settings = settings;
-      _locked = settings.enabled && hasSession;
+      _locked = shouldLock;
       _ready = true;
     });
+    if (settings.enabled) unawaited(_restorePinPause());
     if (_locked && settings.biometricsEnabled) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _tryBiometrics());
     }
@@ -76,7 +107,9 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (!_ready || _authenticating) return;
+    if (!_ready || _authenticating) {
+      return;
+    }
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden) {
       _backgroundedAt = DateTime.now();
@@ -100,6 +133,7 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
       _error = null;
       _pinController.clear();
     });
+    unawaited(_restorePinPause());
     if (settings.biometricsEnabled) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _tryBiometrics());
     }
@@ -116,14 +150,31 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
     });
     final authenticated = await AppLockService.authenticateWithBiometrics();
     if (!mounted) return;
+    if (authenticated) {
+      await _completeUnlock();
+      return;
+    }
     setState(() {
       _authenticating = false;
-      if (authenticated) {
-        _locked = false;
-        _failedAttempts = 0;
-        _pinController.clear();
-      }
     });
+  }
+
+  Future<void> _completeUnlock() async {
+    try {
+      await widget.onUnlocked?.call();
+      if (!mounted) return;
+      setState(() {
+        _locked = false;
+        _authenticating = false;
+        _pinController.clear();
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _authenticating = false;
+        _error = 'Could not resume your session. Try again.';
+      });
+    }
   }
 
   Future<void> _verifyPin() async {
@@ -141,55 +192,66 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
       _authenticating = true;
       _error = null;
     });
-    final valid = await AppLockService.verifyPin(pin);
-    if (!mounted) return;
-    if (valid) {
+    final PinCheck check;
+    try {
+      check = await AppLockService.verifyPin(pin);
+    } catch (_) {
+      if (!mounted) return;
       setState(() {
-        _locked = false;
         _authenticating = false;
-        _failedAttempts = 0;
-        _pinController.clear();
+        _error = 'Could not check your PIN. Try again.';
       });
       return;
     }
-
-    _failedAttempts++;
-    final shouldPause = _failedAttempts >= 5;
+    if (!mounted) return;
+    if (check.accepted) {
+      await _completeUnlock();
+      return;
+    }
     setState(() {
       _authenticating = false;
       _pinController.clear();
-      _error = shouldPause
-          ? 'Too many attempts. Try again in 30 seconds.'
-          : 'That PIN is incorrect.';
-      if (shouldPause) {
-        _retryAt = DateTime.now().add(const Duration(seconds: 30));
-      }
     });
-    if (shouldPause) {
-      _failedAttempts = 0;
-      _retryTimer?.cancel();
-      _retryTimer = Timer(const Duration(seconds: 30), () {
-        if (!mounted) return;
-        setState(() {
-          _retryAt = null;
-          _error = null;
-        });
-      });
-    }
+    _showPinCheck(check);
   }
 
-  Future<void> _resetLockAndSignOut() async {
+  /// Shows why the PIN was refused and re-enables entry when a pause ends.
+  void _showPinCheck(PinCheck check) {
+    final retryAt = check.retryAt;
+    setState(() {
+      _error = pinCheckMessage(check);
+      _retryAt = retryAt;
+    });
+    _retryTimer?.cancel();
+    if (retryAt == null) return;
+    _retryTimer = Timer(retryAt.difference(DateTime.now()), () {
+      if (!mounted) return;
+      setState(() {
+        _retryAt = null;
+        _error = null;
+      });
+    });
+  }
+
+  /// A pause started before a restart, or on another lock screen, still applies.
+  Future<void> _restorePinPause() async {
+    final retryAt = await AppLockService.pinRetryAt();
+    if (!mounted || retryAt == null) return;
+    _showPinCheck(PinCheck(PinCheckStatus.paused, retryAt: retryAt));
+  }
+
+  Future<void> _forgotPin() async {
     if (_authenticating) return;
     setState(() => _authenticating = true);
-    await logout();
     await AppLockService.disable();
     if (!mounted) return;
     setState(() {
       _authenticating = false;
       _locked = false;
+      _showResetConfirmation = false;
       _pinController.clear();
     });
-    widget.onSignedOut?.call();
+    widget.onForgotPin?.call();
   }
 
   @override
@@ -271,45 +333,47 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
                             ),
                           ),
                           const SizedBox(height: 22),
-                          TextField(
-                            controller: _pinController,
-                            autofocus: !biometricsEnabled,
-                            obscureText: true,
-                            obscuringCharacter: '●',
-                            maxLength: 6,
-                            keyboardType: TextInputType.number,
-                            textInputAction: TextInputAction.done,
-                            inputFormatters: [
-                              FilteringTextInputFormatter.digitsOnly,
-                            ],
-                            onSubmitted: (_) => _verifyPin(),
-                            decoration: InputDecoration(
-                              labelText: 'App lock PIN',
-                              counterText: '',
-                              errorText: _error,
+                          ...[
+                            TextField(
+                              controller: _pinController,
+                              autofocus: !biometricsEnabled,
+                              obscureText: true,
+                              obscuringCharacter: '●',
+                              maxLength: 6,
+                              keyboardType: TextInputType.number,
+                              textInputAction: TextInputAction.done,
+                              inputFormatters: [
+                                FilteringTextInputFormatter.digitsOnly,
+                              ],
+                              onSubmitted: (_) => _verifyPin(),
+                              decoration: InputDecoration(
+                                labelText: 'App lock PIN',
+                                counterText: '',
+                                errorText: _error,
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 14),
-                          FilledButton(
-                            onPressed: _authenticating || _retryAt != null
-                                ? null
-                                : _verifyPin,
-                            style: FilledButton.styleFrom(
-                              minimumSize: const Size.fromHeight(48),
-                            ),
-                            child: Text(
-                              _authenticating ? 'Checking…' : 'Unlock',
-                            ),
-                          ),
-                          if (biometricsEnabled) ...[
-                            const SizedBox(height: 10),
-                            TextButton.icon(
-                              onPressed: _authenticating
+                            const SizedBox(height: 14),
+                            FilledButton(
+                              onPressed: _authenticating || _retryAt != null
                                   ? null
-                                  : _tryBiometrics,
-                              icon: const Icon(Icons.fingerprint_rounded),
-                              label: const Text('Use biometrics'),
+                                  : _verifyPin,
+                              style: FilledButton.styleFrom(
+                                minimumSize: const Size.fromHeight(48),
+                              ),
+                              child: Text(
+                                _authenticating ? 'Checking…' : 'Unlock',
+                              ),
                             ),
+                            if (biometricsEnabled) ...[
+                              const SizedBox(height: 10),
+                              TextButton.icon(
+                                onPressed: _authenticating
+                                    ? null
+                                    : _tryBiometrics,
+                                icon: const Icon(Icons.fingerprint_rounded),
+                                label: const Text('Use biometrics'),
+                              ),
+                            ],
                           ],
                           if (!_showResetConfirmation)
                             TextButton(
@@ -318,7 +382,9 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
                                   : () => setState(
                                       () => _showResetConfirmation = true,
                                     ),
-                              child: const Text('Forgot PIN? Sign out'),
+                              child: const Text(
+                                'Forgot PIN? Sign in with Password',
+                              ),
                             )
                           else
                             Container(
@@ -331,7 +397,7 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
                               child: Column(
                                 children: [
                                   Text(
-                                    'This resets app lock and signs you out. Your account password is required to return.',
+                                    'This clears the PIN and biometrics on this device. Sign in with your account password to continue.',
                                     textAlign: TextAlign.center,
                                     style: GoogleFonts.dmSans(
                                       fontSize: 12,
@@ -355,8 +421,10 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
                                       FilledButton(
                                         onPressed: _authenticating
                                             ? null
-                                            : _resetLockAndSignOut,
-                                        child: const Text('Reset and sign out'),
+                                            : _forgotPin,
+                                        child: const Text(
+                                          'Sign in with Password',
+                                        ),
                                       ),
                                     ],
                                   ),

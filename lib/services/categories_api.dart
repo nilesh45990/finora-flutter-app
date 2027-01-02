@@ -29,7 +29,7 @@ class Category {
     this.sortOrder = 100,
   });
 
-  bool get isCustom => !isSystem && userId != null;
+  bool get isCustom => !isSystem;
 
   factory Category.fromJson(Map<String, dynamic> json) => Category(
     id: _int(json['id']) ?? 0,
